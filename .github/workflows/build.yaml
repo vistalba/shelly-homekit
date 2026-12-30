@@ -1,6 +1,9 @@
 name: build
-# Every push is built and tested. Pushing a tag such as 2.17.0, same as the version in mos.yml,
-# makes a release and offers it to devices (branch "updates").
+# Every push is built and tested.
+#
+# To make a release: set the version in mos.yml, describe it in docs/releases/<version>.md and create
+# a release with a new tag of the same name on GitHub, or push the tag. When all tests have passed,
+# firmware is added to the release and offered to devices (branch "updates").
 on:
   push:
     branches: ['**', '!updates']
@@ -101,10 +104,16 @@ jobs:
           mkdir out
           find in -name '*.zip' -exec cp {} out/ \;
           (cd out && sha256sum *.zip > SHA256SUMS)
-          # Text of the annotated tag is used as release notes. Checkout only gets the commit.
-          git fetch -f origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
-          gh release create "$GITHUB_REF_NAME" out/* --title "$GITHUB_REF_NAME" --notes-from-tag \
-            ${{ contains(github.ref_name, '-') && '--prerelease' || '' }}
+          notes=docs/releases/$GITHUB_REF_NAME.md
+          [ -f "$notes" ] || notes=/dev/null
+          # It already exists if the tag has been made by creating a release on the web site.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" out/* --clobber
+            [ ! -s "$notes" ] || gh release edit "$GITHUB_REF_NAME" --notes-file "$notes"
+          else
+            gh release create "$GITHUB_REF_NAME" out/* --title "$GITHUB_REF_NAME" --notes-file "$notes" \
+              ${{ contains(github.ref_name, '-') && '--prerelease' || '' }}
+          fi
       # Pre-releases, such as 2.18.0-beta1, are only for manual installation.
       - name: Offer the update to devices
         if: ${{ !contains(github.ref_name, '-') }}
