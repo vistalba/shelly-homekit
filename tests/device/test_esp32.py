@@ -9,10 +9,15 @@ Usage: test_esp32.py <url> <serial log> <fw.zip> <broken.zip> [stock.zip]
 broken.zip is a build that crashes at start (QEMU_CRASH=1).
 """
 import asyncio
+import base64
 import hashlib
+import http.server
 import json
+import os
 import re
+import ssl
 import sys
+import threading
 import time
 import zipfile
 
@@ -95,6 +100,49 @@ def sha256_only(name):
     return res
 
 
+def start_stock_server(name):
+    """Like updates.shelly.cloud and fwcdn.shelly.cloud."""
+    tmp = os.path.dirname(LOG)
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.headers["Host"] == "updates.shelly.cloud" and self.path.startswith("/update/Plus"):
+                url = "https://fwcdn.shelly.cloud/gen2/fw"
+                data = json.dumps({"stable": {"version": "1.7.6", "build_id": "x", "url": url}, "time": 1})
+                data = data.encode()
+            elif self.headers["Host"] == "fwcdn.shelly.cloud" and self.path == "/gen2/fw":
+                with open(name, "rb") as f:
+                    data = f.read()
+            else:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(f"{tmp}/srv.pem", f"{tmp}/srv.key")
+    srv = http.server.ThreadingHTTPServer(("10.77.0.1", 443), Handler)
+    srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+
+async def install_stock():
+    """Returns the last status before reboot."""
+    rpc("Shelly.InstallStockFW")
+    st = {}
+    for _ in range(300):
+        await asyncio.sleep(1)
+        try:
+            st = rpc("Shelly.GetStockFWStatus", timeout=10)
+        except requests.RequestException:
+            break
+        if st["state"] in ("done", "error"):
+            break
+    return st
+
+
 def sw(info, n):
     return [c for c in info["components"] if c["type"] == 0][n]
 
@@ -142,9 +190,23 @@ async def main():
         check(f"switch {i + 1} on", f"Output {i + 1}: off -> on (HAP)" in log())
         await p.put_characteristics([(*ch, False)])
 
+    # Built-in certificate is that of Shelly, not of the test server.
+    start_stock_server(sha256_only(FW))
+    st = await install_stock()
+    check("unknown certificate rejected", st.get("state") == "error" and "connect" in st["message"], st)
+
     # Update, twice: both slots, and boot state in both formats.
+    # The second time the way it is done with stock firmware.
     for i in range(2):
-        check(f"update {i + 1} accepted", update(sha256_only(FW) if i else FW))
+        if i == 0:
+            check("update 1 accepted", update(FW))
+        else:
+            with open(os.path.dirname(LOG) + "/ca.pem", "rb") as f:
+                rpc("FS.Put", {"filename": "test_ca.pem", "data": base64.b64encode(f.read()).decode()})
+            t = time.time()
+            st = await install_stock()
+            print(f"stock: {st} in {time.time() - t:.1f} s")
+            check("update 2 downloaded", st["state"] in ("installing", "done"), st)
         pct = [float(x) for x in re.findall(r"([\d.]+)% total", log())]
         check("progress", pct and max(pct) <= 100 and max(pct) > 80, pct)
         info = await wait_up(n0 + 1)

@@ -210,6 +210,11 @@ conds:
         - location: https://github.com/markirb/adc
   - when: mos.platform == "esp32"
     apply:
+      build_vars:
+        # For downloading stock firmware.
+        ESP_IDF_EXTRA_COMPONENTS: >
+          ${build_vars.ESP_IDF_EXTRA_COMPONENTS}
+          esp_http_client
       libs:
         - location: https://github.com/mongoose-os-libs/adc
         - location: https://github.com/shelly-homekit-mos/pwm

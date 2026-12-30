@@ -62,7 +62,7 @@ extern "C" void mgos_app_preinit(void) {
 #if LED_GPIO >= 0
   mgos_gpio_setup_output(LED_GPIO, !LED_ON);
 #endif
-#if BTN_GPIO >= 0
+#if BTN_GPIO >= 0 && !defined(MGOS_QEMU)  // It is always pressed there.
   mgos_gpio_setup_input(BTN_GPIO,
                         (BTN_DOWN ? MGOS_GPIO_PULL_DOWN : MGOS_GPIO_PULL_UP));
 #if CS_PLATFORM == CS_P_ESP8266

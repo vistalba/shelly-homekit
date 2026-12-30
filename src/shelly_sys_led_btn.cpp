@@ -173,6 +173,9 @@ static void ButtonHandler(Input::Event ev, bool cur_state) {
 }
 
 void InitSysBtn(int pin, bool on_value) {
+#ifdef MGOS_QEMU
+  return;  // It is always pressed there.
+#endif
   if (pin < 0) return;
   const auto cfg = InputPin::Config{
       .pin = pin,

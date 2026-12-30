@@ -19,6 +19,7 @@ IF=shtap0
 TMP=$(mktemp -d)
 export no_proxy=10.77.0.10 NO_PROXY=10.77.0.10
 cleanup() {
+  [ $? = 0 ] || tail -n 80 "$TMP/serial.log" || true
   docker rm -f shelly-qemu >/dev/null 2>&1 || true
   kill $(jobs -p) 2>/dev/null || true
   ip link del $IF 2>/dev/null || true
@@ -29,7 +30,12 @@ trap cleanup EXIT
 ip tuntap add $IF mode tap
 ip addr add 10.77.0.1/24 dev $IF
 ip link set $IF up
-dnsmasq -k -p 0 -i $IF --bind-interfaces --except-interface=lo --dhcp-range=10.77.0.10,10.77.0.10,1h \
+# Our version of Shelly's update server, see test_esp32.py.
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/O=Test" -keyout "$TMP/ca.key" -out "$TMP/ca.pem" 2>/dev/null
+openssl req -newkey rsa:2048 -nodes -subj "/CN=updates.shelly.cloud" -keyout "$TMP/srv.key" 2>/dev/null |
+  openssl x509 -req -days 2 -CA "$TMP/ca.pem" -CAkey "$TMP/ca.key" -CAcreateserial -out "$TMP/srv.pem" \
+    -extfile <(echo "subjectAltName=DNS:updates.shelly.cloud,DNS:fwcdn.shelly.cloud") 2>/dev/null
+dnsmasq -k --no-resolv --no-hosts --address=/shelly.cloud/10.77.0.1 -i $IF --bind-interfaces --except-interface=lo --dhcp-range=10.77.0.10,10.77.0.10,1h \
   --dhcp-option=option:ntp-server,10.77.0.1 --dhcp-leasefile="$TMP/leases" 2>"$TMP/dnsmasq.log" &
 "$PYTHON" tests/device/ntp.py 10.77.0.1 &
 

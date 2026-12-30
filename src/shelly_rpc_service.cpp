@@ -30,6 +30,7 @@
 #include "shelly_hap_switch.hpp"
 #include "shelly_main.hpp"
 #include "shelly_ota.hpp"
+#include "shelly_stock_fw.hpp"
 #include "shelly_wifi_config.hpp"
 
 namespace shelly {
@@ -415,6 +416,32 @@ static void WipeDeviceHandler(struct mg_rpc_request_info *ri, void *cb_arg,
   (void) fi;
 }
 
+static void InstallStockFWHandler(struct mg_rpc_request_info *ri, void *cb_arg,
+                                  struct mg_rpc_frame_info *fi,
+                                  struct mg_str args) {
+  ReportRPCRequest(ri);
+  SendStatusResp(ri, InstallStockFW());
+  (void) cb_arg;
+  (void) args;
+  (void) fi;
+}
+
+static void GetStockFWStatusHandler(struct mg_rpc_request_info *ri,
+                                    void *cb_arg, struct mg_rpc_frame_info *fi,
+                                    struct mg_str args) {
+  static const char *const states[] = {"idle", "connecting", "installing",
+                                       "done", "error"};
+  const StockFWStatus st = GetStockFWStatus();
+  const auto progress = GetOTAProgress();
+  mg_rpc_send_responsef(
+      ri, "{state: %Q, version: %Q, message: %Q, progress: %d}",
+      states[(int) st.state], st.version.c_str(), st.message.c_str(),
+      (progress.ok() ? progress.ValueOrDie().progress_pct : 0));
+  (void) cb_arg;
+  (void) args;
+  (void) fi;
+}
+
 static void AbortHandler(struct mg_rpc_request_info *ri, void *cb_arg,
                          struct mg_rpc_frame_info *fi, struct mg_str args) {
   LOG(LL_ERROR, ("Aborting as requested"));
@@ -575,6 +602,10 @@ bool RPCServiceInit(HAPAccessoryServerRef *server,
     mg_rpc_add_handler(c, "Shelly.InjectInputEvent", "{id: %d, event: %d}",
                        InjectInputEventHandler, nullptr);
     mg_rpc_add_handler(c, "Shelly.Abort", "", AbortHandler, nullptr);
+    mg_rpc_add_handler(c, "Shelly.InstallStockFW", "", InstallStockFWHandler,
+                       nullptr);
+    mg_rpc_add_handler(c, "Shelly.GetStockFWStatus", "",
+                       GetStockFWStatusHandler, nullptr);
     mg_rpc_add_handler(c, "Shelly.SetAuth", "{user: %Q, realm: %Q, ha1: %Q}",
                        SetAuthHandler, nullptr);
     mg_rpc_add_handler(mgos_rpc_get_global(), "Shelly.GetWifiConfig", "",

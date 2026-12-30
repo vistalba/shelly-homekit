@@ -1832,8 +1832,8 @@ el("update_btn").onclick = function() {
 
 // Returns URL of the latest stock firmware.
 // First generation devices: directly from Shelly.
-// Others: Shelly's server cannot be used, browsers do not trust its certificate.
-// This is a copy made by the original authors of this firmware, it can be older.
+// Others: a copy made by the original authors of this firmware, it can be older.
+// Browsers do not trust the certificate of Shelly's server.
 async function getStockURL(model) {
   const mirrorURL =
       `https://rojer.me/files/shelly/stock/latest-nnn/${model}.zip`;
@@ -1851,11 +1851,45 @@ async function getStockURL(model) {
   return mirrorURL;
 }
 
+// The device downloads the latest stock firmware from Shelly by itself.
+// Returns false if nothing has been installed.
+async function installStockFW() {
+  let spinner = el("fw_spinner"), status = el("revert_status");
+  let installing = false;
+  setUpdateInProgress(true);
+  spinner.className = "spin";
+  status.innerText = "Connecting to Shelly...";
+  try {
+    await callDevice("Shelly.InstallStockFW");
+    while (true) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      let st = await callDevice("Shelly.GetStockFWStatus");
+      if (st.state == "error") throw new Error(st.message);
+      if (st.state == "installing") {
+        installing = true;
+        status.innerText = `Installing ${st.version}: ${st.progress}%`;
+      } else if (st.state == "done") {
+        break;
+      }
+    }
+    status.innerText = "Done, rebooting";
+  } catch (error) {
+    console.log("Error installing stock firmware", error);
+    if (!installing) return false;
+    // Connection is lost when the device reboots.
+    status.innerText = `${error.message || error}`;
+  }
+  spinner.className = "";
+  return true;
+}
+
 el("revert_btn").onclick = async function() {
   if (!confirm("Revert to stock firmware?")) return;
 
   el("revert_msg").style.display = "block";
-  let stockURL = await getStockURL(lastInfo.stock_fw_model);
+  let model = lastInfo.stock_fw_model;
+  if (!model.startsWith("SH") && await installStockFW()) return;
+  let stockURL = await getStockURL(model);
   downloadUpdate(stockURL, el("fw_spinner"), el("revert_status"));
 };
 
