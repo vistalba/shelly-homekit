@@ -7,12 +7,10 @@ RST_GPIO_INIT: -1
 peripherals [no-addon no-addon+calibrated no-addon+new-revision no-addon+new-revision+calibrated addon-without-sensors addon-without-sensors+calibrated addon-without-sensors+new-revision addon-without-sensors+new-revision+calibrated 1wire 1wire+calibrated 1wire+new-revision 1wire+new-revision+calibrated dht dht+calibrated dht+new-revision dht+new-revision+calibrated meter-fails-1 meter-fails-2 meter-fails-3]
   output 1: GPIO 4, on 1
   output 2: GPIO 5, on 1
-  input 1: InputPin, GPIO 12, on 1, pull 0, reset 1
   input 1: handler
   input 1: reset sequence, blinks GPIO 4
-  input 1: init
+  input 1: InputPin, GPIO 12, on 1, pull 0, reset 1
   input 2: InputPin, GPIO 14, on 1, pull 0, reset 0
-  input 2: init
 components [m0i0l0a0 m0i0l0a1 m0i0l0a2 m0i0l0a3 m0i1l0a0 m0i1l0a1 m0i1l0a2 m0i1l0a3 m0i3l0a0 m0i3l0a1 m0i3l0a2 m0i3l0a3 m0i3l1a0 m0i3l1a1 m0i3l1a2 m0i3l1a3 m0i4l0a0 m0i4l0a1 m0i4l0a2 m0i4l0a3 m0i5l0a0 m0i5l0a1 m0i5l0a2 m0i5l0a3 m0i6l0a0 m0i6l0a1 m0i6l0a2 m0i6l0a3 m1i0l0a0 m1i0l0a1 m1i0l0a2 m1i0l0a3 m1i1l0a0 m1i1l0a1 m1i1l0a2 m1i1l0a3 m1i3l0a0 m1i3l0a1 m1i3l0a2 m1i3l0a3 m1i3l1a0 m1i3l1a1 m1i3l1a2 m1i3l1a3 m1i4l0a0 m1i4l0a1 m1i4l0a2 m1i4l0a3 m1i5l0a0 m1i5l0a1 m1i5l0a2 m1i5l0a3 m1i6l0a0 m1i6l0a1 m1i6l0a2 m1i6l0a3 m3i0l0a0 m3i0l0a1 m3i0l0a2 m3i0l0a3 m3i1l0a0 m3i1l0a1 m3i1l0a2 m3i1l0a3 m3i3l0a0 m3i3l0a1 m3i3l0a2 m3i3l0a3 m3i3l1a0 m3i3l1a1 m3i3l1a2 m3i3l1a3 m3i4l0a0 m3i4l0a1 m3i4l0a2 m3i4l0a3 m3i5l0a0 m3i5l0a1 m3i5l0a2 m3i5l0a3 m3i6l0a0 m3i6l0a1 m3i6l0a2 m3i6l0a3 m4i0l0a0 m4i0l0a1 m4i0l0a2 m4i0l0a3 m4i1l0a0 m4i1l0a1 m4i1l0a2 m4i1l0a3 m4i3l0a0 m4i3l0a1 m4i3l0a2 m4i3l0a3 m4i3l1a0 m4i3l1a1 m4i3l1a2 m4i3l1a3 m4i4l0a0 m4i4l0a1 m4i4l0a2 m4i4l0a3 m4i5l0a0 m4i5l0a1 m4i5l0a2 m4i5l0a3 m4i6l0a0 m4i6l0a1 m4i6l0a2 m4i6l0a3 m5i0l0a0 m5i0l0a1 m5i0l0a2 m5i0l0a3 m5i1l0a0 m5i1l0a1 m5i1l0a2 m5i1l0a3 m5i3l0a0 m5i3l0a1 m5i3l0a2 m5i3l0a3 m5i3l1a0 m5i3l1a1 m5i3l1a2 m5i3l1a3 m5i4l0a0 m5i4l0a1 m5i4l0a2 m5i4l0a3 m5i5l0a0 m5i5l0a1 m5i5l0a2 m5i5l0a3 m5i6l0a0 m5i6l0a1 m5i6l0a2 m5i6l0a3 m6i0l0a0 m6i0l0a1 m6i0l0a2 m6i0l0a3 m6i1l0a0 m6i1l0a1 m6i1l0a2 m6i1l0a3 m6i3l0a0 m6i3l0a1 m6i3l0a2 m6i3l0a3 m6i3l1a0 m6i3l1a1 m6i3l1a2 m6i3l1a3 m6i4l0a0 m6i4l0a1 m6i4l0a2 m6i4l0a3 m6i5l0a0 m6i5l0a1 m6i5l0a2 m6i5l0a3 m6i6l0a0 m6i6l0a1 m6i6l0a2 m6i6l0a3 m7i0l0a0 m7i0l0a1 m7i0l0a2 m7i0l0a3 m7i1l0a0 m7i1l0a1 m7i1l0a2 m7i1l0a3 m7i3l0a0 m7i3l0a1 m7i3l0a2 m7i3l0a3 m7i3l1a0 m7i3l1a1 m7i3l1a2 m7i3l1a3 m7i4l0a0 m7i4l0a1 m7i4l0a2 m7i4l0a3 m7i5l0a0 m7i5l0a1 m7i5l0a2 m7i5l0a3 m7i6l0a0 m7i6l0a1 m7i6l0a2 m7i6l0a3]
   new accessory 1, category 0, main
   first

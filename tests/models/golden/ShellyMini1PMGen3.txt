@@ -6,10 +6,9 @@ LED_ON: 0
 RST_GPIO_INIT: -1
 peripherals [no-addon no-addon+new-revision addon-without-sensors addon-without-sensors+new-revision 1wire 1wire+new-revision dht dht+new-revision meter-fails-1 meter-fails-2 meter-fails-3]
   output 1: GPIO 5, on 1
-  input 1: InputPin, GPIO 10, on 1, pull 0, reset 1
   input 1: handler
   input 1: reset sequence, blinks GPIO 0
-  input 1: init
+  input 1: InputPin, GPIO 10, on 1, pull 0, reset 1
   device temperature: ADC 3, 3.3 V, 10000 ohm
   meter 1: BL0942, TX 6, RX 7, 1, UART 1, 15186.6 251213 596.047 5.11591
   meter 1: init
@@ -17,10 +16,9 @@ peripherals [no-addon no-addon+new-revision addon-without-sensors addon-without-
   button: GPIO 1, on 0
 peripherals [no-addon+calibrated no-addon+new-revision+calibrated addon-without-sensors+calibrated addon-without-sensors+new-revision+calibrated 1wire+calibrated 1wire+new-revision+calibrated dht+calibrated dht+new-revision+calibrated]
   output 1: GPIO 5, on 1
-  input 1: InputPin, GPIO 10, on 1, pull 0, reset 1
   input 1: handler
   input 1: reset sequence, blinks GPIO 0
-  input 1: init
+  input 1: InputPin, GPIO 10, on 1, pull 0, reset 1
   device temperature: ADC 3, 3.3 V, 10000 ohm
   meter 1: BL0942, TX 6, RX 7, 1, UART 1, 0.022 6 7.14286e+09 7.69231e+09
   meter 1: init

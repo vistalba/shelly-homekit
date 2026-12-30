@@ -6,9 +6,7 @@ LED_ON: 0
 RST_GPIO_INIT: -1
 peripherals [no-addon no-addon+calibrated no-addon+new-revision no-addon+new-revision+calibrated addon-without-sensors addon-without-sensors+calibrated addon-without-sensors+new-revision addon-without-sensors+new-revision+calibrated 1wire 1wire+calibrated 1wire+new-revision 1wire+new-revision+calibrated dht dht+calibrated dht+new-revision dht+new-revision+calibrated meter-fails-1 meter-fails-2 meter-fails-3]
   input 1: InputPin, GPIO 12, on 1, pull 0, reset 1
-  input 1: init
   input 2: InputPin, GPIO 13, on 1, pull 0, reset 1
-  input 2: init
   output 1: GPIO 34, on 1
   output 2: GPIO 35, on 1
   meter 1: init

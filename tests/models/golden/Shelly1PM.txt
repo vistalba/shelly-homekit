@@ -7,10 +7,9 @@ RST_GPIO_INIT: -1
 bl0937.power_coeff: 1.79942025
 peripherals [no-addon no-addon+calibrated no-addon+new-revision no-addon+new-revision+calibrated meter-fails-1 meter-fails-2 meter-fails-3]
   output 1: GPIO 15, on 1
-  input 1: InputPin, GPIO 4, on 1, pull 0, reset 1
   input 1: handler
   input 1: reset sequence, blinks GPIO 15
-  input 1: init
+  input 1: InputPin, GPIO 4, on 1, pull 0, reset 1
   meter 1: BL0937, CF 5, CF1 -1, SEL -1, 2, 1.79942
   meter 1: init
   device temperature: ADC 0, 3.3 V, 33000 ohm
@@ -19,10 +18,9 @@ peripherals [no-addon no-addon+calibrated no-addon+new-revision no-addon+new-rev
   button: GPIO 2, on 0
 peripherals [addon-without-sensors addon-without-sensors+calibrated addon-without-sensors+new-revision addon-without-sensors+new-revision+calibrated]
   output 1: GPIO 15, on 1
-  input 1: InputPin, GPIO 4, on 1, pull 0, reset 1
   input 1: handler
   input 1: reset sequence, blinks GPIO 15
-  input 1: init
+  input 1: InputPin, GPIO 4, on 1, pull 0, reset 1
   meter 1: BL0937, CF 5, CF1 -1, SEL -1, 2, 1.79942
   meter 1: init
   device temperature: ADC 0, 3.3 V, 33000 ohm
@@ -32,14 +30,12 @@ peripherals [addon-without-sensors addon-without-sensors+calibrated addon-withou
   1-Wire: end
   DHT: in 3, out 0, 0 sensors
   input 2: InputPin, GPIO 3, on 0, pull 0, reset 0
-  input 2: init
   button: GPIO 2, on 0
 peripherals [1wire 1wire+calibrated 1wire+new-revision 1wire+new-revision+calibrated]
   output 1: GPIO 15, on 1
-  input 1: InputPin, GPIO 4, on 1, pull 0, reset 1
   input 1: handler
   input 1: reset sequence, blinks GPIO 15
-  input 1: init
+  input 1: InputPin, GPIO 4, on 1, pull 0, reset 1
   meter 1: BL0937, CF 5, CF1 -1, SEL -1, 2, 1.79942
   meter 1: init
   device temperature: ADC 0, 3.3 V, 33000 ohm
@@ -49,10 +45,9 @@ peripherals [1wire 1wire+calibrated 1wire+new-revision 1wire+new-revision+calibr
   button: GPIO 2, on 0
 peripherals [dht dht+calibrated dht+new-revision dht+new-revision+calibrated]
   output 1: GPIO 15, on 1
-  input 1: InputPin, GPIO 4, on 1, pull 0, reset 1
   input 1: handler
   input 1: reset sequence, blinks GPIO 15
-  input 1: init
+  input 1: InputPin, GPIO 4, on 1, pull 0, reset 1
   meter 1: BL0937, CF 5, CF1 -1, SEL -1, 2, 1.79942
   meter 1: init
   device temperature: ADC 0, 3.3 V, 33000 ohm

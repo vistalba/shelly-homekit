@@ -15,8 +15,7 @@
  * limitations under the License.
  */
 
-#include "shelly_main.hpp"
-#include "shelly_output.hpp"
+#include "shelly_init_common.hpp"
 #include "shelly_pm_bl0937.hpp"
 #include "shelly_sys_led_btn.hpp"
 #include "shelly_temp_sensor_ntc.hpp"
@@ -31,20 +30,12 @@ void CreatePeripherals(std::vector<std::unique_ptr<Input>> *inputs,
                        std::unique_ptr<TempSensor> *sys_temp) {
   outputs->emplace_back(new OutputPin(1, 15, 1));
   s_led_out = new OutputPin(99, 0, 0);  // Red LED.
-  std::unique_ptr<PowerMeter> pm(
-      new BL0937PowerMeter(1, 5 /* CF */, 14 /* CF1 */, 12 /* SEL */, 2,
-                           mgos_sys_config_get_bl0937_power_coeff()));
-  const Status &st = pm->Init();
-  if (st.ok()) {
-    pms->emplace_back(std::move(pm));
-  } else {
-    const std::string &s = st.ToString();
-    LOG(LL_ERROR, ("PM init failed: %s", s.c_str()));
-  }
+  AddPM(pms, new BL0937PowerMeter(1, 5 /* CF */, 14 /* CF1 */, 12 /* SEL */, 2,
+                                  mgos_sys_config_get_bl0937_power_coeff()));
   sys_temp->reset(new TempSensorSDNT1608X103F3950(0, 3.3f, 33000.0f));
-
   InitSysLED(LED_GPIO, LED_ON);
   InitSysBtn(BTN_GPIO, BTN_DOWN);
+  (void) inputs;
 }
 
 void CreateComponents(std::vector<std::unique_ptr<Component>> *comps,

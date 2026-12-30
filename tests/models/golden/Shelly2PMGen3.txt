@@ -21,12 +21,10 @@ i2c.sda_gpio: 6
 peripherals [no-addon meter-fails-2]
   output 1: GPIO 5, on 1
   output 2: GPIO 3, on 1
-  input 1: InputPin, GPIO 18, on 1, pull 0, reset 1
   input 1: handler
   input 1: reset sequence, blinks GPIO 2
-  input 1: init
+  input 1: InputPin, GPIO 18, on 1, pull 0, reset 1
   input 2: InputPin, GPIO 10, on 1, pull 0, reset 0
-  input 2: init
   GPIO 0 output, 0
   GPIO 0 output, 1
   ADE7953 3.33333e-05 0, 1e-05 1e-05 0 0, -0.00226423 -0.00226423, 1.32066e-05 1.32066e-05, gain 0 8 8
@@ -42,12 +40,10 @@ peripherals [no-addon meter-fails-2]
 peripherals [no-addon+calibrated]
   output 1: GPIO 5, on 1
   output 2: GPIO 3, on 1
-  input 1: InputPin, GPIO 18, on 1, pull 0, reset 1
   input 1: handler
   input 1: reset sequence, blinks GPIO 2
-  input 1: init
+  input 1: InputPin, GPIO 18, on 1, pull 0, reset 1
   input 2: InputPin, GPIO 10, on 1, pull 0, reset 0
-  input 2: init
   GPIO 0 output, 0
   GPIO 0 output, 1
   ADE7953 3.33333e-05 0, 1e-05 1e-05 0 0, -0.00226423 -0.00226423, 1.32066e-05 1.32066e-05, gain 0 8 8
@@ -71,12 +67,10 @@ peripherals [no-addon+calibrated]
 peripherals [no-addon+new-revision]
   output 1: GPIO 5, on 1
   output 2: GPIO 3, on 1
-  input 1: InputPin, GPIO 5, on 1, pull 0, reset 1
   input 1: handler
   input 1: reset sequence, blinks GPIO 2
-  input 1: init
+  input 1: InputPin, GPIO 5, on 1, pull 0, reset 1
   input 2: InputPin, GPIO 10, on 1, pull 0, reset 0
-  input 2: init
   set i2c.sda_gpio 26
   save settings
   GPIO 33 output, 0
@@ -94,12 +88,10 @@ peripherals [no-addon+new-revision]
 peripherals [no-addon+new-revision+calibrated]
   output 1: GPIO 5, on 1
   output 2: GPIO 3, on 1
-  input 1: InputPin, GPIO 5, on 1, pull 0, reset 1
   input 1: handler
   input 1: reset sequence, blinks GPIO 2
-  input 1: init
+  input 1: InputPin, GPIO 5, on 1, pull 0, reset 1
   input 2: InputPin, GPIO 10, on 1, pull 0, reset 0
-  input 2: init
   set i2c.sda_gpio 26
   save settings
   GPIO 33 output, 0
@@ -125,12 +117,10 @@ peripherals [no-addon+new-revision+calibrated]
 peripherals [addon-without-sensors]
   output 1: GPIO 5, on 1
   output 2: GPIO 3, on 1
-  input 1: InputPin, GPIO 18, on 1, pull 0, reset 1
   input 1: handler
   input 1: reset sequence, blinks GPIO 2
-  input 1: init
+  input 1: InputPin, GPIO 18, on 1, pull 0, reset 1
   input 2: InputPin, GPIO 10, on 1, pull 0, reset 0
-  input 2: init
   GPIO 0 output, 0
   GPIO 0 output, 1
   ADE7953 3.33333e-05 0, 1e-05 1e-05 0 0, -0.00226423 -0.00226423, 1.32066e-05 1.32066e-05, gain 0 8 8
@@ -145,17 +135,14 @@ peripherals [addon-without-sensors]
   1-Wire: end
   DHT: in 21, out 9, 0 sensors
   input 3: InputPin, GPIO 1, on 0, pull 0, reset 0
-  input 3: init
   button: GPIO 19, on 0
 peripherals [addon-without-sensors+calibrated]
   output 1: GPIO 5, on 1
   output 2: GPIO 3, on 1
-  input 1: InputPin, GPIO 18, on 1, pull 0, reset 1
   input 1: handler
   input 1: reset sequence, blinks GPIO 2
-  input 1: init
+  input 1: InputPin, GPIO 18, on 1, pull 0, reset 1
   input 2: InputPin, GPIO 10, on 1, pull 0, reset 0
-  input 2: init
   GPIO 0 output, 0
   GPIO 0 output, 1
   ADE7953 3.33333e-05 0, 1e-05 1e-05 0 0, -0.00226423 -0.00226423, 1.32066e-05 1.32066e-05, gain 0 8 8
@@ -178,17 +165,14 @@ peripherals [addon-without-sensors+calibrated]
   1-Wire: end
   DHT: in 21, out 9, 0 sensors
   input 3: InputPin, GPIO 1, on 0, pull 0, reset 0
-  input 3: init
   button: GPIO 19, on 0
 peripherals [addon-without-sensors+new-revision]
   output 1: GPIO 5, on 1
   output 2: GPIO 3, on 1
-  input 1: InputPin, GPIO 5, on 1, pull 0, reset 1
   input 1: handler
   input 1: reset sequence, blinks GPIO 2
-  input 1: init
+  input 1: InputPin, GPIO 5, on 1, pull 0, reset 1
   input 2: InputPin, GPIO 10, on 1, pull 0, reset 0
-  input 2: init
   set i2c.sda_gpio 26
   save settings
   GPIO 33 output, 0
@@ -205,17 +189,14 @@ peripherals [addon-without-sensors+new-revision]
   1-Wire: end
   DHT: in 21, out 9, 0 sensors
   input 3: InputPin, GPIO 1, on 0, pull 0, reset 0
-  input 3: init
   button: GPIO 19, on 0
 peripherals [addon-without-sensors+new-revision+calibrated]
   output 1: GPIO 5, on 1
   output 2: GPIO 3, on 1
-  input 1: InputPin, GPIO 5, on 1, pull 0, reset 1
   input 1: handler
   input 1: reset sequence, blinks GPIO 2
-  input 1: init
+  input 1: InputPin, GPIO 5, on 1, pull 0, reset 1
   input 2: InputPin, GPIO 10, on 1, pull 0, reset 0
-  input 2: init
   set i2c.sda_gpio 26
   save settings
   GPIO 33 output, 0
@@ -240,17 +221,14 @@ peripherals [addon-without-sensors+new-revision+calibrated]
   1-Wire: end
   DHT: in 21, out 9, 0 sensors
   input 3: InputPin, GPIO 1, on 0, pull 0, reset 0
-  input 3: init
   button: GPIO 19, on 0
 peripherals [1wire]
   output 1: GPIO 5, on 1
   output 2: GPIO 3, on 1
-  input 1: InputPin, GPIO 18, on 1, pull 0, reset 1
   input 1: handler
   input 1: reset sequence, blinks GPIO 2
-  input 1: init
+  input 1: InputPin, GPIO 18, on 1, pull 0, reset 1
   input 2: InputPin, GPIO 10, on 1, pull 0, reset 0
-  input 2: init
   GPIO 0 output, 0
   GPIO 0 output, 1
   ADE7953 3.33333e-05 0, 1e-05 1e-05 0 0, -0.00226423 -0.00226423, 1.32066e-05 1.32066e-05, gain 0 8 8
@@ -263,17 +241,14 @@ peripherals [1wire]
   1-Wire: in 21, out 9
   1-Wire: 2 sensors
   input 3: InputPin, GPIO 1, on 0, pull 0, reset 0
-  input 3: init
   button: GPIO 19, on 0
 peripherals [1wire+calibrated]
   output 1: GPIO 5, on 1
   output 2: GPIO 3, on 1
-  input 1: InputPin, GPIO 18, on 1, pull 0, reset 1
   input 1: handler
   input 1: reset sequence, blinks GPIO 2
-  input 1: init
+  input 1: InputPin, GPIO 18, on 1, pull 0, reset 1
   input 2: InputPin, GPIO 10, on 1, pull 0, reset 0
-  input 2: init
   GPIO 0 output, 0
   GPIO 0 output, 1
   ADE7953 3.33333e-05 0, 1e-05 1e-05 0 0, -0.00226423 -0.00226423, 1.32066e-05 1.32066e-05, gain 0 8 8
@@ -294,17 +269,14 @@ peripherals [1wire+calibrated]
   1-Wire: in 21, out 9
   1-Wire: 2 sensors
   input 3: InputPin, GPIO 1, on 0, pull 0, reset 0
-  input 3: init
   button: GPIO 19, on 0
 peripherals [1wire+new-revision]
   output 1: GPIO 5, on 1
   output 2: GPIO 3, on 1
-  input 1: InputPin, GPIO 5, on 1, pull 0, reset 1
   input 1: handler
   input 1: reset sequence, blinks GPIO 2
-  input 1: init
+  input 1: InputPin, GPIO 5, on 1, pull 0, reset 1
   input 2: InputPin, GPIO 10, on 1, pull 0, reset 0
-  input 2: init
   set i2c.sda_gpio 26
   save settings
   GPIO 33 output, 0
@@ -319,17 +291,14 @@ peripherals [1wire+new-revision]
   1-Wire: in 21, out 9
   1-Wire: 2 sensors
   input 3: InputPin, GPIO 1, on 0, pull 0, reset 0
-  input 3: init
   button: GPIO 19, on 0
 peripherals [1wire+new-revision+calibrated]
   output 1: GPIO 5, on 1
   output 2: GPIO 3, on 1
-  input 1: InputPin, GPIO 5, on 1, pull 0, reset 1
   input 1: handler
   input 1: reset sequence, blinks GPIO 2
-  input 1: init
+  input 1: InputPin, GPIO 5, on 1, pull 0, reset 1
   input 2: InputPin, GPIO 10, on 1, pull 0, reset 0
-  input 2: init
   set i2c.sda_gpio 26
   save settings
   GPIO 33 output, 0
@@ -352,17 +321,14 @@ peripherals [1wire+new-revision+calibrated]
   1-Wire: in 21, out 9
   1-Wire: 2 sensors
   input 3: InputPin, GPIO 1, on 0, pull 0, reset 0
-  input 3: init
   button: GPIO 19, on 0
 peripherals [dht]
   output 1: GPIO 5, on 1
   output 2: GPIO 3, on 1
-  input 1: InputPin, GPIO 18, on 1, pull 0, reset 1
   input 1: handler
   input 1: reset sequence, blinks GPIO 2
-  input 1: init
+  input 1: InputPin, GPIO 18, on 1, pull 0, reset 1
   input 2: InputPin, GPIO 10, on 1, pull 0, reset 0
-  input 2: init
   GPIO 0 output, 0
   GPIO 0 output, 1
   ADE7953 3.33333e-05 0, 1e-05 1e-05 0 0, -0.00226423 -0.00226423, 1.32066e-05 1.32066e-05, gain 0 8 8
@@ -377,17 +343,14 @@ peripherals [dht]
   1-Wire: end
   DHT: in 21, out 9, 1 sensors
   input 3: InputPin, GPIO 1, on 0, pull 0, reset 0
-  input 3: init
   button: GPIO 19, on 0
 peripherals [dht+calibrated]
   output 1: GPIO 5, on 1
   output 2: GPIO 3, on 1
-  input 1: InputPin, GPIO 18, on 1, pull 0, reset 1
   input 1: handler
   input 1: reset sequence, blinks GPIO 2
-  input 1: init
+  input 1: InputPin, GPIO 18, on 1, pull 0, reset 1
   input 2: InputPin, GPIO 10, on 1, pull 0, reset 0
-  input 2: init
   GPIO 0 output, 0
   GPIO 0 output, 1
   ADE7953 3.33333e-05 0, 1e-05 1e-05 0 0, -0.00226423 -0.00226423, 1.32066e-05 1.32066e-05, gain 0 8 8
@@ -410,17 +373,14 @@ peripherals [dht+calibrated]
   1-Wire: end
   DHT: in 21, out 9, 1 sensors
   input 3: InputPin, GPIO 1, on 0, pull 0, reset 0
-  input 3: init
   button: GPIO 19, on 0
 peripherals [dht+new-revision]
   output 1: GPIO 5, on 1
   output 2: GPIO 3, on 1
-  input 1: InputPin, GPIO 5, on 1, pull 0, reset 1
   input 1: handler
   input 1: reset sequence, blinks GPIO 2
-  input 1: init
+  input 1: InputPin, GPIO 5, on 1, pull 0, reset 1
   input 2: InputPin, GPIO 10, on 1, pull 0, reset 0
-  input 2: init
   set i2c.sda_gpio 26
   save settings
   GPIO 33 output, 0
@@ -437,17 +397,14 @@ peripherals [dht+new-revision]
   1-Wire: end
   DHT: in 21, out 9, 1 sensors
   input 3: InputPin, GPIO 1, on 0, pull 0, reset 0
-  input 3: init
   button: GPIO 19, on 0
 peripherals [dht+new-revision+calibrated]
   output 1: GPIO 5, on 1
   output 2: GPIO 3, on 1
-  input 1: InputPin, GPIO 5, on 1, pull 0, reset 1
   input 1: handler
   input 1: reset sequence, blinks GPIO 2
-  input 1: init
+  input 1: InputPin, GPIO 5, on 1, pull 0, reset 1
   input 2: InputPin, GPIO 10, on 1, pull 0, reset 0
-  input 2: init
   set i2c.sda_gpio 26
   save settings
   GPIO 33 output, 0
@@ -472,17 +429,14 @@ peripherals [dht+new-revision+calibrated]
   1-Wire: end
   DHT: in 21, out 9, 1 sensors
   input 3: InputPin, GPIO 1, on 0, pull 0, reset 0
-  input 3: init
   button: GPIO 19, on 0
 peripherals [meter-fails-1]
   output 1: GPIO 5, on 1
   output 2: GPIO 3, on 1
-  input 1: InputPin, GPIO 18, on 1, pull 0, reset 1
   input 1: handler
   input 1: reset sequence, blinks GPIO 2
-  input 1: init
+  input 1: InputPin, GPIO 18, on 1, pull 0, reset 1
   input 2: InputPin, GPIO 10, on 1, pull 0, reset 0
-  input 2: init
   GPIO 0 output, 0
   GPIO 0 output, 1
   ADE7953 3.33333e-05 0, 1e-05 1e-05 0 0, -0.00226423 -0.00226423, 1.32066e-05 1.32066e-05, gain 0 8 8
@@ -496,12 +450,10 @@ peripherals [meter-fails-1]
 peripherals [meter-fails-3]
   output 1: GPIO 5, on 1
   output 2: GPIO 3, on 1
-  input 1: InputPin, GPIO 18, on 1, pull 0, reset 1
   input 1: handler
   input 1: reset sequence, blinks GPIO 2
-  input 1: init
+  input 1: InputPin, GPIO 18, on 1, pull 0, reset 1
   input 2: InputPin, GPIO 10, on 1, pull 0, reset 0
-  input 2: init
   GPIO 0 output, 0
   GPIO 0 output, 1
   ADE7953 3.33333e-05 0, 1e-05 1e-05 0 0, -0.00226423 -0.00226423, 1.32066e-05 1.32066e-05, gain 0 8 8

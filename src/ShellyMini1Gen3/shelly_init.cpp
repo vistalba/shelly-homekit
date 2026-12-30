@@ -15,10 +15,8 @@
  * limitations under the License.
  */
 
-#include "shelly_hap_garage_door_opener.hpp"
-#include "shelly_hap_input.hpp"
-#include "shelly_input_pin.hpp"
-#include "shelly_main.hpp"
+#include "shelly_init_common.hpp"
+#include "shelly_init_switch.hpp"
 #include "shelly_sys_led_btn.hpp"
 #include "shelly_temp_sensor_ntc.hpp"
 
@@ -26,37 +24,25 @@ namespace shelly {
 
 void CreatePeripherals(std::vector<std::unique_ptr<Input>> *inputs,
                        std::vector<std::unique_ptr<Output>> *outputs,
-                       std::vector<std::unique_ptr<PowerMeter>> *pms UNUSED_ARG,
+                       std::vector<std::unique_ptr<PowerMeter>> *pms,
                        std::unique_ptr<TempSensor> *sys_temp) {
   outputs->emplace_back(new OutputPin(1, 7, 1));
-
-  auto *in = new InputPin(1, 10, 1, MGOS_GPIO_PULL_NONE, true);
-  in->AddHandler(std::bind(&HandleInputResetSequence, in, LED_GPIO, _1, _2));
-  in->Init();
-  inputs->emplace_back(in);
-
+  AddResetInput(inputs, 1, 10, LED_GPIO);
 // not yet compatible
 #ifdef MGOS_HAVE_ADC
   sys_temp->reset(new TempSensorSDNT1608X103F3950(3, 3.3f, 10000.0f));
 #endif
-
   InitSysLED(LED_GPIO, LED_ON);
   InitSysBtn(BTN_GPIO, BTN_DOWN);
+  (void) pms;
 }
 
 void CreateComponents(std::vector<std::unique_ptr<Component>> *comps,
                       std::vector<std::unique_ptr<mgos::hap::Accessory>> *accs,
                       HAPAccessoryServerRef *svr) {
-  bool gdo_mode = mgos_sys_config_get_shelly_mode() == (int) Mode::kGarageDoor;
-  if (gdo_mode) {
-    hap::CreateHAPGDO(1, FindInput(1), FindInput(2), FindOutput(1),
-                      FindOutput(1), mgos_sys_config_get_gdo1(), comps, accs,
-                      svr, true);
-  } else {
-    CreateHAPSwitch(
-        1, mgos_sys_config_get_sw1(), mgos_sys_config_get_in1(), comps, accs,
-        svr, mgos_sys_config_get_sw1_in_mode() != (int) InMode::kDetached);
-  }
+  CreateSwitchOrGDO(
+      comps, accs, svr,
+      mgos_sys_config_get_sw1_in_mode() != (int) InMode::kDetached);
 }
 
 }  // namespace shelly

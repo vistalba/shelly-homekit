@@ -14,10 +14,9 @@ peripherals [no-addon no-addon+calibrated no-addon+new-revision no-addon+new-rev
   output 2: GPIO 15, on 1
   output 3: GPIO 14, on 1
   output 4: GPIO 4, on 1
-  input 1: InputPin, GPIO 5, on 1, pull 0, reset 1
   input 1: handler
   input 1: reset sequence, blinks GPIO 0
-  input 1: init
+  input 1: InputPin, GPIO 5, on 1, pull 0, reset 1
   LED: GPIO 2, on 0
   button: GPIO 13, on 0
 components [m0i0l0a0 m0i0l0a1 m0i0l0a2 m0i0l0a3 m0i0l1a0 m0i0l1a1 m0i0l1a2 m0i0l1a3 m0i1l0a0 m0i1l0a1 m0i1l0a2 m0i1l0a3 m0i1l1a0 m0i1l1a1 m0i1l1a2 m0i1l1a3 m0i3l0a0 m0i3l0a1 m0i3l0a2 m0i3l0a3 m0i3l1a0 m0i3l1a1 m0i3l1a2 m0i3l1a3 m0i4l0a0 m0i4l0a1 m0i4l0a2 m0i4l0a3 m0i4l1a0 m0i4l1a1 m0i4l1a2 m0i4l1a3 m0i5l0a0 m0i5l0a1 m0i5l0a2 m0i5l0a3 m0i5l1a0 m0i5l1a1 m0i5l1a2 m0i5l1a3 m0i6l0a0 m0i6l0a1 m0i6l0a2 m0i6l0a3 m0i6l1a0 m0i6l1a1 m0i6l1a2 m0i6l1a3]

@@ -18,9 +18,8 @@
 #include "shelly_cct_controller.hpp"
 #include "shelly_hap_adaptive_lighting.hpp"
 #include "shelly_hap_input.hpp"
-#include "shelly_hap_light_bulb.hpp"
-#include "shelly_input_pin.hpp"
-#include "shelly_main.hpp"
+#include "shelly_init_common.hpp"
+#include "shelly_init_light.hpp"
 #include "shelly_rgbw_controller.hpp"
 #include "shelly_sys_led_btn.hpp"
 #include "shelly_white_controller.hpp"
@@ -35,13 +34,10 @@ void CreatePeripherals(std::vector<std::unique_ptr<Input>> *inputs,
   outputs->emplace_back(new OutputPin(2, GPIO_G, 1));  // WW0
   outputs->emplace_back(new OutputPin(3, GPIO_B, 1));  // CW1
   outputs->emplace_back(new OutputPin(4, GPIO_W, 1));  // WW1
-  auto *in = new InputPin(1, GPIO_I1, 1, MGOS_GPIO_PULL_NONE, true);
-  in->AddHandler(std::bind(&HandleInputResetSequence, in, 0, _1, _2));
-  in->Init();
-  inputs->emplace_back(in);
+  AddResetInput(inputs, 1, GPIO_I1, 0);
 
 #ifdef GPIO_I2
-  in = new InputPin(2, GPIO_I2, 1, MGOS_GPIO_PULL_NONE, true);
+  auto *in = new InputPin(2, GPIO_I2, 1, MGOS_GPIO_PULL_NONE, true);
   in->Init();
   inputs->emplace_back(in);
 
@@ -156,17 +152,9 @@ void CreateComponents(std::vector<std::unique_ptr<Component>> *comps,
                                     // regardless of sw_hidden status
     bool sw_hidden = is_optional && lb_cfg->svc_hidden;
 
-    mgos::hap::Accessory *pri_acc = accs->front().get();
     shelly::hap::LightBulb *light_ref = hap_light.get();
     if (to_pri_acc) {
-      hap_light->set_primary(true);
-      pri_acc->SetCategory(kHAPAccessoryCategory_Lighting);
-      pri_acc->AddService(light_ref);
-      pri_acc->SetIdentifyCB(
-          [light_ref](const HAPAccessoryIdentifyRequest *request UNUSED_ARG) {
-            light_ref->Identify();
-            return kHAPError_None;
-          });
+      AddLightToPrimaryAccessory(light_ref, accs);
     } else if (!sw_hidden) {
       int aid = SHELLY_HAP_AID_BASE_LIGHTING + i;
 

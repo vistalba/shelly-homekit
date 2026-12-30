@@ -183,20 +183,22 @@ namespace shelly {
 
 struct Input {
   enum class Event { kChange };
-  std::string tag;
+  std::string tag, desc;
   int id;
   Input(const char *type, int id, int pin, int on, int pull, bool reset) : id(id) {
     char b[100];
     snprintf(b, sizeof(b), "input %d", id);
     tag = b;
-    T("%s: %s, GPIO %d, on %d, pull %d, reset %d", b, type, pin, on, pull, reset);
+    // Nothing happens to the pin before Init().
+    snprintf(b, sizeof(b), "%s, GPIO %d, on %d, pull %d, reset %d", type, pin, on, pull, reset);
+    desc = b;
   }
   void AddHandler(std::function<void(Event, bool)> h) {
     T("%s: handler", tag.c_str());
     h(Event::kChange, false);
   }
   void Init() {
-    T("%s: init", tag.c_str());
+    T("%s: %s", tag.c_str(), desc.c_str());
   }
 };
 struct InputPin : Input {

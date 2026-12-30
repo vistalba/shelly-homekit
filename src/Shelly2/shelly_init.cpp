@@ -15,11 +15,8 @@
  * limitations under the License.
  */
 
-#include <algorithm>
-
-#include "shelly_hap_garage_door_opener.hpp"
-#include "shelly_input_pin.hpp"
-#include "shelly_main.hpp"
+#include "shelly_init_common.hpp"
+#include "shelly_init_switch.hpp"
 
 namespace shelly {
 
@@ -29,44 +26,16 @@ void CreatePeripherals(std::vector<std::unique_ptr<Input>> *inputs,
                        std::unique_ptr<TempSensor> *sys_temp) {
   outputs->emplace_back(new OutputPin(1, 4, 1));
   outputs->emplace_back(new OutputPin(2, 5, 1));
-  auto *in1 = new InputPin(1, 12, 1, MGOS_GPIO_PULL_NONE, true);
-  in1->AddHandler(std::bind(&HandleInputResetSequence, in1, 4, _1, _2));
-  in1->Init();
-  inputs->emplace_back(in1);
-  auto *in2 = new InputPin(2, 14, 1, MGOS_GPIO_PULL_NONE, false);
-  in2->Init();
-  inputs->emplace_back(in2);
-  (void) sys_temp;
+  AddResetInput(inputs, 1, 12, 4);
+  AddInput(inputs, 2, 14);
   (void) pms;
+  (void) sys_temp;
 }
 
 void CreateComponents(std::vector<std::unique_ptr<Component>> *comps,
                       std::vector<std::unique_ptr<mgos::hap::Accessory>> *accs,
                       HAPAccessoryServerRef *svr) {
-  if (mgos_sys_config_get_shelly_mode() == (int) Mode::kGarageDoor) {
-    hap::CreateHAPGDO(1, FindInput(1), FindInput(2), FindOutput(1),
-                      FindOutput(2), mgos_sys_config_get_gdo1(), comps, accs,
-                      svr, true /* single accessory */);
-    return;
-  }
-
-  // Use legacy layout if upgraded from an older version (pre-2.1).
-  // However, presence of detached inputs overrides it.
-  bool compat_20 = (mgos_sys_config_get_shelly_legacy_hap_layout() &&
-                    mgos_sys_config_get_sw1_in_mode() != 3 &&
-                    mgos_sys_config_get_sw2_in_mode() != 3);
-  if (!compat_20) {
-    CreateHAPSwitch(1, mgos_sys_config_get_sw1(), mgos_sys_config_get_in1(),
-                    comps, accs, svr, false /* to_pri_acc */);
-    CreateHAPSwitch(2, mgos_sys_config_get_sw2(), mgos_sys_config_get_in2(),
-                    comps, accs, svr, false /* to_pri_acc */);
-  } else {
-    CreateHAPSwitch(2, mgos_sys_config_get_sw2(), mgos_sys_config_get_in2(),
-                    comps, accs, svr, true /* to_pri_acc */);
-    CreateHAPSwitch(1, mgos_sys_config_get_sw1(), mgos_sys_config_get_in1(),
-                    comps, accs, svr, true /* to_pri_acc */);
-    std::reverse(comps->begin(), comps->end());
-  }
+  CreateSwitchesOrGDOCompat(comps, accs, svr);
 }
 
 }  // namespace shelly

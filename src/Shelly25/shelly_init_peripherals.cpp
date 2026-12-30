@@ -17,9 +17,7 @@
 
 #include "mgos_ade7953.h"
 
-#include "shelly_input_pin.hpp"
-#include "shelly_main.hpp"
-#include "shelly_pm.hpp"
+#include "shelly_init_common.hpp"
 #include "shelly_pm_ade7953.hpp"
 #include "shelly_sys_led_btn.hpp"
 #include "shelly_temp_sensor_ntc.hpp"
@@ -81,13 +79,8 @@ void CreatePeripherals(std::vector<std::unique_ptr<Input>> *inputs,
   // SW1 input (GPIO13), doing it in reverse turns on SW2.
   outputs->emplace_back(new OutputPin(1, 4, 1));
   outputs->emplace_back(new OutputPin(2, 15, 1));
-  auto *in1 = new InputPin(1, 13, 1, MGOS_GPIO_PULL_NONE, true);
-  in1->AddHandler(std::bind(&HandleInputResetSequence, in1, 4, _1, _2));
-  in1->Init();
-  inputs->emplace_back(in1);
-  auto *in2 = new InputPin(2, 5, 1, MGOS_GPIO_PULL_NONE, false);
-  in2->Init();
-  inputs->emplace_back(in2);
+  AddResetInput(inputs, 1, 13, 4);
+  AddInput(inputs, 2, 5);
 
   const Status &st = PowerMeterInit(pms);
   if (!st.ok()) {

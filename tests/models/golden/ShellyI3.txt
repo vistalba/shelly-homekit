@@ -5,14 +5,11 @@ LED_GPIO: 5
 LED_ON: 0
 RST_GPIO_INIT: -1
 peripherals [no-addon no-addon+calibrated no-addon+new-revision no-addon+new-revision+calibrated addon-without-sensors addon-without-sensors+calibrated addon-without-sensors+new-revision addon-without-sensors+new-revision+calibrated 1wire 1wire+calibrated 1wire+new-revision 1wire+new-revision+calibrated dht dht+calibrated dht+new-revision dht+new-revision+calibrated meter-fails-1 meter-fails-2 meter-fails-3]
-  input 1: NoisyInputPin, GPIO 14, on 1, pull 0, reset 1
   input 1: handler
   input 1: reset sequence, blinks GPIO -1
-  input 1: init
+  input 1: NoisyInputPin, GPIO 14, on 1, pull 0, reset 1
   input 2: NoisyInputPin, GPIO 12, on 1, pull 0, reset 0
-  input 2: init
   input 3: NoisyInputPin, GPIO 13, on 1, pull 0, reset 0
-  input 3: init
   device temperature: ADC 0, 3.3 V, 33000 ohm
   LED: GPIO 5, on 0
   button: GPIO 4, on 0

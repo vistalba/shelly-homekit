@@ -12,12 +12,10 @@ SWITCH2_GPIO: 38
 peripherals [no-addon no-addon+calibrated no-addon+new-revision no-addon+new-revision+calibrated addon-without-sensors addon-without-sensors+calibrated addon-without-sensors+new-revision addon-without-sensors+new-revision+calibrated meter-fails-1 meter-fails-2 meter-fails-3]
   output 1: GPIO 19, on 1
   output 2: GPIO 21, on 1
-  input 1: InputPin, GPIO 37, on 1, pull 0, reset 1
-  input 2: InputPin, GPIO 38, on 1, pull 0, reset 0
   input 1: handler
   input 1: reset sequence, blinks GPIO 18
-  input 1: init
-  input 2: init
+  input 1: InputPin, GPIO 37, on 1, pull 0, reset 1
+  input 2: InputPin, GPIO 38, on 1, pull 0, reset 0
   1-Wire: in 13, out 13
   1-Wire: 0 sensors
   1-Wire: end
@@ -27,12 +25,10 @@ peripherals [no-addon no-addon+calibrated no-addon+new-revision no-addon+new-rev
 peripherals [1wire 1wire+calibrated 1wire+new-revision 1wire+new-revision+calibrated]
   output 1: GPIO 19, on 1
   output 2: GPIO 21, on 1
-  input 1: InputPin, GPIO 37, on 1, pull 0, reset 1
-  input 2: InputPin, GPIO 38, on 1, pull 0, reset 0
   input 1: handler
   input 1: reset sequence, blinks GPIO 18
-  input 1: init
-  input 2: init
+  input 1: InputPin, GPIO 37, on 1, pull 0, reset 1
+  input 2: InputPin, GPIO 38, on 1, pull 0, reset 0
   1-Wire: in 13, out 13
   1-Wire: 2 sensors
   LED: GPIO 18, on 0
@@ -40,12 +36,10 @@ peripherals [1wire 1wire+calibrated 1wire+new-revision 1wire+new-revision+calibr
 peripherals [dht dht+calibrated dht+new-revision dht+new-revision+calibrated]
   output 1: GPIO 19, on 1
   output 2: GPIO 21, on 1
-  input 1: InputPin, GPIO 37, on 1, pull 0, reset 1
-  input 2: InputPin, GPIO 38, on 1, pull 0, reset 0
   input 1: handler
   input 1: reset sequence, blinks GPIO 18
-  input 1: init
-  input 2: init
+  input 1: InputPin, GPIO 37, on 1, pull 0, reset 1
+  input 2: InputPin, GPIO 38, on 1, pull 0, reset 0
   1-Wire: in 13, out 13
   1-Wire: 0 sensors
   1-Wire: end

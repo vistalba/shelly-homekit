@@ -17,26 +17,14 @@
 
 #include "mgos_ade7953.h"
 
-#include "shelly_dht_sensor.hpp"
-#include "shelly_input_pin.hpp"
-#include "shelly_main.hpp"
-#include "shelly_pm.hpp"
+#include "shelly_hap_window_covering.hpp"
+#include "shelly_init_addon.hpp"
+#include "shelly_init_switch.hpp"
 #include "shelly_pm_ade7953.hpp"
 #include "shelly_sys_led_btn.hpp"
 #include "shelly_temp_sensor_ntc.hpp"
-#include "shelly_temp_sensor_ow.hpp"
-
-#include <algorithm>
-
-#include "shelly_hap_garage_door_opener.hpp"
-#include "shelly_hap_input.hpp"
-#include "shelly_hap_window_covering.hpp"
-#include "shelly_main.hpp"
 
 namespace shelly {
-
-static std::unique_ptr<Onewire> s_onewire;
-static std::vector<std::unique_ptr<TempSensor>> sensors;
 
 static struct mgos_ade7953 *s_ade7953 = NULL;
 
@@ -157,13 +145,8 @@ void CreatePeripherals(std::vector<std::unique_ptr<Input>> *inputs,
 
   int pin1 = new_rev ? 5 : SWITCH1_GPIO;
 
-  auto *in1 = new InputPin(1, pin1, 1, MGOS_GPIO_PULL_NONE, true);
-  in1->AddHandler(std::bind(&HandleInputResetSequence, in1, LED_GPIO, _1, _2));
-  in1->Init();
-  inputs->emplace_back(in1);
-  auto *in2 = new InputPin(2, SWITCH2_GPIO, 1, MGOS_GPIO_PULL_NONE, false);
-  in2->Init();
-  inputs->emplace_back(in2);
+  AddResetInput(inputs, 1, pin1, LED_GPIO);
+  AddInput(inputs, 2, SWITCH2_GPIO);
 
   const Status &st = PowerMeterInit(pms);
   if (!st.ok()) {
@@ -174,28 +157,8 @@ void CreatePeripherals(std::vector<std::unique_ptr<Input>> *inputs,
   int adc_pin = new_rev ? 35 : ADC_GPIO;
   sys_temp->reset(new TempSensorSDNT1608X103F3950(adc_pin, 3.3f, 10000.0f));
 
-  int pin_out = ADDON_OUT_GPIO;
-  int pin_in = ADDON_IN_GPIO;  // UART Output pin on Plus
-
-  if (DetectAddon(pin_in, pin_out)) {
-    s_onewire.reset(new Onewire(pin_in, pin_out));
-    sensors = s_onewire->DiscoverAll();
-    if (sensors.empty()) {
-      s_onewire.reset();
-      sensors = DiscoverDHTSensors(pin_in, pin_out);
-    }
-
-    if (ADDON_DIG_GPIO != -1) {
-      auto *in_digital =
-          new InputPin(3, ADDON_DIG_GPIO, 0, MGOS_GPIO_PULL_NONE, false);
-      in_digital->Init();
-      inputs->emplace_back(in_digital);
-    }
-
-  } else {
-    RestoreUART();
-    InitSysLED(LED_GPIO, LED_ON);
-  }
+  // Input pin is UART output on Plus.
+  InitPlusAddonOrLED(inputs, ADDON_IN_GPIO, ADDON_OUT_GPIO, 3, ADDON_DIG_GPIO);
 
 #if BTN_GPIO >= 0
   InitSysBtn(BTN_GPIO, BTN_DOWN);
@@ -212,23 +175,14 @@ void CreateComponents(std::vector<std::unique_ptr<Component>> *comps,
                      FindOutput(2), FindPM(1), FindPM(2),
                      mgos_sys_config_get_wc1(), mgos_sys_config_get_in1(),
                      mgos_sys_config_get_in2(), comps, accs, svr);
-  } else if (mgos_sys_config_get_shelly_mode() == (int) Mode::kGarageDoor) {
-    hap::CreateHAPGDO(1, FindInput(1), FindInput(2), FindOutput(1),
-                      FindOutput(2), mgos_sys_config_get_gdo1(), comps, accs,
-                      svr, true);
   } else {
-    CreateHAPSwitch(1, mgos_sys_config_get_sw1(), mgos_sys_config_get_in1(),
-                    comps, accs, svr, false /* to_pri_acc */);
-    CreateHAPSwitch(2, mgos_sys_config_get_sw2(), mgos_sys_config_get_in2(),
-                    comps, accs, svr, false /* to_pri_acc */);
+    CreateSwitchesOrGDO(comps, accs, svr);
   }
 
-  if (!sensors.empty()) {
-    CreateHAPSensors(&sensors, comps, accs, svr);
-  }
+  CreateAddonSensors(comps, accs, svr);
 
-  bool additional_input_digital = (FindInput(3) != nullptr);
-  if (additional_input_digital) {
+  // Digital input of the add-on.
+  if (FindInput(3) != nullptr) {
     hap::CreateHAPInput(3, mgos_sys_config_get_in3(), comps, accs, svr);
   }
 }

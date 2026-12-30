@@ -6,39 +6,34 @@ LED_ON: 0
 RST_GPIO_INIT: -1
 peripherals [no-addon no-addon+calibrated no-addon+new-revision no-addon+new-revision+calibrated meter-fails-1 meter-fails-2 meter-fails-3]
   output 1: GPIO 4, on 1
-  input 1: InputPin, GPIO 5, on 1, pull 0, reset 1
   input 1: handler
   input 1: reset sequence, blinks GPIO 4
-  input 1: init
+  input 1: InputPin, GPIO 5, on 1, pull 0, reset 1
   detect add-on: in 3, out 0
 peripherals [addon-without-sensors addon-without-sensors+calibrated addon-without-sensors+new-revision addon-without-sensors+new-revision+calibrated]
   output 1: GPIO 4, on 1
-  input 1: InputPin, GPIO 5, on 1, pull 0, reset 1
   input 1: handler
   input 1: reset sequence, blinks GPIO 4
-  input 1: init
+  input 1: InputPin, GPIO 5, on 1, pull 0, reset 1
   detect add-on: in 3, out 0
   1-Wire: in 3, out 0
   1-Wire: 0 sensors
   1-Wire: end
   DHT: in 3, out 0, 0 sensors
   input 2: InputPin, GPIO 3, on 0, pull 0, reset 0
-  input 2: init
 peripherals [1wire 1wire+calibrated 1wire+new-revision 1wire+new-revision+calibrated]
   output 1: GPIO 4, on 1
-  input 1: InputPin, GPIO 5, on 1, pull 0, reset 1
   input 1: handler
   input 1: reset sequence, blinks GPIO 4
-  input 1: init
+  input 1: InputPin, GPIO 5, on 1, pull 0, reset 1
   detect add-on: in 3, out 0
   1-Wire: in 3, out 0
   1-Wire: 2 sensors
 peripherals [dht dht+calibrated dht+new-revision dht+new-revision+calibrated]
   output 1: GPIO 4, on 1
-  input 1: InputPin, GPIO 5, on 1, pull 0, reset 1
   input 1: handler
   input 1: reset sequence, blinks GPIO 4
-  input 1: init
+  input 1: InputPin, GPIO 5, on 1, pull 0, reset 1
   detect add-on: in 3, out 0
   1-Wire: in 3, out 0
   1-Wire: 0 sensors

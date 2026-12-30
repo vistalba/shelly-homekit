@@ -16,8 +16,7 @@
  */
 
 #include "shelly_hap_input.hpp"
-#include "shelly_input.hpp"
-#include "shelly_main.hpp"
+#include "shelly_init_common.hpp"
 #include "shelly_noisy_input_pin.hpp"
 #include "shelly_pm_bl0937.hpp"
 #include "shelly_switch.hpp"
@@ -31,18 +30,10 @@ void CreatePeripherals(std::vector<std::unique_ptr<Input>> *inputs,
                        std::vector<std::unique_ptr<PowerMeter>> *pms,
                        std::unique_ptr<TempSensor> *sys_temp) {
   outputs->emplace_back(new OutputPin(1, 5, 1));
-  auto *in1 = new NoisyInputPin(1, 4, 1, MGOS_GPIO_PULL_NONE, true);
-  in1->AddHandler(std::bind(&HandleInputResetSequence, in1, 5, _1, _2));
-  in1->Init();
-  inputs->emplace_back(in1);
-  auto *in2 = new NoisyInputPin(2, 14, 1, MGOS_GPIO_PULL_NONE, false);
-  in2->Init();
-  inputs->emplace_back(in2);
+  AddResetInput<NoisyInputPin>(inputs, 1, 4, 5);
+  AddInput<NoisyInputPin>(inputs, 2, 14);
 #if 0  // 1L uses BL0937 in current-only mode. This is not yet supported.
-  std::unique_ptr<PowerMeter> pm(new BL0937PowerMeter(1, -1, 4, -1));
-  if (pm->Init().ok()) {
-    pms->emplace_back(std::move(pm));
-  }
+  AddPM(pms, new BL0937PowerMeter(1, -1, 4, -1));
 #else
   (void) pms;
 #endif
