@@ -85,10 +85,12 @@ jobs:
         run: tests/device/run-linux.sh ${{ matrix.model }}
 
   test-host:
-    name: Test HomeKit server and web interface
+    name: Test models, HomeKit server and web interface
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+      - name: Test pins and components of all models
+        run: tests/models/test_models.py
       - name: Test HomeKit server
         run: |
           python3 tests/homekit/seeds.py /tmp/seeds

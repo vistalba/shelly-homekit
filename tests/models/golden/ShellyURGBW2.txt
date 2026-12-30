@@ -1,0 +1,654 @@
+BTN_DOWN: 0
+BTN_GPIO: -1
+BTN_NOISY: 0
+GPIO_B: 14
+GPIO_G: 15
+GPIO_I1: 5
+GPIO_R: 12
+GPIO_W: 4
+LED_GPIO: 2
+LED_ON: 0
+RST_GPIO_INIT: -1
+peripherals [no-addon no-addon+calibrated no-addon+new-revision no-addon+new-revision+calibrated addon-without-sensors addon-without-sensors+calibrated addon-without-sensors+new-revision addon-without-sensors+new-revision+calibrated 1wire 1wire+calibrated 1wire+new-revision 1wire+new-revision+calibrated dht dht+calibrated dht+new-revision dht+new-revision+calibrated meter-fails-1 meter-fails-2 meter-fails-3]
+  output 1: GPIO 12, on 1
+  output 2: GPIO 15, on 1
+  output 3: GPIO 14, on 1
+  output 4: GPIO 4, on 1
+  input 1: InputPin, GPIO 5, on 1, pull 0, reset 1
+  input 1: handler
+  input 1: reset sequence, blinks GPIO 0
+  input 1: init
+  LED: GPIO 2, on 0
+  button: GPIO -1, on 0
+components [m0i0l0a0 m0i0l0a1 m0i0l0a2 m0i0l0a3 m0i0l1a0 m0i0l1a1 m0i0l1a2 m0i0l1a3 m0i1l0a0 m0i1l0a1 m0i1l0a2 m0i1l0a3 m0i1l1a0 m0i1l1a1 m0i1l1a2 m0i1l1a3 m0i3l0a0 m0i3l0a1 m0i3l0a2 m0i3l0a3 m0i3l1a0 m0i3l1a1 m0i3l1a2 m0i3l1a3 m0i4l0a0 m0i4l0a1 m0i4l0a2 m0i4l0a3 m0i4l1a0 m0i4l1a1 m0i4l1a2 m0i4l1a3 m0i5l0a0 m0i5l0a1 m0i5l0a2 m0i5l0a3 m0i5l1a0 m0i5l1a1 m0i5l1a2 m0i5l1a3 m0i6l0a0 m0i6l0a1 m0i6l0a2 m0i6l0a3 m0i6l1a0 m0i6l1a1 m0i6l1a2 m0i6l1a3]
+  new accessory 1, category 0, main
+  first
+  again
+components [m1i0l0a0 m1i0l0a1 m1i0l0a2 m1i0l0a3 m1i0l1a0 m1i0l1a1 m1i0l1a2 m1i0l1a3 m1i1l0a0 m1i1l0a1 m1i1l0a2 m1i1l0a3 m1i1l1a0 m1i1l1a1 m1i1l1a2 m1i1l1a3 m1i4l0a0 m1i4l0a1 m1i4l0a2 m1i4l0a3 m1i4l1a0 m1i4l1a1 m1i4l1a2 m1i4l1a3 m1i5l0a0 m1i5l0a1 m1i5l0a2 m1i5l0a3 m1i5l1a0 m1i5l1a1 m1i5l1a2 m1i5l1a3 m1i6l0a0 m1i6l0a1 m1i6l0a2 m1i6l0a3 m1i6l1a0 m1i6l1a1 m1i6l1a2 m1i6l1a3 m2i0l0a0 m2i0l0a1 m2i0l0a2 m2i0l0a3 m2i0l1a0 m2i0l1a1 m2i0l1a2 m2i0l1a3 m2i1l0a0 m2i1l0a1 m2i1l0a2 m2i1l0a3 m2i1l1a0 m2i1l1a1 m2i1l1a2 m2i1l1a3 m2i4l0a0 m2i4l0a1 m2i4l0a2 m2i4l0a3 m2i4l1a0 m2i4l1a1 m2i4l1a2 m2i4l1a3 m2i5l0a0 m2i5l0a1 m2i5l0a2 m2i5l0a3 m2i5l1a0 m2i5l1a1 m2i5l1a2 m2i5l1a3 m2i6l0a0 m2i6l0a1 m2i6l0a2 m2i6l0a3 m2i6l1a0 m2i6l1a1 m2i6l1a2 m2i6l1a3]
+  new accessory 1, category 0, main
+  first
+  light 1: input 1, RGBW lb1 1 2 3 0, lb1, optional 0
+  light 1: init
+  adaptive lighting lb1
+  light 1: adaptive
+  light 1: primary 1
+  accessory 1: category 5
+  accessory 1: add light 1
+  accessory 1: identify
+  light 1: identify
+  component 1
+  again
+  light 1: input 1, RGBW lb1 1 2 3 0, lb1, optional 0
+  light 1: init
+  adaptive lighting lb1
+  light 1: adaptive
+  light 1: primary 1
+  accessory 1: category 5
+  accessory 1: add light 1
+  accessory 1: identify
+  light 1: identify
+  component 1
+components [m1i3l0a0 m1i3l0a1 m1i3l0a2 m1i3l0a3 m1i3l1a0 m1i3l1a1 m1i3l1a2 m1i3l1a3 m2i3l0a0 m2i3l0a1 m2i3l0a2 m2i3l0a3 m2i3l1a0 m2i3l1a1 m2i3l1a2 m2i3l1a3]
+  new accessory 1, category 0, main
+  first
+  light 1: input 1, RGBW lb1 1 2 3 0, lb1, optional 0
+  light 1: init
+  adaptive lighting lb1
+  light 1: adaptive
+  light 1: primary 1
+  accessory 1: category 5
+  accessory 1: add light 1
+  accessory 1: identify
+  light 1: identify
+  HomeKit: input 1, in1
+  component 1
+  component 101
+  again
+  light 1: input 1, RGBW lb1 1 2 3 0, lb1, optional 0
+  light 1: init
+  adaptive lighting lb1
+  light 1: adaptive
+  light 1: primary 1
+  accessory 1: category 5
+  accessory 1: add light 1
+  accessory 1: identify
+  light 1: identify
+  HomeKit: input 1, in1
+  component 1
+  component 101
+components [m3i0l0a0 m3i0l0a1 m3i0l0a2 m3i0l0a3 m3i0l1a0 m3i0l1a1 m3i0l1a2 m3i0l1a3 m3i1l0a0 m3i1l0a1 m3i1l0a2 m3i1l0a3 m3i1l1a0 m3i1l1a1 m3i1l1a2 m3i1l1a3 m3i4l0a0 m3i4l0a1 m3i4l0a2 m3i4l0a3 m3i4l1a0 m3i4l1a1 m3i4l1a2 m3i4l1a3 m3i5l0a0 m3i5l0a1 m3i5l0a2 m3i5l0a3 m3i5l1a0 m3i5l1a1 m3i5l1a2 m3i5l1a3 m3i6l0a0 m3i6l0a1 m3i6l0a2 m3i6l0a3 m3i6l1a0 m3i6l1a1 m3i6l1a2 m3i6l1a3]
+  new accessory 1, category 0, main
+  first
+  output 4: PWM 0
+  light 1: input 1, RGBW lb1 1 2 3 0, lb1, optional 0
+  light 1: init
+  adaptive lighting lb1
+  light 1: adaptive
+  light 1: primary 1
+  accessory 1: category 5
+  accessory 1: add light 1
+  accessory 1: identify
+  light 1: identify
+  component 1
+  again
+  output 4: PWM 0
+  light 1: input 1, RGBW lb1 1 2 3 0, lb1, optional 0
+  light 1: init
+  adaptive lighting lb1
+  light 1: adaptive
+  light 1: primary 1
+  accessory 1: category 5
+  accessory 1: add light 1
+  accessory 1: identify
+  light 1: identify
+  component 1
+components [m3i3l0a0 m3i3l0a1 m3i3l0a2 m3i3l0a3 m3i3l1a0 m3i3l1a1 m3i3l1a2 m3i3l1a3]
+  new accessory 1, category 0, main
+  first
+  output 4: PWM 0
+  light 1: input 1, RGBW lb1 1 2 3 0, lb1, optional 0
+  light 1: init
+  adaptive lighting lb1
+  light 1: adaptive
+  light 1: primary 1
+  accessory 1: category 5
+  accessory 1: add light 1
+  accessory 1: identify
+  light 1: identify
+  HomeKit: input 1, in1
+  component 1
+  component 101
+  again
+  output 4: PWM 0
+  light 1: input 1, RGBW lb1 1 2 3 0, lb1, optional 0
+  light 1: init
+  adaptive lighting lb1
+  light 1: adaptive
+  light 1: primary 1
+  accessory 1: category 5
+  accessory 1: add light 1
+  accessory 1: identify
+  light 1: identify
+  HomeKit: input 1, in1
+  component 1
+  component 101
+components [m4i0l0a0 m4i0l0a1 m4i0l0a2 m4i0l0a3 m4i0l1a0 m4i0l1a1 m4i0l1a2 m4i0l1a3 m4i1l0a0 m4i1l0a1 m4i1l0a2 m4i1l0a3 m4i1l1a0 m4i1l1a1 m4i1l1a2 m4i1l1a3 m4i4l0a0 m4i4l0a1 m4i4l0a2 m4i4l0a3 m4i4l1a0 m4i4l1a1 m4i4l1a2 m4i4l1a3 m4i5l0a0 m4i5l0a1 m4i5l0a2 m4i5l0a3 m4i5l1a0 m4i5l1a1 m4i5l1a2 m4i5l1a3 m4i6l0a0 m4i6l0a1 m4i6l0a2 m4i6l0a3 m4i6l1a0 m4i6l1a1 m4i6l1a2 m4i6l1a3]
+  new accessory 1, category 0, main
+  first
+  light 1: input 1, RGBW lb1 1 2 3 4, lb1, optional 0
+  light 1: init
+  adaptive lighting lb1
+  light 1: adaptive
+  light 1: primary 1
+  accessory 1: category 5
+  accessory 1: add light 1
+  accessory 1: identify
+  light 1: identify
+  component 1
+  again
+  light 1: input 1, RGBW lb1 1 2 3 4, lb1, optional 0
+  light 1: init
+  adaptive lighting lb1
+  light 1: adaptive
+  light 1: primary 1
+  accessory 1: category 5
+  accessory 1: add light 1
+  accessory 1: identify
+  light 1: identify
+  component 1
+components [m4i3l0a0 m4i3l0a1 m4i3l0a2 m4i3l0a3 m4i3l1a0 m4i3l1a1 m4i3l1a2 m4i3l1a3]
+  new accessory 1, category 0, main
+  first
+  light 1: input 1, RGBW lb1 1 2 3 4, lb1, optional 0
+  light 1: init
+  adaptive lighting lb1
+  light 1: adaptive
+  light 1: primary 1
+  accessory 1: category 5
+  accessory 1: add light 1
+  accessory 1: identify
+  light 1: identify
+  HomeKit: input 1, in1
+  component 1
+  component 101
+  again
+  light 1: input 1, RGBW lb1 1 2 3 4, lb1, optional 0
+  light 1: init
+  adaptive lighting lb1
+  light 1: adaptive
+  light 1: primary 1
+  accessory 1: category 5
+  accessory 1: add light 1
+  accessory 1: identify
+  light 1: identify
+  HomeKit: input 1, in1
+  component 1
+  component 101
+components [m5i0l0a0 m5i0l0a1 m5i0l0a2 m5i0l0a3 m5i0l1a0 m5i0l1a1 m5i0l1a2 m5i0l1a3 m5i1l0a0 m5i1l0a1 m5i1l0a2 m5i1l0a3 m5i1l1a0 m5i1l1a1 m5i1l1a2 m5i1l1a3 m5i4l0a0 m5i4l0a1 m5i4l0a2 m5i4l0a3 m5i4l1a0 m5i4l1a1 m5i4l1a2 m5i4l1a3 m5i5l0a0 m5i5l0a1 m5i5l0a2 m5i5l0a3 m5i5l1a0 m5i5l1a1 m5i5l1a2 m5i5l1a3 m5i6l0a0 m5i6l0a1 m5i6l0a2 m5i6l0a3 m5i6l1a0 m5i6l1a1 m5i6l1a2 m5i6l1a3]
+  new accessory 1, category 0, main
+  first
+  light 1: input 1, RGBW lb1 1 2 3 0, lb1, optional 0
+  light 1: init
+  adaptive lighting lb1
+  light 1: adaptive
+  new accessory 2816, category 2, lb1
+  light 1: identify
+  accessory 2816: add information
+  accessory 2816: add light 1
+  light 2: input 0, white lb2 4, lb2, optional 0
+  light 2: init
+  adaptive lighting lb2
+  light 2: adaptive
+  new accessory 2817, category 2, lb2
+  light 2: identify
+  accessory 2817: add information
+  accessory 2817: add light 2
+  component 1
+  component 2
+  again
+  light 1: input 1, RGBW lb1 1 2 3 0, lb1, optional 0
+  light 1: init
+  adaptive lighting lb1
+  light 1: adaptive
+  new accessory 2816, category 2, lb1
+  light 1: identify
+  accessory 2816: add information
+  accessory 2816: add light 1
+  light 2: input 0, white lb2 4, lb2, optional 0
+  light 2: init
+  adaptive lighting lb2
+  light 2: adaptive
+  new accessory 2817, category 2, lb2
+  light 2: identify
+  accessory 2817: add information
+  accessory 2817: add light 2
+  component 1
+  component 2
+components [m5i3l0a0 m5i3l0a1 m5i3l0a2 m5i3l0a3 m5i3l1a0 m5i3l1a1 m5i3l1a2 m5i3l1a3]
+  new accessory 1, category 0, main
+  first
+  light 1: input 1, RGBW lb1 1 2 3 0, lb1, optional 0
+  light 1: init
+  adaptive lighting lb1
+  light 1: adaptive
+  new accessory 2816, category 2, lb1
+  light 1: identify
+  accessory 2816: add information
+  accessory 2816: add light 1
+  HomeKit: input 1, in1
+  light 2: input 0, white lb2 4, lb2, optional 0
+  light 2: init
+  adaptive lighting lb2
+  light 2: adaptive
+  new accessory 2817, category 2, lb2
+  light 2: identify
+  accessory 2817: add information
+  accessory 2817: add light 2
+  component 1
+  component 101
+  component 2
+  again
+  light 1: input 1, RGBW lb1 1 2 3 0, lb1, optional 0
+  light 1: init
+  adaptive lighting lb1
+  light 1: adaptive
+  new accessory 2816, category 2, lb1
+  light 1: identify
+  accessory 2816: add information
+  accessory 2816: add light 1
+  HomeKit: input 1, in1
+  light 2: input 0, white lb2 4, lb2, optional 0
+  light 2: init
+  adaptive lighting lb2
+  light 2: adaptive
+  new accessory 2817, category 2, lb2
+  light 2: identify
+  accessory 2817: add information
+  accessory 2817: add light 2
+  component 1
+  component 101
+  component 2
+components [m6i0l0a0 m6i0l0a1 m6i0l0a2 m6i0l0a3 m6i1l0a0 m6i1l0a1 m6i1l0a2 m6i1l0a3 m6i4l0a0 m6i4l0a1 m6i4l0a2 m6i4l0a3 m6i5l0a0 m6i5l0a1 m6i5l0a2 m6i5l0a3 m6i6l0a0 m6i6l0a1 m6i6l0a2 m6i6l0a3]
+  new accessory 1, category 0, main
+  first
+  light 1: input 1, CCT lb1 1 2, lb1, optional 1
+  light 1: init
+  adaptive lighting lb1
+  light 1: adaptive
+  new accessory 2816, category 2, lb1
+  light 1: identify
+  accessory 2816: add information
+  accessory 2816: add light 1
+  light 2: input 0, CCT lb2 3 4, lb2, optional 1
+  light 2: init
+  adaptive lighting lb2
+  light 2: adaptive
+  new accessory 2817, category 2, lb2
+  light 2: identify
+  accessory 2817: add information
+  accessory 2817: add light 2
+  component 1
+  component 2
+  again
+  light 1: input 1, CCT lb1 1 2, lb1, optional 1
+  light 1: init
+  adaptive lighting lb1
+  light 1: adaptive
+  new accessory 2816, category 2, lb1
+  light 1: identify
+  accessory 2816: add information
+  accessory 2816: add light 1
+  light 2: input 0, CCT lb2 3 4, lb2, optional 1
+  light 2: init
+  adaptive lighting lb2
+  light 2: adaptive
+  new accessory 2817, category 2, lb2
+  light 2: identify
+  accessory 2817: add information
+  accessory 2817: add light 2
+  component 1
+  component 2
+components [m6i0l1a0 m6i0l1a1 m6i0l1a2 m6i0l1a3 m6i1l1a0 m6i1l1a1 m6i1l1a2 m6i1l1a3 m6i4l1a0 m6i4l1a1 m6i4l1a2 m6i4l1a3 m6i5l1a0 m6i5l1a1 m6i5l1a2 m6i5l1a3 m6i6l1a0 m6i6l1a1 m6i6l1a2 m6i6l1a3]
+  new accessory 1, category 0, main
+  first
+  light 1: input 1, CCT lb1 1 2, lb1, optional 1
+  light 1: init
+  adaptive lighting lb1
+  light 1: adaptive
+  light 2: input 0, CCT lb2 3 4, lb2, optional 1
+  light 2: init
+  adaptive lighting lb2
+  light 2: adaptive
+  component 1
+  component 2
+  again
+  light 1: input 1, CCT lb1 1 2, lb1, optional 1
+  light 1: init
+  adaptive lighting lb1
+  light 1: adaptive
+  light 2: input 0, CCT lb2 3 4, lb2, optional 1
+  light 2: init
+  adaptive lighting lb2
+  light 2: adaptive
+  component 1
+  component 2
+components [m6i3l0a0 m6i3l0a1 m6i3l0a2 m6i3l0a3]
+  new accessory 1, category 0, main
+  first
+  light 1: input 1, CCT lb1 1 2, lb1, optional 1
+  light 1: init
+  adaptive lighting lb1
+  light 1: adaptive
+  new accessory 2816, category 2, lb1
+  light 1: identify
+  accessory 2816: add information
+  accessory 2816: add light 1
+  HomeKit: input 1, in1
+  light 2: input 0, CCT lb2 3 4, lb2, optional 1
+  light 2: init
+  adaptive lighting lb2
+  light 2: adaptive
+  new accessory 2817, category 2, lb2
+  light 2: identify
+  accessory 2817: add information
+  accessory 2817: add light 2
+  component 1
+  component 101
+  component 2
+  again
+  light 1: input 1, CCT lb1 1 2, lb1, optional 1
+  light 1: init
+  adaptive lighting lb1
+  light 1: adaptive
+  new accessory 2816, category 2, lb1
+  light 1: identify
+  accessory 2816: add information
+  accessory 2816: add light 1
+  HomeKit: input 1, in1
+  light 2: input 0, CCT lb2 3 4, lb2, optional 1
+  light 2: init
+  adaptive lighting lb2
+  light 2: adaptive
+  new accessory 2817, category 2, lb2
+  light 2: identify
+  accessory 2817: add information
+  accessory 2817: add light 2
+  component 1
+  component 101
+  component 2
+components [m6i3l1a0 m6i3l1a1 m6i3l1a2 m6i3l1a3]
+  new accessory 1, category 0, main
+  first
+  light 1: input 1, CCT lb1 1 2, lb1, optional 1
+  light 1: init
+  adaptive lighting lb1
+  light 1: adaptive
+  HomeKit: input 1, in1
+  light 2: input 0, CCT lb2 3 4, lb2, optional 1
+  light 2: init
+  adaptive lighting lb2
+  light 2: adaptive
+  component 1
+  component 101
+  component 2
+  again
+  light 1: input 1, CCT lb1 1 2, lb1, optional 1
+  light 1: init
+  adaptive lighting lb1
+  light 1: adaptive
+  HomeKit: input 1, in1
+  light 2: input 0, CCT lb2 3 4, lb2, optional 1
+  light 2: init
+  adaptive lighting lb2
+  light 2: adaptive
+  component 1
+  component 101
+  component 2
+components [m7i0l0a0 m7i0l0a1 m7i0l0a2 m7i0l0a3 m7i1l0a0 m7i1l0a1 m7i1l0a2 m7i1l0a3 m7i4l0a0 m7i4l0a1 m7i4l0a2 m7i4l0a3 m7i5l0a0 m7i5l0a1 m7i5l0a2 m7i5l0a3 m7i6l0a0 m7i6l0a1 m7i6l0a2 m7i6l0a3]
+  new accessory 1, category 0, main
+  first
+  light 1: input 1, white lb1 1, lb1, optional 1
+  light 1: init
+  adaptive lighting lb1
+  light 1: adaptive
+  new accessory 2816, category 2, lb1
+  light 1: identify
+  accessory 2816: add information
+  accessory 2816: add light 1
+  light 2: input 0, white lb2 2, lb2, optional 1
+  light 2: init
+  adaptive lighting lb2
+  light 2: adaptive
+  new accessory 2817, category 2, lb2
+  light 2: identify
+  accessory 2817: add information
+  accessory 2817: add light 2
+  light 3: input 0, white lb3 3, lb3, optional 1
+  light 3: init
+  adaptive lighting lb3
+  light 3: adaptive
+  new accessory 2818, category 2, lb3
+  light 3: identify
+  accessory 2818: add information
+  accessory 2818: add light 3
+  light 4: input 0, white lb4 4, lb4, optional 1
+  light 4: init
+  adaptive lighting lb4
+  light 4: adaptive
+  new accessory 2819, category 2, lb4
+  light 4: identify
+  accessory 2819: add information
+  accessory 2819: add light 4
+  component 1
+  component 2
+  component 3
+  component 4
+  again
+  light 1: input 1, white lb1 1, lb1, optional 1
+  light 1: init
+  adaptive lighting lb1
+  light 1: adaptive
+  new accessory 2816, category 2, lb1
+  light 1: identify
+  accessory 2816: add information
+  accessory 2816: add light 1
+  light 2: input 0, white lb2 2, lb2, optional 1
+  light 2: init
+  adaptive lighting lb2
+  light 2: adaptive
+  new accessory 2817, category 2, lb2
+  light 2: identify
+  accessory 2817: add information
+  accessory 2817: add light 2
+  light 3: input 0, white lb3 3, lb3, optional 1
+  light 3: init
+  adaptive lighting lb3
+  light 3: adaptive
+  new accessory 2818, category 2, lb3
+  light 3: identify
+  accessory 2818: add information
+  accessory 2818: add light 3
+  light 4: input 0, white lb4 4, lb4, optional 1
+  light 4: init
+  adaptive lighting lb4
+  light 4: adaptive
+  new accessory 2819, category 2, lb4
+  light 4: identify
+  accessory 2819: add information
+  accessory 2819: add light 4
+  component 1
+  component 2
+  component 3
+  component 4
+components [m7i0l1a0 m7i0l1a1 m7i0l1a2 m7i0l1a3 m7i1l1a0 m7i1l1a1 m7i1l1a2 m7i1l1a3 m7i4l1a0 m7i4l1a1 m7i4l1a2 m7i4l1a3 m7i5l1a0 m7i5l1a1 m7i5l1a2 m7i5l1a3 m7i6l1a0 m7i6l1a1 m7i6l1a2 m7i6l1a3]
+  new accessory 1, category 0, main
+  first
+  light 1: input 1, white lb1 1, lb1, optional 1
+  light 1: init
+  adaptive lighting lb1
+  light 1: adaptive
+  light 2: input 0, white lb2 2, lb2, optional 1
+  light 2: init
+  adaptive lighting lb2
+  light 2: adaptive
+  light 3: input 0, white lb3 3, lb3, optional 1
+  light 3: init
+  adaptive lighting lb3
+  light 3: adaptive
+  light 4: input 0, white lb4 4, lb4, optional 1
+  light 4: init
+  adaptive lighting lb4
+  light 4: adaptive
+  component 1
+  component 2
+  component 3
+  component 4
+  again
+  light 1: input 1, white lb1 1, lb1, optional 1
+  light 1: init
+  adaptive lighting lb1
+  light 1: adaptive
+  light 2: input 0, white lb2 2, lb2, optional 1
+  light 2: init
+  adaptive lighting lb2
+  light 2: adaptive
+  light 3: input 0, white lb3 3, lb3, optional 1
+  light 3: init
+  adaptive lighting lb3
+  light 3: adaptive
+  light 4: input 0, white lb4 4, lb4, optional 1
+  light 4: init
+  adaptive lighting lb4
+  light 4: adaptive
+  component 1
+  component 2
+  component 3
+  component 4
+components [m7i3l0a0 m7i3l0a1 m7i3l0a2 m7i3l0a3]
+  new accessory 1, category 0, main
+  first
+  light 1: input 1, white lb1 1, lb1, optional 1
+  light 1: init
+  adaptive lighting lb1
+  light 1: adaptive
+  new accessory 2816, category 2, lb1
+  light 1: identify
+  accessory 2816: add information
+  accessory 2816: add light 1
+  HomeKit: input 1, in1
+  light 2: input 0, white lb2 2, lb2, optional 1
+  light 2: init
+  adaptive lighting lb2
+  light 2: adaptive
+  new accessory 2817, category 2, lb2
+  light 2: identify
+  accessory 2817: add information
+  accessory 2817: add light 2
+  light 3: input 0, white lb3 3, lb3, optional 1
+  light 3: init
+  adaptive lighting lb3
+  light 3: adaptive
+  new accessory 2818, category 2, lb3
+  light 3: identify
+  accessory 2818: add information
+  accessory 2818: add light 3
+  light 4: input 0, white lb4 4, lb4, optional 1
+  light 4: init
+  adaptive lighting lb4
+  light 4: adaptive
+  new accessory 2819, category 2, lb4
+  light 4: identify
+  accessory 2819: add information
+  accessory 2819: add light 4
+  component 1
+  component 101
+  component 2
+  component 3
+  component 4
+  again
+  light 1: input 1, white lb1 1, lb1, optional 1
+  light 1: init
+  adaptive lighting lb1
+  light 1: adaptive
+  new accessory 2816, category 2, lb1
+  light 1: identify
+  accessory 2816: add information
+  accessory 2816: add light 1
+  HomeKit: input 1, in1
+  light 2: input 0, white lb2 2, lb2, optional 1
+  light 2: init
+  adaptive lighting lb2
+  light 2: adaptive
+  new accessory 2817, category 2, lb2
+  light 2: identify
+  accessory 2817: add information
+  accessory 2817: add light 2
+  light 3: input 0, white lb3 3, lb3, optional 1
+  light 3: init
+  adaptive lighting lb3
+  light 3: adaptive
+  new accessory 2818, category 2, lb3
+  light 3: identify
+  accessory 2818: add information
+  accessory 2818: add light 3
+  light 4: input 0, white lb4 4, lb4, optional 1
+  light 4: init
+  adaptive lighting lb4
+  light 4: adaptive
+  new accessory 2819, category 2, lb4
+  light 4: identify
+  accessory 2819: add information
+  accessory 2819: add light 4
+  component 1
+  component 101
+  component 2
+  component 3
+  component 4
+components [m7i3l1a0 m7i3l1a1 m7i3l1a2 m7i3l1a3]
+  new accessory 1, category 0, main
+  first
+  light 1: input 1, white lb1 1, lb1, optional 1
+  light 1: init
+  adaptive lighting lb1
+  light 1: adaptive
+  HomeKit: input 1, in1
+  light 2: input 0, white lb2 2, lb2, optional 1
+  light 2: init
+  adaptive lighting lb2
+  light 2: adaptive
+  light 3: input 0, white lb3 3, lb3, optional 1
+  light 3: init
+  adaptive lighting lb3
+  light 3: adaptive
+  light 4: input 0, white lb4 4, lb4, optional 1
+  light 4: init
+  adaptive lighting lb4
+  light 4: adaptive
+  component 1
+  component 101
+  component 2
+  component 3
+  component 4
+  again
+  light 1: input 1, white lb1 1, lb1, optional 1
+  light 1: init
+  adaptive lighting lb1
+  light 1: adaptive
+  HomeKit: input 1, in1
+  light 2: input 0, white lb2 2, lb2, optional 1
+  light 2: init
+  adaptive lighting lb2
+  light 2: adaptive
+  light 3: input 0, white lb3 3, lb3, optional 1
+  light 3: init
+  adaptive lighting lb3
+  light 3: adaptive
+  light 4: input 0, white lb4 4, lb4, optional 1
+  light 4: init
+  adaptive lighting lb4
+  light 4: adaptive
+  component 1
+  component 101
+  component 2
+  component 3
+  component 4

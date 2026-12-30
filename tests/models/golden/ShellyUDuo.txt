@@ -1,0 +1,33 @@
+BTN_DOWN: 0
+BTN_GPIO: -1
+BTN_NOISY: 0
+LED_GPIO: -1
+LED_ON: 0
+RST_GPIO_INIT: -1
+peripherals [no-addon no-addon+calibrated no-addon+new-revision no-addon+new-revision+calibrated addon-without-sensors addon-without-sensors+calibrated addon-without-sensors+new-revision addon-without-sensors+new-revision+calibrated 1wire 1wire+calibrated 1wire+new-revision 1wire+new-revision+calibrated dht dht+calibrated dht+new-revision dht+new-revision+calibrated meter-fails-1 meter-fails-2 meter-fails-3]
+  output 1: GPIO 5, on 1
+  output 2: GPIO 4, on 1
+components [m0i0l0a0 m0i0l0a1 m0i0l0a2 m0i0l0a3 m0i0l1a0 m0i0l1a1 m0i0l1a2 m0i0l1a3 m0i1l0a0 m0i1l0a1 m0i1l0a2 m0i1l0a3 m0i1l1a0 m0i1l1a1 m0i1l1a2 m0i1l1a3 m0i3l0a0 m0i3l0a1 m0i3l0a2 m0i3l0a3 m0i3l1a0 m0i3l1a1 m0i3l1a2 m0i3l1a3 m0i4l0a0 m0i4l0a1 m0i4l0a2 m0i4l0a3 m0i4l1a0 m0i4l1a1 m0i4l1a2 m0i4l1a3 m0i5l0a0 m0i5l0a1 m0i5l0a2 m0i5l0a3 m0i5l1a0 m0i5l1a1 m0i5l1a2 m0i5l1a3 m0i6l0a0 m0i6l0a1 m0i6l0a2 m0i6l0a3 m0i6l1a0 m0i6l1a1 m0i6l1a2 m0i6l1a3 m1i0l0a0 m1i0l0a1 m1i0l0a2 m1i0l0a3 m1i0l1a0 m1i0l1a1 m1i0l1a2 m1i0l1a3 m1i1l0a0 m1i1l0a1 m1i1l0a2 m1i1l0a3 m1i1l1a0 m1i1l1a1 m1i1l1a2 m1i1l1a3 m1i3l0a0 m1i3l0a1 m1i3l0a2 m1i3l0a3 m1i3l1a0 m1i3l1a1 m1i3l1a2 m1i3l1a3 m1i4l0a0 m1i4l0a1 m1i4l0a2 m1i4l0a3 m1i4l1a0 m1i4l1a1 m1i4l1a2 m1i4l1a3 m1i5l0a0 m1i5l0a1 m1i5l0a2 m1i5l0a3 m1i5l1a0 m1i5l1a1 m1i5l1a2 m1i5l1a3 m1i6l0a0 m1i6l0a1 m1i6l0a2 m1i6l0a3 m1i6l1a0 m1i6l1a1 m1i6l1a2 m1i6l1a3 m2i0l0a0 m2i0l0a1 m2i0l0a2 m2i0l0a3 m2i0l1a0 m2i0l1a1 m2i0l1a2 m2i0l1a3 m2i1l0a0 m2i1l0a1 m2i1l0a2 m2i1l0a3 m2i1l1a0 m2i1l1a1 m2i1l1a2 m2i1l1a3 m2i3l0a0 m2i3l0a1 m2i3l0a2 m2i3l0a3 m2i3l1a0 m2i3l1a1 m2i3l1a2 m2i3l1a3 m2i4l0a0 m2i4l0a1 m2i4l0a2 m2i4l0a3 m2i4l1a0 m2i4l1a1 m2i4l1a2 m2i4l1a3 m2i5l0a0 m2i5l0a1 m2i5l0a2 m2i5l0a3 m2i5l1a0 m2i5l1a1 m2i5l1a2 m2i5l1a3 m2i6l0a0 m2i6l0a1 m2i6l0a2 m2i6l0a3 m2i6l1a0 m2i6l1a1 m2i6l1a2 m2i6l1a3 m3i0l0a0 m3i0l0a1 m3i0l0a2 m3i0l0a3 m3i0l1a0 m3i0l1a1 m3i0l1a2 m3i0l1a3 m3i1l0a0 m3i1l0a1 m3i1l0a2 m3i1l0a3 m3i1l1a0 m3i1l1a1 m3i1l1a2 m3i1l1a3 m3i3l0a0 m3i3l0a1 m3i3l0a2 m3i3l0a3 m3i3l1a0 m3i3l1a1 m3i3l1a2 m3i3l1a3 m3i4l0a0 m3i4l0a1 m3i4l0a2 m3i4l0a3 m3i4l1a0 m3i4l1a1 m3i4l1a2 m3i4l1a3 m3i5l0a0 m3i5l0a1 m3i5l0a2 m3i5l0a3 m3i5l1a0 m3i5l1a1 m3i5l1a2 m3i5l1a3 m3i6l0a0 m3i6l0a1 m3i6l0a2 m3i6l0a3 m3i6l1a0 m3i6l1a1 m3i6l1a2 m3i6l1a3 m4i0l0a0 m4i0l0a1 m4i0l0a2 m4i0l0a3 m4i0l1a0 m4i0l1a1 m4i0l1a2 m4i0l1a3 m4i1l0a0 m4i1l0a1 m4i1l0a2 m4i1l0a3 m4i1l1a0 m4i1l1a1 m4i1l1a2 m4i1l1a3 m4i3l0a0 m4i3l0a1 m4i3l0a2 m4i3l0a3 m4i3l1a0 m4i3l1a1 m4i3l1a2 m4i3l1a3 m4i4l0a0 m4i4l0a1 m4i4l0a2 m4i4l0a3 m4i4l1a0 m4i4l1a1 m4i4l1a2 m4i4l1a3 m4i5l0a0 m4i5l0a1 m4i5l0a2 m4i5l0a3 m4i5l1a0 m4i5l1a1 m4i5l1a2 m4i5l1a3 m4i6l0a0 m4i6l0a1 m4i6l0a2 m4i6l0a3 m4i6l1a0 m4i6l1a1 m4i6l1a2 m4i6l1a3 m5i0l0a0 m5i0l0a1 m5i0l0a2 m5i0l0a3 m5i0l1a0 m5i0l1a1 m5i0l1a2 m5i0l1a3 m5i1l0a0 m5i1l0a1 m5i1l0a2 m5i1l0a3 m5i1l1a0 m5i1l1a1 m5i1l1a2 m5i1l1a3 m5i3l0a0 m5i3l0a1 m5i3l0a2 m5i3l0a3 m5i3l1a0 m5i3l1a1 m5i3l1a2 m5i3l1a3 m5i4l0a0 m5i4l0a1 m5i4l0a2 m5i4l0a3 m5i4l1a0 m5i4l1a1 m5i4l1a2 m5i4l1a3 m5i5l0a0 m5i5l0a1 m5i5l0a2 m5i5l0a3 m5i5l1a0 m5i5l1a1 m5i5l1a2 m5i5l1a3 m5i6l0a0 m5i6l0a1 m5i6l0a2 m5i6l0a3 m5i6l1a0 m5i6l1a1 m5i6l1a2 m5i6l1a3 m6i0l0a0 m6i0l0a1 m6i0l0a2 m6i0l0a3 m6i0l1a0 m6i0l1a1 m6i0l1a2 m6i0l1a3 m6i1l0a0 m6i1l0a1 m6i1l0a2 m6i1l0a3 m6i1l1a0 m6i1l1a1 m6i1l1a2 m6i1l1a3 m6i3l0a0 m6i3l0a1 m6i3l0a2 m6i3l0a3 m6i3l1a0 m6i3l1a1 m6i3l1a2 m6i3l1a3 m6i4l0a0 m6i4l0a1 m6i4l0a2 m6i4l0a3 m6i4l1a0 m6i4l1a1 m6i4l1a2 m6i4l1a3 m6i5l0a0 m6i5l0a1 m6i5l0a2 m6i5l0a3 m6i5l1a0 m6i5l1a1 m6i5l1a2 m6i5l1a3 m6i6l0a0 m6i6l0a1 m6i6l0a2 m6i6l0a3 m6i6l1a0 m6i6l1a1 m6i6l1a2 m6i6l1a3 m7i0l0a0 m7i0l0a1 m7i0l0a2 m7i0l0a3 m7i0l1a0 m7i0l1a1 m7i0l1a2 m7i0l1a3 m7i1l0a0 m7i1l0a1 m7i1l0a2 m7i1l0a3 m7i1l1a0 m7i1l1a1 m7i1l1a2 m7i1l1a3 m7i3l0a0 m7i3l0a1 m7i3l0a2 m7i3l0a3 m7i3l1a0 m7i3l1a1 m7i3l1a2 m7i3l1a3 m7i4l0a0 m7i4l0a1 m7i4l0a2 m7i4l0a3 m7i4l1a0 m7i4l1a1 m7i4l1a2 m7i4l1a3 m7i5l0a0 m7i5l0a1 m7i5l0a2 m7i5l0a3 m7i5l1a0 m7i5l1a1 m7i5l1a2 m7i5l1a3 m7i6l0a0 m7i6l0a1 m7i6l0a2 m7i6l0a3 m7i6l1a0 m7i6l1a1 m7i6l1a2 m7i6l1a3]
+  new accessory 1, category 0, main
+  first
+  light 1: input 0, CCT lb1 1 2, lb1, optional 0
+  light 1: init
+  adaptive lighting lb1
+  light 1: adaptive
+  light 1: primary 1
+  accessory 1: category 5
+  accessory 1: add light 1
+  accessory 1: identify
+  light 1: identify
+  component 1
+  again
+  light 1: input 0, CCT lb1 1 2, lb1, optional 0
+  light 1: init
+  adaptive lighting lb1
+  light 1: adaptive
+  light 1: primary 1
+  accessory 1: category 5
+  accessory 1: add light 1
+  accessory 1: identify
+  light 1: identify
+  component 1
