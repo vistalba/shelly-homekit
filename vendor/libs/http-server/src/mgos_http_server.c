@@ -184,11 +184,24 @@ static bool is_action(struct mg_str uri) {
   return true;
 }
 
+/*
+ * Basic information that is available without a password too. Tools that run
+ * in the browser use it to find devices.
+ */
+static bool is_public(struct mg_http_message *hm) {
+  const struct mg_str uri = mgos_str(hm->uri);
+  /* Any method can be called via WebSocket, no matter what the URI is. */
+  return mg_vcmp(&uri, "/rpc/Shelly.GetInfo") == 0 &&
+         mg_http_get_header(hm, "Upgrade") == NULL &&
+         mg_http_get_header(hm, "Sec-WebSocket-Key") == NULL;
+}
+
 /* Returns NULL if request is ok or an explanation if it is not. */
 static const char *check_source(struct mg_http_message *hm) {
   const struct mg_str host = get_header(hm, "Host");
   const struct mg_str origin = get_header(hm, "Origin");
   const struct mg_str method = mgos_str(hm->method);
+  if (is_public(hm)) return NULL;
   if (origin.len > 0) {
     /* Always present in WebSocket and cross-origin POST requests. */
     const struct mg_str oh = get_url_host(origin);
@@ -517,7 +530,11 @@ static void handle_headers(struct mg_connection *c,
   const struct mg_str uri = mgos_str(hm->uri);
   const char *msg = check_source(hm);
   if (msg != NULL) {
-    LOG(LL_ERROR, ("%p %.*s %s", c, (int) uri.len, uri.p, msg));
+    const struct mg_str host = get_header(hm, "Host");
+    const struct mg_str origin = get_header(hm, "Origin");
+    LOG(LL_ERROR, ("%p %.*s %s (host %.*s, origin %.*s)", c, (int) uri.len,
+                   uri.p, msg, (int) host.len, host.p, (int) origin.len,
+                   origin.p));
     reject(c, hm, 403, msg);
     return;
   }

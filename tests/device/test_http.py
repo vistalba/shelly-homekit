@@ -37,15 +37,21 @@ def req(method, path, **h):
     return r.status_code, r.headers.get('Access-Control-Allow-Origin'), r.text
 def source(name, want, method, path, **h):
     r=req(method, path, **h); ck(f'source: {name}', r[0]==want, r); return r
-def ws_source(origin):
+def ws_source(origin, path='/rpc'):
     async def f():
         try:
-            async with websockets.connect(B.replace('http','ws',1)+'/rpc', origin=origin) as w:
+            async with websockets.connect(B.replace('http','ws',1)+path, origin=origin) as w:
                 await w.send('{"id":1,"method":"Shelly.GetInfo"}'); return 'result' in await asyncio.wait_for(w.recv(),20)
         except websockets.exceptions.InvalidStatus as e: return e.response.status_code
     return asyncio.run(f())
 r=source('own page',200,'POST','/rpc/Shelly.GetInfoExt',Origin=f'http://{HOST}',**UA)
 source('other site',403,'POST','/rpc/Shelly.GetInfoExt',Origin=EVIL)
+r=source('discovery',200,'POST','/rpc/Shelly.GetInfo',Origin=EVIL); ck('discovery: CORS header',r[1]==EVIL,r)
+source('discovery by a link',200,'GET','/rpc/Shelly.GetInfo',Origin='null',**UA)
+source('discovery preflight',200,'OPTIONS','/rpc/Shelly.GetInfo',Origin=EVIL)
+source('other method after public one',403,'POST','/rpc/Shelly.GetInfoExt?/rpc/Shelly.GetInfo',Origin=EVIL)
+source('all methods',403,'POST','/rpc',Origin=EVIL)
+ck('source: WebSocket at a public address',ws_source(EVIL,'/rpc/Shelly.GetInfo')==403)
 source('hidden site',403,'POST','/rpc/Shelly.GetInfoExt',Origin='null')
 source('other port',403,'POST','/rpc/Shelly.GetInfoExt',Origin=f'http://{HOST.split(":")[0]}:1234')
 r=source('preflight',403,'OPTIONS','/rpc/Shelly.GetInfoExt',Origin=EVIL); ck('no CORS headers',r[1] is None,r)
@@ -65,7 +71,7 @@ for h in ('shelly1','shelly1.local','Shelly1.LOCAL:80','garage.fritz.box','10.0.
 for h in ('evil.example','evil.example:80','10.0.0.1.evil.example','local.evil.example','evillocal.example.','1.2.3.4x.com'):
     source(f'host {h}',403,'POST','/rpc/Shelly.GetInfoExt',Host=h)
 # Several requests in one connection.
-se=requests.Session(); ck('keepalive, then other site',se.get(B+'/').ok and se.post(f'{B}/rpc/Shelly.GetInfo',data=b'{}',headers={'Origin':EVIL}).status_code==403)
+se=requests.Session(); ck('keepalive, then other site',se.get(B+'/').ok and se.post(f'{B}/rpc/Shelly.GetInfoExt',data=b'{}',headers={'Origin':EVIL}).status_code==403)
 s,r=rpc('Config.Set',{'config':{'http':{'allowed_hosts':'dash.example, *.my.example'}}}); ck('set allowed hosts',s==200,(s,r))
 r=source('allowed site',200,'POST','/rpc/Shelly.GetInfoExt',Origin='https://dash.example:8123'); ck('CORS header',r[1]=='https://dash.example:8123',r)
 source('allowed preflight',200,'OPTIONS','/rpc/Shelly.GetInfoExt',Origin='https://a.my.example')
