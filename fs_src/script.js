@@ -127,6 +127,10 @@ el("sys_save_btn").onclick = function() {
       });
 };
 
+el("notify_ap_pass").onclick = function() {
+  el("three").checked = true;
+};
+
 el("hap_setup_btn").onclick = function() {
   el("hap_setup_spinner").className = "spin";
   // Generate a code from device ID, wifi network name and password.
@@ -1091,6 +1095,11 @@ function updateElement(key, value, info) {
     case "wifi1_en":
     case "wifi_ap_en":
       checkIfNotModified(el(key), value);
+      break;
+    case "wifi_ap_def_pass":
+      el("wifi_ap_def_pass_container").style.display =
+          (value ? "block" : "none");
+      el("notify_ap_pass").style.display = (value ? "inline" : "none");
       break;
     case "wifi_ssid":
     case "wifi1_ssid":

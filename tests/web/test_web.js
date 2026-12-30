@@ -8,15 +8,15 @@ const realm = "shelly1-A1B2C3";
 const sha256 = (s) => require("crypto").createHash("sha256").update(s).digest("hex");
 const ha1 = sha256(`admin:${realm}:secret`);
 
-let password = false, polls = [], uploads = [], failsafe = false;
-let components = [];
+let password = false, polls = [], uploads = [], failsafe = false, sent = [];
+let components = [], wifi = {};
 
 function info() {
   if (failsafe) return {name: "test", model: "Shelly1", device_id: realm, version: "2.18.1", fw_build: "x", failsafe_mode: true};
   return {
     name: "test", model: "Shelly1", stock_fw_model: "SHSW-1", device_id: realm, version: "2.18.1", fw_build: "x",
     uptime: 1, failsafe_mode: false, auth_en: password, wifi_conn_rssi: 0, sys_mode: 0, wc_avail: false,
-    gdo_avail: false, debug_en: false, components: components,
+    gdo_avail: false, debug_en: false, components: components, ...wifi,
   };
 }
 
@@ -29,6 +29,7 @@ function rpc(ws, msg) {
     return;
   }
   if (req.method.startsWith("Shelly.GetInfo")) polls.push(Date.now());
+  if (req.method == "Shelly.SetWifiConfig") sent.push(req.params);
   ws.send(JSON.stringify({id: req.id, result: req.method.startsWith("Shelly.GetInfo") ? info() : {}}));
 }
 
@@ -191,6 +192,27 @@ async function until(f) {
   polls = [];
   await wait(5500);
   check("few requests again when it is open", polls.length <= 2, polls.length);
+  check("no errors", p.errors.length == 0, p.errors);
+  await p.context().close();
+
+  components = [];
+  wifi = {wifi_en: true, wifi_ap_en: false, wifi_ap_ssid: realm, wifi_ap_pass: "**************", wifi_ap_def_pass: true};
+  p = await open(`${dev}/`, true);
+  await p.waitForSelector("#notify_ap_pass", {state: "visible"});
+  await p.click("#notify_ap_pass");
+  check("hint opens settings of the hotspot", await p.isVisible("#wifi_ap_pass") && await p.isVisible("#wifi_ap_def_pass_container"));
+  sent = [];
+  await p.click("#wifi_save_btn");
+  await until(() => sent.length);
+  check("password is not sent if not changed", sent.length == 1 && sent[0].ap.pass === undefined && sent[0].ap.ssid == realm, sent);
+  sent = [];
+  await p.fill("#wifi_ap_pass", "my own password");
+  await p.click("#wifi_save_btn");
+  await until(() => sent.length);
+  check("new password is sent", sent.length == 1 && sent[0].ap.pass == "my own password", sent);
+  wifi.wifi_ap_def_pass = false;
+  await p.waitForSelector("#notify_ap_pass", {state: "hidden"});
+  check("no hint with own password", !await p.isVisible("#wifi_ap_def_pass_container"));
   check("no errors", p.errors.length == 0, p.errors);
   await browser.close();
   console.log(failed ? `${failed} failed` : "All good");

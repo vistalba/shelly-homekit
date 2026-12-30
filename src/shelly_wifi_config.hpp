@@ -60,6 +60,7 @@ void ResetWifiConfig();
 
 struct WifiInfo {
   bool ap_running = false;
+  bool ap_default_pass = false;  // Password has not been changed by the user.
   bool sta_connecting = false;
   bool sta_connected = false;
   std::string status;

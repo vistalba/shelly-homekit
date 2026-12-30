@@ -1,0 +1,5 @@
+struct HAPAccessoryServerRef;
+struct HAPPlatformKeyValueStore;
+struct HAPPlatformTCPStreamManager;
+typedef HAPPlatformKeyValueStore *HAPPlatformKeyValueStoreRef;
+typedef HAPPlatformTCPStreamManager *HAPPlatformTCPStreamManagerRef;

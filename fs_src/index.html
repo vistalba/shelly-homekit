@@ -23,6 +23,7 @@
         <div id="badges_container">
           <a class="badge" id="notify_disconnected" style="display: none">Disconnected</a>
           <a class="badge" id="notify_update" style="display: none" href="#update_container">Update</a>
+          <a class="badge" id="notify_ap_pass" style="display: none" href="#wifi_container">Default hotspot password</a>
           <a class="badge" id="notify_overheat" style="display: none">Overheating</a>
           <a class="badge" id="notify_failsafe" style="display: none">Failsafe mode</a>
         </div>
@@ -258,6 +259,12 @@
             <div class="form-control">
               <label>Password:</label>
               <input type="password" id="wifi_ap_pass" placeholder="(empty)">
+            </div>
+            <div class="form-control" id="wifi_ap_def_pass_container" style="display: none">
+              <span>This is the default password that everyone knows (shelly-homekit). Please set your own one with 8 to 63 characters and write it down.</span>
+            </div>
+            <div class="form-control">
+              <span>If WiFi is not configured, the hotspot is active for 15 minutes after power on or the last use.</span>
             </div>
           </div>
         </div>

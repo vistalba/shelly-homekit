@@ -166,6 +166,7 @@ static void AppendWifiInfoExt(std::string *res) {
       "wifi1_en: %B, wifi1_ssid: %Q, wifi1_pass: %Q, "
       "wifi1_ip: %Q, wifi1_netmask: %Q, wifi1_gw: %Q, wifi1_nameserver: %Q, "
       "wifi_ap_en: %B, wifi_ap_ssid: %Q, wifi_ap_pass: %Q, "
+      "wifi_ap_def_pass: %B, "
       "wifi_connecting: %B, wifi_connected: %B, wifi_conn_ssid: %Q, "
       "wifi_conn_rssi: %d, wifi_conn_ip: %Q, "
       "wifi_status: %Q, wifi_sta_ps_mode: %d, mac_address: %Q, ",
@@ -176,9 +177,10 @@ static void AppendWifiInfoExt(std::string *res) {
       wc.sta1.enable, wc.sta1.ssid.c_str(), wifi1_pass.c_str(),
       wc.sta1.ip.c_str(), wc.sta1.netmask.c_str(), wc.sta1.gw.c_str(),
       wc.sta1.nameserver.c_str(), wc.ap.enable, wc.ap.ssid.c_str(),
-      wifi_ap_pass.c_str(), wi.sta_connecting, wi.sta_connected,
-      wi.sta_ssid.c_str(), wi.sta_rssi, wi.sta_ip.c_str(), wi.status.c_str(),
-      wc.sta_ps_mode, GetMACAddr(true /* sta */, true /* delims */).c_str());
+      wifi_ap_pass.c_str(), wi.ap_default_pass, wi.sta_connecting,
+      wi.sta_connected, wi.sta_ssid.c_str(), wi.sta_rssi, wi.sta_ip.c_str(),
+      wi.status.c_str(), wc.sta_ps_mode,
+      GetMACAddr(true /* sta */, true /* delims */).c_str());
 }
 
 static void AppendOTAInfoExt(std::string *res) {

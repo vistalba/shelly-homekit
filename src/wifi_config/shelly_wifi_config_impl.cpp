@@ -17,6 +17,8 @@
 
 #include "shelly_wifi_config.hpp"
 
+#include <algorithm>
+
 #include "mgos.hpp"
 #include "mgos_net.h"
 #include "mgos_rpc.h"
@@ -74,6 +76,7 @@ class WifiConfigManager {
   WifiConfig *act_;
   bool ap_config_changed_ = false;
   double last_ap_client_active_ = 0;
+  double ap_needed_since_ = 0;  // Since when WiFi is not configured.
 
   mgos::Timer process_timer_;
 };
@@ -111,7 +114,10 @@ void WifiConfigManager::Start() {
 }
 
 Status WifiConfigManager::SetConfig(const WifiConfig &cfg) {
-  Status st = ValidateAPConfig(cfg.ap);
+  Status st;
+  // Older versions accepted passwords that do not work, do not complain about
+  // that when something else is changed.
+  if (!(cfg.ap == cur_.ap)) st = ValidateAPConfig(cfg.ap);
   if (!st.ok()) {
     return mgos::Annotatef(st, "Invalid %s config", "AP");
   }
@@ -154,6 +160,7 @@ WifiConfig WifiConfigManager::GetConfig() {
 void WifiConfigManager::ResetConfig() {
   bool should_reset_ap = !(cur_.sta.enable || cur_.sta1.enable);
   LOG(LL_INFO, ("Resetting %s settings", "STA"));
+  ap_needed_since_ = mgos_uptime();
   cur_.sta.enable = false;
   cur_.sta1.enable = false;
   // If called while no STA is configured, reset AP settings as well.
@@ -173,6 +180,8 @@ void WifiConfigManager::ResetConfig() {
 WifiInfo WifiConfigManager::GetInfo() {
   WifiInfo info;
   info.ap_running = ap_running_;
+  info.ap_default_pass =
+      (cur_.ap.pass == ns(mgos_config_get_default_wifi_ap_pass()));
   switch (state_) {
     case State::kIdle:
       info.status = "Not connected";
@@ -355,6 +364,9 @@ Status WifiConfigManager::ValidateAPConfig(const WifiAPConfig &cfg) {
   Status st;
   char *err_msg = NULL;
   APConfigToSys(cfg, scfg);
+  // AP is also used when WiFi is not configured, settings have to be valid even
+  // if it is not enabled permanently.
+  scfg.enable = true;
   if (!mgos_wifi_validate_ap_cfg(&scfg, &err_msg)) {
     st = mgos::Errorf(STATUS_INVALID_ARGUMENT, "%s", err_msg);
   }
@@ -427,9 +439,17 @@ void WifiConfigManager::SaveConfig() {
 }
 
 void WifiConfigManager::CheckAPEnabled() {
-  // We want AP enabled if there is no STA config
   bool want_ap = cur_.ap.enable;
-  if (!(cur_.sta.enable || cur_.sta1.enable)) want_ap = true;
+  if (cur_.sta.enable || cur_.sta1.enable) {
+    ap_needed_since_ = mgos_uptime();
+  } else {
+    // We want AP enabled if there is no STA config, but not forever: default
+    // password is known to everyone. It is available again after a restart or
+    // reset of the settings.
+    int timeout = mgos_sys_config_get_shelly_wifi_ap_timeout();
+    double last_used = std::max(ap_needed_since_, last_ap_client_active_);
+    if (timeout <= 0 || mgos_uptime() - last_used < timeout) want_ap = true;
+  }
   if (want_ap == ap_running_ && !ap_config_changed_) return;
   // Delay any changes until boot time connection has had a chance to settle.
   if ((cur_.sta.enable || cur_.sta1.enable) && mgos_uptime() < 10) {

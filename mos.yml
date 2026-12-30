@@ -1,6 +1,6 @@
 author: Shelly-HomeKit contributors
 description: A HomeKit firmware for Shelly switches
-version: 2.18.1
+version: 2.19.0
 
 libs_version: latest
 modules_version: latest
@@ -253,7 +253,8 @@ conds:
         - src/noisy_input_pin
         - src/wifi_config
       config_schema:
-        - ["wifi.ap.pass", ""]
+        # Used until the user sets another one, see README.
+        - ["wifi.ap.pass", "shelly-homekit"]
         - ["wifi.ap.ip", "192.168.33.1"]
         - ["wifi.ap.gw", ""]
         - ["wifi.ap.dhcp_start", "192.168.33.2"]
@@ -262,6 +263,7 @@ conds:
         - ["wifi.sta_roam_rssi_thr", -80]
         - ["wifi.sta_roam_interval", 600]
         - ["wifi.ap.keep_enabled", "b", false, {title: "Keep WiFi AP enabled even when STA is connected"}]
+        - ["shelly.wifi_ap_timeout", "i", 900, {title: "Turn AP off if not used for this many seconds, 0 - never. Only if it is not enabled permanently"}]
         # This is a mitigation for devices dropping of wifi and never coming back.
         # This is believed to be fixed, default has been flipped back to 0 in 2.11.0.
         # Consider removing in later releases.

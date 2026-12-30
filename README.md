@@ -119,6 +119,15 @@ if there is a password, and to confirm the address because other web sites can l
 Use "Revert to Stock" in the web interface: "From Shelly" installs the latest version, "From mirror" a copy that can be
 older. If the latest one is rejected as "too big" on a Gen 3 device, use the one from the mirror.
 
+### WiFi setup
+
+A device without WiFi settings opens a hotspot named after its model and ID, e.g. `shelly1-A1B2C3`. The password is
+**`shelly-homekit`**, the web interface is at http://192.168.33.1. Everyone can read this password here, please set your own
+one under "WiFi Settings", "AP". The web interface reminds you until you have done so.
+
+The hotspot is turned off 15 minutes after power on, or after it was last used. To turn it on again, disconnect the
+device from power for a moment. If you want to use it all the time, turn on "Enable permanently".
+
 ### Access to the web interface
 
 Set a password in the web interface, without it anyone in your network can control the device.

@@ -91,6 +91,8 @@ jobs:
       - uses: actions/checkout@v7
       - name: Test pins and components of all models
         run: tests/models/test_models.py
+      - name: Test hotspot
+        run: tests/wifi/run.sh
       - name: Test HomeKit server
         run: |
           python3 tests/homekit/seeds.py /tmp/seeds
