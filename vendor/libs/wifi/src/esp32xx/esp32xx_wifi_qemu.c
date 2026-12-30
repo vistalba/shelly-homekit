@@ -35,9 +35,11 @@
 #include "esp_netif_net_stack.h"
 #include "esp_private/startup_internal.h"
 #include "esp_sntp.h"
-#include "soc/dport_reg.h"
 #include "soc/soc.h"
+#if CONFIG_IDF_TARGET_ESP32
+#include "soc/dport_reg.h"
 #include "soc/timer_group_reg.h"
+#endif
 
 #include "common/cs_dbg.h"
 
@@ -69,6 +71,7 @@ static void eth_ev_handler(void *arg, esp_event_base_t base, int32_t id,
   (void) data;
 }
 
+#if CONFIG_IDF_TARGET_ESP32
 /*
  * In QEMU up to 9.2.2-20260417, a CPU interrupt line that is active when the
  * device restarts (e.g. a packet has been received) remains so even though
@@ -84,6 +87,7 @@ ESP_SYSTEM_INIT_FN(qemu_clear_interrupts, SECONDARY, BIT(0), 50) {
   REG_WRITE(DPORT_PRO_TG_LACT_LEVEL_INT_MAP_REG, ETS_INVALID_INUM);
   return ESP_OK;
 }
+#endif
 
 void mgos_wifi_dev_init(void) {
 #ifdef MGOS_QEMU_CRASH
@@ -112,7 +116,7 @@ bool mgos_wifi_dev_sta_setup(const struct mgos_config_wifi_sta *cfg) {
   phy_cfg.reset_gpio_num = -1;
   phy_cfg.autonego_timeout_ms = 100;
   esp_eth_config_t cfg2 = ETH_DEFAULT_CONFIG(esp_eth_mac_new_openeth(&mac_cfg),
-                                             esp_eth_phy_new_generic(&phy_cfg));
+                                             esp_eth_phy_new_dp83848(&phy_cfg));
   ESP_ERROR_CHECK(esp_eth_driver_install(&cfg2, &s_eth));
   ESP_ERROR_CHECK(esp_netif_attach(s_netif, esp_eth_new_netif_glue(s_eth)));
   esp_event_handler_register(ETH_EVENT, ESP_EVENT_ANY_ID, eth_ev_handler, NULL);

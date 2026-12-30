@@ -1,9 +1,9 @@
 #!/bin/bash
-# Runs ESP32 firmware in Espressif's version of QEMU and tests it.
+# Runs ESP32 or ESP32-C3 firmware in Espressif's version of QEMU and tests it.
 #
 # Usage: sudo tests/device/run-esp32.sh [stock.zip]
 #
-# Needs: docker, dnsmasq, iproute2, Python modules from requirements.txt, and firmware made by (also with ShellyPlus1)
+# Needs: docker, dnsmasq, iproute2, Python modules from requirements.txt, and firmware made by (also with other models)
 #   tools/build.sh ShellyPlus2PM RELEASE=0 BUILD_DIR=./build_QEMU MOS_BUILD_FLAGS=--build-var=QEMU=1
 #   tools/build.sh ShellyPlus2PM RELEASE=0 BUILD_DIR=./build_QEMU_CRASH \
 #     "MOS_BUILD_FLAGS=--build-var=QEMU=1 --build-var=QEMU_CRASH=1"
@@ -30,6 +30,14 @@ cleanup() {
   rm -rf "$TMP"
 }
 trap cleanup EXIT
+if unzip -p build_QEMU/fw.zip '*manifest.json' | grep -q '"esp32c3"'; then
+  QEMU="qemu-riscv32/*/qemu/bin/qemu-system-riscv32"
+  # Start it again for every reboot: it would execute old code if there is a different version in the other slot.
+  QEMU_ARGS="-no-reboot -machine esp32c3 -global driver=timer.esp32c3.timg,property=wdt_disable,value=true"
+else
+  QEMU="qemu-xtensa/*/qemu/bin/qemu-system-xtensa"
+  QEMU_ARGS="-machine esp32 -m 4M -global driver=timer.esp32.timg,property=wdt_disable,value=true"
+fi
 
 ip tuntap add $IF mode tap
 ip addr add 10.77.0.1/24 dev $IF
@@ -47,13 +55,13 @@ start() {
   docker rm -f shelly-qemu >/dev/null 2>&1 || true
   "$PYTHON" tests/device/mkflash.py "$TMP/flash.bin" build_QEMU/fw.zip $STOCK
   : >"$TMP/serial.log"
-  # shellcheck disable=SC2016
+  # shellcheck disable=SC2016,SC2086
   docker run -d --name shelly-qemu --network host --device /dev/net/tun --cap-add NET_ADMIN -v "$TMP:$TMP" \
-    --entrypoint bash "$IMAGE" -c 'exec $(ls /opt/esp/tools/qemu-xtensa/*/qemu/bin/qemu-system-xtensa) \
-      -nographic -machine esp32 -m 4M -drive file='"$TMP"'/flash.bin,if=mtd,format=raw \
-      -global driver=timer.esp32.timg,property=wdt_disable,value=true \
+    --entrypoint bash "$IMAGE" -c 'while $(ls /opt/esp/tools/'"$QEMU"') \
+      -nographic '"$QEMU_ARGS"' -drive file='"$TMP"'/flash.bin,if=mtd,format=raw \
       -nic tap,model=open_eth,ifname='$IF',script=no,downscript=no \
-      -serial file:'"$TMP"'/serial.log -monitor unix:'"$TMP"'/monitor,server,nowait' >/dev/null
+      -chardev file,id=serial,path='"$TMP"'/serial.log,append=on -serial chardev:serial \
+      -monitor unix:'"$TMP"'/monitor,server,nowait; do :; done' >/dev/null
 }
 
 start

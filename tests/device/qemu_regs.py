@@ -29,4 +29,8 @@ for name, val in re.findall(r"\b([A-Z][A-Z0-9_]*)\s*=\s*([0-9a-f]{8})\b", regs):
         if v and i >= 0 and a - syms[i][0] < 0x4000:
             where = f" {syms[i][1]}+0x{a - syms[i][0]:x}"
     print(f"{name}={val}{where}", end="\n" if where else " ")
+for name, val in re.findall(r"\b(pc|mepc|x1/ra)\s+([0-9a-f]{8})\b", regs):  # RISC-V
+    a = int(val, 16)
+    i = bisect.bisect(syms, (a, "~")) - 1
+    print(f"{name}={val}" + (f" {syms[i][1]}+0x{a - syms[i][0]:x}" if i >= 0 else ""))
 print()

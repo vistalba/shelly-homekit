@@ -107,7 +107,7 @@ def start_stock_server(name):
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
-            if self.headers["Host"] == "updates.shelly.cloud" and self.path.startswith("/update/Plus"):
+            if self.headers["Host"] == "updates.shelly.cloud" and self.path.startswith("/update/"):
                 url = "https://fwcdn.shelly.cloud/gen2/fw"
                 data = json.dumps({"stable": {"version": "1.7.6", "build_id": "x", "url": url}, "time": 1})
                 data = data.encode()
@@ -133,26 +133,29 @@ async def install_stock():
     """Returns the last status before reboot."""
     rpc("Shelly.InstallStockFW")
     st = {}
-    for _ in range(300):
-        await asyncio.sleep(1)
+    for _ in range(1200):
+        await asyncio.sleep(0.25)
         try:
-            st = rpc("Shelly.GetStockFWStatus", timeout=10)
+            new = rpc("Shelly.GetStockFWStatus", timeout=10)
         except requests.RequestException:
             break
+        if new["state"] == "idle":  # Has already rebooted.
+            break
+        st = new
         if st["state"] in ("done", "error"):
             break
     return st
-
-
-def sw(info, n):
-    return [c for c in info["components"] if c["type"] == 0][n]
 
 
 async def main():
     info = await wait_up(1)
     n0 = len(boots())
     slot = boots()[-1]
-    rpc("Shelly.SetConfig", {"id": 1, "type": 0, "config": {"name": "Test 1", "valve_type": -1}})
+    comp = info["components"][0]
+    cfg = {"name": "Test 1", "valve_type": -1}
+    if comp["type"] == 3:  # Stateless switch
+        cfg["in_mode"] = comp["in_mode"]
+    rpc("Shelly.SetConfig", {"id": comp["id"], "type": comp["type"], "config": cfg})
     rpc("HAP.Setup", {"code": CODE, "id": "ABCD"})
     await asyncio.sleep(2)
 
@@ -175,16 +178,20 @@ async def main():
     p = await (await dev.async_start_pairing("x"))(CODE)
     check("pairing", True)
     print(f"paired in {time.time() - t:.1f} s")
+    accs = await p.list_accessories_and_characteristics()
     ons = [
         (a["aid"], ch["iid"])
-        for a in await p.list_accessories_and_characteristics()
+        for a in accs
         for s in a["services"]
         for ch in s["characteristics"]
         if ch["type"].upper() == ON
     ]
     num_sw = sum(c["type"] == 0 for c in info["components"])
-    check(f"{num_sw} switches", len(ons) == num_sw > 0, ons)
-    for i, ch in enumerate(ons):
+    check(f"{num_sw} switches", len(ons) >= num_sw, ons)
+    if not ons:  # Device without outputs: name of the accessory.
+        chars = [(a["aid"], ch) for a in accs for s in a["services"] for ch in s["characteristics"]]
+        ons = [next((aid, ch["iid"]) for aid, ch in chars if ch["type"].upper().startswith("00000023"))]
+    for i, ch in enumerate(ons[:num_sw]):
         # State cannot be read back, emulator does not implement that.
         await p.put_characteristics([(*ch, True)])
         await asyncio.sleep(1)
@@ -215,7 +222,7 @@ async def main():
         check(f"update {i + 1} booted from the other slot", boots()[-1] != slot, boots())
         slot = boots()[-1]
         check("still paired", info["hap_paired"])
-        check("settings are kept", sw(info, 0)["name"] == "Test 1", info)
+        check("settings are kept", info["components"][0]["name"] == "Test 1", info)
         # The client waits longer and longer between attempts to connect.
         for attempt in range(10):
             try:
@@ -224,7 +231,7 @@ async def main():
             except (AccessoryDisconnectedError, asyncio.TimeoutError):
                 if attempt == 9:
                     raise
-        check("HomeKit works after update", len(v) == num_sw and all("value" in x for x in v.values()), v)
+        check("HomeKit works after update", len(v) == len(ons) and all("value" in x for x in v.values()), v)
         await wait_for(lambda: log().count("Committed slot") > i, 60, "commit")
         rpc("Sys.Reboot")
         await wait_up(n0 + 1)
@@ -240,7 +247,9 @@ async def main():
         pos = len(log())
         check("stock firmware accepted", update(STOCK))
         # It starts and imports our settings. It won't get further, there is no WiFi.
-        await wait_for(lambda: re.search(r"Plus(1|2PM) \d+\.\d+\.\d+ ", log()[pos:]), 90, "stock firmware")
+        with zipfile.ZipFile(STOCK) as z:
+            name = json.loads(z.read(next(n for n in z.namelist() if n.endswith("manifest.json"))))["name"]
+        await wait_for(lambda: re.search(name + r" \d+\.\d+\.\d+ ", log()[pos:]), 90, "stock firmware")
         await wait_for(lambda: "Copying /old/" in log()[pos:], 90, "import of settings")
         check("stock firmware started", True)
     await p.close()
