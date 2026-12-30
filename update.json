@@ -1,0 +1,15 @@
+[
+  [
+    ".*",
+    {
+      "version": "2.17.0",
+      "rel_notes": "https://github.com/vistalba/shelly-homekit/releases/tag/2.17.0",
+      "urls": {
+        "Shelly1": "https://raw.githubusercontent.com/vistalba/shelly-homekit/updates/2.17.0/shelly-homekit-Shelly1.zip",
+        "Shelly25": "https://raw.githubusercontent.com/vistalba/shelly-homekit/updates/2.17.0/shelly-homekit-Shelly25.zip",
+        "ShellyPlus1": "https://raw.githubusercontent.com/vistalba/shelly-homekit/updates/2.17.0/shelly-homekit-ShellyPlus1.zip",
+        "ShellyPlus2PM": "https://raw.githubusercontent.com/vistalba/shelly-homekit/updates/2.17.0/shelly-homekit-ShellyPlus2PM.zip"
+      }
+    }
+  ]
+]
