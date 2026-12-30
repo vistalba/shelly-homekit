@@ -11,4 +11,8 @@ The following people have contributed to the project (in chronological order):
  * [Josef Blösl](https://github.com/jobl1978)
  * [Markus Kirberg](https://github.com/markirb)
 
-Full list of contributors [here](https://github.com/mongoose-os-apps/shelly-homekit/graphs/contributors).
+Fork with updated software stack, slat control and more:
+
+ * [vistalba](https://github.com/vistalba)
+
+Full list of contributors of the original project [here](https://github.com/mongoose-os-apps/shelly-homekit/graphs/contributors).

@@ -5,112 +5,73 @@
 
 This firmware exposes Shelly devices as Apple HomeKit accessories.
 
-Firmware is compatible with stock and can be uploaded via OTA (Watch a 2 minute [video](https://www.youtube.com/watch?v=BZc-kp4dDRw)), for more info take a look at the flashing wiki [here](https://github.com/mongoose-os-apps/shelly-homekit/wiki/Flashing#updating-from-stock-firmware).
+It replaces stock firmware, [installation](#installation) is done in the web interface of the device. Going
+[back to stock firmware](#back-to-stock-firmware) is possible too.
 
-Reverting to stock firmware is also possible [see here](https://github.com/mongoose-os-apps/shelly-homekit/wiki/Flashing#reverting-to-stock-firmware).
+This is a maintained fork of [mongoose-os-apps/shelly-homekit](https://github.com/mongoose-os-apps/shelly-homekit).
 
-## Supported devices and features
+## Supported devices
 
-There is firmware for all devices listed here.
+| Device | Switch<sup>1</sup> | Input as button or sensor<sup>2</sup> | Garage door | Roller shutter | Light | Power measurement | Temperature, humidity<sup>3</sup> | File |
+|:--|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:--|
+| **Gen 1** | | | | | | | | |
+| [Shelly 1](https://kb.shelly.cloud/knowledge-base/shelly-1) ★ | ✓ | ✓ | ✓ |  |  |  | ✓ | `Shelly1` |
+| [Shelly 1L](https://kb.shelly.cloud/knowledge-base/shelly-1l) | ✓ | ✓ |  |  |  | – |  | `Shelly1L` |
+| [Shelly 1PM](https://kb.shelly.cloud/knowledge-base/shelly-1pm) | ✓ | ✓ | ✓ |  |  | ✓ | ✓ | `Shelly1PM` |
+| Shelly 2 | ✓ | ✓ | ✓ |  |  |  |  | `Shelly2` |
+| [Shelly 2.5](https://kb.shelly.cloud/knowledge-base/shelly-2-5) ★ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  | `Shelly25` |
+| [Shelly i3](https://kb.shelly.cloud/knowledge-base/shelly-i3) |  | ✓ |  |  |  |  |  | `ShellyI3` |
+| [Shelly Plug](https://kb.shelly.cloud/knowledge-base/shelly-plug) | ✓ |  |  |  |  | ✓ |  | `ShellyPlug` |
+| [Shelly Plug S](https://kb.shelly.cloud/knowledge-base/shelly-plug-s) | ✓ |  |  |  |  | ✓ |  | `ShellyPlugS` |
+| [Shelly Uni](https://kb.shelly.cloud/knowledge-base/shelly-uni) | ✓ | ✓ | ✓ |  |  |  | ✓ | `ShellyUNI` |
+| [Shelly Duo](https://kb.shelly.cloud/knowledge-base/shelly-duo-duo-gu10) |  |  |  |  | CCT | – |  | `ShellyDuo` |
+| [Shelly Duo RGBW](https://kb.shelly.cloud/knowledge-base/shelly-bulb-duo-rgbw) |  |  |  |  | RGBW | – |  | `ShellyColorBulb` |
+| [Shelly Vintage](https://kb.shelly.cloud/knowledge-base/shelly-vintage) |  |  |  |  | dimmable | – |  | `ShellyVintage` |
+| [Shelly RGBW2](https://kb.shelly.cloud/knowledge-base/shelly-rgbw2) |  |  |  |  | RGBW, CCT | – |  | `ShellyRGBW2` |
+| **Plus (Gen 2)** | | | | | | | | |
+| [Shelly Plus 1](https://kb.shelly.cloud/knowledge-base/shelly-plus-1) ★ | ✓ | ✓ | ✓ |  |  |  | ✓ | `ShellyPlus1` |
+| [Shelly Plus 1 Mini](https://kb.shelly.cloud/knowledge-base/shelly-plus-1-mini) | ✓ | ✓ | ✓ |  |  |  |  | `ShellyPlus1Mini` |
+| [Shelly Plus 1PM](https://kb.shelly.cloud/knowledge-base/shelly-plus-1pm) | ✓ | ✓ | ✓ |  |  | ✓ | ✓ | `ShellyPlus1PM` |
+| [Shelly Plus 1PM Mini](https://kb.shelly.cloud/knowledge-base/shelly-plus-1pm-mini) | ✓ | ✓ | ✓ |  |  | ✓ |  | `ShellyPlus1PMMini` |
+| [Shelly Plus 2PM](https://kb.shelly.cloud/knowledge-base/shelly-plus-2pm) ★ | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | `ShellyPlus2PM` |
+| [Shelly Plus i4, i4 DC](https://kb.shelly.cloud/knowledge-base/shelly-plus-i4) |  | ✓ |  |  |  |  | ✓ | `ShellyPlusI4` |
+| [Shelly Plus Plug S](https://kb.shelly.cloud/knowledge-base/shelly-plus-plug-s) | ✓ |  |  |  |  | ✓ |  | `ShellyPlusPlugS` |
+| [Shelly Plus Uni](https://kb.shelly.cloud/knowledge-base/shelly-plus-uni) | ✓ | ✓ | ✓ |  |  |  | ✓ | `ShellyPlusUni` |
+| [Shelly Plus RGBW PM](https://kb.shelly.cloud/knowledge-base/shelly-plus-rgbw-pm) | ✓ |  |  |  | RGBW, CCT | – |  | `ShellyPlusRGBWPM` |
+| **Gen 3** | | | | | | | | |
+| [Shelly 1 Gen3](https://kb.shelly.cloud/knowledge-base/shelly-1-gen3) | ✓ | ✓ | ✓ |  |  |  | ✓ | `Shelly1Gen3` |
+| [Shelly 1 Mini Gen3](https://kb.shelly.cloud/knowledge-base/shelly-1-mini-gen3) | ✓ | ✓ | ✓ |  |  |  |  | `ShellyMini1Gen3` |
+| [Shelly 1PM Gen3](https://kb.shelly.cloud/knowledge-base/shelly-1pm-gen3) | ✓ | ✓ | ✓ |  |  | ✓ | ✓ | `Shelly1PMGen3` |
+| [Shelly 1PM Mini Gen3](https://kb.shelly.cloud/knowledge-base/shelly-1pm-mini-gen3) | ✓ | ✓ | ✓ |  |  | ✓ |  | `ShellyMini1PMGen3` |
+| [Shelly 2PM Gen3](https://kb.shelly.cloud/knowledge-base/shelly-2pm-gen3) | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | `Shelly2PMGen3` |
+| [Shelly i4 Gen3](https://kb.shelly.cloud/knowledge-base/shelly-i4-gen3) |  | ✓ |  |  |  |  | ✓ | `ShellyI4Gen3` |
+| [Shelly Plug S Gen3](https://www.shelly.com/products/shelly-plug-s-gen3) | ✓ |  |  |  |  | ✓ |  | `ShellyPlugSGen3` |
 
-* Shelly 1, 2.5, Plus 1 and Plus 2PM are in use on real devices.
-* **All others have not been tried on real devices yet.** They are built from the same source and partly tested in emulators:
-  network, HomeKit, updates and automatic revert on all Plus and Gen 3 models, lights on a simulated RGBW2. What is not emulated:
-  WiFi, relays, inputs and power measurement. Try one that is easy to reach first, and please report how it went.
+✓ supported, – possible but not supported yet, empty: not available. Pro devices are not supported.
 
-### Shelly 1, 2.5, Plus 1 and Plus 2PM
+★ In use on real devices. **All others have not been tried on real devices yet.** They are built from the same source and
+partly tested in emulators: network, HomeKit, updates and automatic revert on all Plus and Gen 3 models, lights on a
+simulated RGBW2. What is not emulated: WiFi, relays, inputs and power measurement. Try one that is easy to reach first, and
+please report how it went.
 
-| |[Shelly 1][1]|Shelly 2.5|[Shelly Plus 1][+1]|[Shelly Plus 2PM][+2PM]|
-|-|-|-|-|-|
-|Switch & Co.<sup>1</sup>|✓|✓|✓|✓|
-|[Input modes](docs/input-modes.md), including "Activation Once" and "HomeKit Button"|✓|✓|✓|✓|
-|Stateless Input<sup>2</sup>|✓|✓|✓|✓|
-|Doorbell combined with a lock|✓|✓|✓|✓|
-|Sensors<sup>3</sup>|✓|✓|✓|✓|
-|Temperature/Humidity measurement<sup>4</sup>|✓|✗|✓|✓|
-|[Garage door opener](docs/garage-door.md)|✓|✓|✓|✓|
-|Garage door: second contact|✓<sup>5</sup>|✓|✓<sup>5</sup>|✓|
-|Garage door: separate outputs to open and close|✗|✓|✗|✓|
-|[Roller shutter mode](docs/roller-shutter.md)|✗|✓|✗|✓|
-|Roller shutter: slats (tilt), manual calibration|✗|✓|✗|✓|
-|Power measurement|✗|✓|✗|✓|
+<sup>1</sup> Or lock, outlet, valve.  
+<sup>2</sup> Stateless switch, doorbell, or sensor: motion, occupancy, contact, smoke, leak, carbon monoxide, carbon dioxide.  
+<sup>3</sup> With DS18B20 sensors (up to 5 on Plus and Gen 3, up to 3 on Gen 1) or one DHT sensor. Needs the Sensor AddOn or
+the [Plus AddOn](https://kb.shelly.cloud/knowledge-base/shelly-plus-add-on), except on Uni and Plus Uni.
 
-### Other devices
+### What can it be used for?
 
-[Input modes](docs/input-modes.md) and the options of the [garage door opener](docs/garage-door.md) are the same as above, 2PM G3 has slat control and manual
-calibration in [roller shutter mode](docs/roller-shutter.md) too.
+| Use | Devices | Options |
+|:--|:--|:--|
+| Switch, lock, outlet, valve | All with an output | [Input modes](docs/input-modes.md) for push buttons, toggle switches, motion sensors and timers; auto off |
+| Doorbell, buttons, sensors | All with an input | Doorbell can be [combined with a lock](docs/input-modes.md) |
+| [Garage door](docs/garage-door.md) | 1, 1PM, 2, 2.5, 2PM, Uni | One or two contacts; separate outputs to open and close on 2.5 and 2PM; openers that stop while moving |
+| [Roller shutter, venetian blinds](docs/roller-shutter.md) | 2.5, 2PM | Slats (tilt), manual calibration |
+| Light | Duo, Vintage, RGBW | Brightness, color temperature, color |
 
-#### Gen 3
+1, 1PM and 2PM are the models of all generations, including Mini.
 
-|                                            |[1 G3]   |[1PM G3] |[2PM G3] |[I4 G3]  |[Mini1 G3]|[Mini1PM G3]|[PlugS G3]
-|-                                           |-        |-        |-        |-        |-         |-           |-   
-|Switch & Co.<sup>1</sup>                    |✓        |✓        |✓        |✗        |✓         |✓           |✓
-|Stateless Input<sup>2</sup>                 |✓        |✓        |✓        |✓        |✓         |✓           |✗
-|Sensors<sup>3</sup>                         |✓        |✓        |✓        |✓        |✓         |✓           |✗
-|Garage door opener                          |✓        |✓        |✓        |✗        |✓         |✓           |✗
-|Roller shutter mode                         |✗        |✗        |✓        |✗        |✗         |✗           |✗
-|Power measurement                           |✗        |✓        |✓        |✗        |✗         |✓           |✓
-|Temperature/Humidity measurement<sup>4</sup>|✓        |✓        |✓        |✓        |✗         |✗           |✗
-
-#### Plus
-
-| |[+1Mini]|[+1PMMini]|[+1PM]|+i4 [AC]/[DC]|[+Plug S]|[+Uni]|
-|-|-|-|-|-|-|-|
-|Switch & Co.<sup>1</sup>|✓|✓|✓|✗|✓|✓|
-|Stateless Input<sup>2</sup>|✓|✓|✓|✓|✗|✓|
-|Sensors<sup>3</sup>|✓|✓|✓|✓|✗|✓|
-|Garage door opener|✓|✓|✓|✗|✗|✓|
-|Roller shutter mode|✗|✗|✗|✗|✗|✗|
-|Power measurement|✗|✓|✓|✗|✓|✗|
-|Temperature/Humidity measurement<sup>4</sup>|✗|✗|✓|✓|✗|✓|
-
-#### Plus light controllers
-
-|                         |[+RGBWPM]|
-|-|-|
-|Brightness control       |✓|
-|CCT                      |✓|
-|RGB(W)                   |✓|
-|Switch & Co <sup>1</sup> |✓|
-|Power measurement        |-|
-
-
-#### Pro
-
-Not supported.
-
-#### Gen 1 switches
-
-||1PM|[1L]|[Plug]|[PlugS]|2|i3|[UNI]|
-|-|-|-|-|-|-|-|-|
-|Switch & Co.<sup>1</sup>|✓|✓|✓|✓|✓|✗|✓|
-|Stateless Input<sup>2</sup>|✓|✓|✗|✗|✓|✓|✓|
-|Sensors<sup>3</sup>|✓|✓|✗|✗|✓|✓|✓|
-|Temperature/Humidity measurement|✓<sup>4</sup>|✗|✗|✗|✗|✗|✓|
-|Garage door opener|✓|✗|✗|✗|✓|✗|✓|
-|Roller shutter mode|✗|✗|✗|✗|✗|✗|✗|
-|Power measurement|✓|-|✓|✓|✗|✗|✗|
-
-#### Gen 1 light bulbs / led strips
-
-||[Duo]|[Duo RGBW]|[Vintage]|[RGBW2]|
-|-|-|-|-|-|
-|Brightness control|✓|✓|✓|✓|
-|CCT|✓|✗|✗|✓|
-|RGB(W)|✗|✓|✗|✓|
-|Power measurement|-|-|-|-|
-
-_Notes:_  
-_✓: supported_  
-_-: possible but not supported yet_  
-_✗: not possible_  
-_1: includes lock, outlet and valve_  
-_2: includes doorbell_  
-_3: includes motion, occupancy, contact, smoke, leak, carbon monoxide, carbon dioxide_  
-_4: with [Sensor AddOn/Shelly Plus AddOn](https://shop.shelly.cloud/temperature-sensor-addon-for-shelly-1-1pm-wifi-smart-home-automation#312)_ and DS18B20 sensor(s) (maximum 5 for Shelly Plus Addon, maximum 3 for Sensor AddOn) or 1 DHT sensor  
-_5: needs the AddOn, on Shelly 1 without temperature sensors_
-
-Features that are not yet supported:
+Not supported yet:
  * Cloud connections: no Shelly Cloud, no MQTT
  * Remote actions (web hooks)
  * Valve with timer support
@@ -119,42 +80,10 @@ Features that are not yet supported:
 
 ### Installation
 
-This is a maintained fork: see [releases](https://github.com/vistalba/shelly-homekit/releases) for firmware and
-[vendor/README.md](vendor/README.md) for what it is made of.
+Firmware is in [releases](https://github.com/vistalba/shelly-homekit/releases), see [vendor/README.md](vendor/README.md) for what it is made of.
 
-The file is named after the device, the ending is `.zip`:
-
-| Device | File |
-|---|---|
-| Shelly 1 | `shelly-homekit-Shelly1` |
-| Shelly 1L | `shelly-homekit-Shelly1L` |
-| Shelly 1PM | `shelly-homekit-Shelly1PM` |
-| Shelly 2 | `shelly-homekit-Shelly2` |
-| Shelly 2.5 | `shelly-homekit-Shelly25` |
-| Shelly i3 | `shelly-homekit-ShellyI3` |
-| Shelly Plug | `shelly-homekit-ShellyPlug` |
-| Shelly Plug S | `shelly-homekit-ShellyPlugS` |
-| Shelly UNI | `shelly-homekit-ShellyUNI` |
-| Shelly Duo | `shelly-homekit-ShellyDuo` |
-| Shelly Duo RGBW | `shelly-homekit-ShellyColorBulb` |
-| Shelly Vintage | `shelly-homekit-ShellyVintage` |
-| Shelly RGBW2 | `shelly-homekit-ShellyRGBW2` |
-| Shelly Plus 1 | `shelly-homekit-ShellyPlus1` |
-| Shelly Plus 1 Mini | `shelly-homekit-ShellyPlus1Mini` |
-| Shelly Plus 1PM | `shelly-homekit-ShellyPlus1PM` |
-| Shelly Plus 1PM Mini | `shelly-homekit-ShellyPlus1PMMini` |
-| Shelly Plus 2PM | `shelly-homekit-ShellyPlus2PM` |
-| Shelly Plus i4, i4 DC | `shelly-homekit-ShellyPlusI4` |
-| Shelly Plus Plug S | `shelly-homekit-ShellyPlusPlugS` |
-| Shelly Plus RGBW PM | `shelly-homekit-ShellyPlusRGBWPM` |
-| Shelly Plus Uni | `shelly-homekit-ShellyPlusUni` |
-| Shelly 1 Gen3 | `shelly-homekit-Shelly1Gen3` |
-| Shelly 1PM Gen3 | `shelly-homekit-Shelly1PMGen3` |
-| Shelly 2PM Gen3 | `shelly-homekit-Shelly2PMGen3` |
-| Shelly i4 Gen3 | `shelly-homekit-ShellyI4Gen3` |
-| Shelly 1 Mini Gen3 | `shelly-homekit-ShellyMini1Gen3` |
-| Shelly 1PM Mini Gen3 | `shelly-homekit-ShellyMini1PMGen3` |
-| Shelly Plug S Gen3 | `shelly-homekit-ShellyPlugSGen3` |
+The file for a device is `shelly-homekit-<File>.zip`, with the name from the [table above](#supported-devices), e.g.
+`shelly-homekit-Shelly1.zip`.
 
 Everything is done in the web interface of the device.
 
@@ -194,56 +123,29 @@ With a password add `--digest -u admin`. Scripts and home automation servers do 
 
 ## Documentation
 
-See our [Wiki](https://github.com/mongoose-os-apps/shelly-homekit/wiki). Not described there yet: [garage door opener](docs/garage-door.md) that stops while moving, [roller shutter mode](docs/roller-shutter.md) with slats, [input modes](docs/input-modes.md).
+* This fork: [garage door](docs/garage-door.md), [roller shutter](docs/roller-shutter.md), [input modes](docs/input-modes.md)
+* Everything else: [wiki of the original project](https://github.com/mongoose-os-apps/shelly-homekit/wiki). Do not follow its
+  instructions for flashing, they install the original firmware.
 
 ## Getting Support
 
-If you'd like to report a bug or a missing feature, please use [GitHub issue tracker](https://github.com/mongoose-os-apps/shelly-homekit/issues).
+Please report bugs and missing features [here](https://github.com/vistalba/shelly-homekit/issues), not to the original
+project: the software below has been replaced, problems can be specific to this fork.
 
-Some of us can be found in the [Gitter chat room](https://gitter.im/shelly-homekit/community).
+Users of the original project can be found in its [Gitter chat room](https://gitter.im/shelly-homekit/community).
 
 ## Contributions and Development
 
-Code contributions are welcome! Check out [open issues](https://github.com/mongoose-os-apps/shelly-homekit/issues) and feel free to pick one up.
+Code contributions are welcome, please open a [pull request](https://github.com/vistalba/shelly-homekit/pulls).
 
 The only thing needed to build is Docker: `tools/build.sh Shelly1`. Tests are described in
 [build.yaml](.github/workflows/build.yaml).
 
 ## Authors
 
-See [here](AUTHORS.md).
-
-## Support
-
-If you like to show support for the project and support further development, consider a Donation to the current maintainer markib via [Paypal](https://www.paypal.com/donate/?hosted_button_id=RVFA9G5VMXRX8)
+This fork is maintained by [vistalba](https://github.com/vistalba). It is based on the work of the
+[authors of the original project](AUTHORS.md).
 
 ## License
 
 This firmware is free software and is distributed under [Apache 2.0 license](LICENSE).
-
-[1]: https://www.shelly.cloud/en/products/shop/1xs1
-[+1]: https://www.shelly.cloud/en/products/shop/shelly-plus-1
-[+1Mini]: https://www.shelly.cloud/en/products/shop/shelly-plus-1-mini
-[+1PMMini]: https://www.shelly.cloud/en/products/shop/shelly-plus-1pm-mini
-[+Uni]: https://www.shelly.cloud/en/products/shop/shelly-plus-uni
-[Mini1 G3]: https://www.shelly.cloud/en/products/shop/shelly-1-mini-gen-3
-[Mini1PM G3]: https://www.shelly.cloud/en/products/shop/shelly-1-pm-mini-gen3
-[2PM G3]: https://www.shelly.cloud/en/products/shop/shelly-2pm-gen3
-[1PM G3]: https://www.shelly.cloud/en/products/shop/shelly-1pm-gen3
-[1 G3]: https://www.shelly.cloud/en/products/shop/shelly-1-gen3
-[I4 G3]: https://www.shelly.cloud/en/products/shop/shelly-i4-gen3
-[PlugS G3]: https://www.shelly.com/products/shelly-plug-s-gen3
-[+1PM]: https://www.shelly.cloud/en/products/shop/shelly-plus-1-pm-2-pack/shelly-plus-1-pm
-[+2PM]: https://www.shelly.cloud/en/products/shop/shelly-plus-2-pm
-[+RGBWPM]: https://www.shelly.cloud/en/products/shop/shelly-plus-rgbw-pm
-[+Plug S]: https://www.shelly.cloud/en/products/shop/shelly-plus-plug-s
-[1L]: https://www.shelly.cloud/en/products/shop/shelly-1l
-[Plug]: https://www.shelly.cloud/en/products/shop/1xplug
-[PlugS]: https://www.shelly.cloud/en/products/shop/shelly-plug-s
-[AC]: https://www.shelly.cloud/en-de/products/product-overview/splusi4x1
-[DC]: https://www.shelly.cloud/en-de/products/product-overview/shelly-plus-i4-dc
-[UNI]: https://www.shelly.cloud/en/products/shop/shelly-uni-1
-[RGBW2]: https://www.shelly.cloud/en/products/shop/shelly-rgbw2-1
-[Duo RGBW]: https://www.shelly.cloud/en/search?query=%22Shelly+Duo+-+RGBW%22
-[Duo]: https://www.shelly.cloud/en/search?query=%22Shelly+Duo%22
-[Vintage]: https://www.shelly.cloud/en/search?query=vintage

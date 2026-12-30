@@ -1,6 +1,6 @@
 # Roller shutter mode
 
-Available on Shelly 2.5 and Shelly Plus 2PM: System → Mode → Roller Shutter.
+Available on Shelly 2.5, Plus 2PM and 2PM Gen3: System → Mode → Roller Shutter.
 
 ## Calibration
 
