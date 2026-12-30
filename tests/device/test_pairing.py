@@ -3,8 +3,8 @@
 
 Usage: test_pairing.py <url> [HAP port] [number of attempts]
 
-Every fourth attempt is one where the shared secret starts with a zero byte,
-this happens by chance once in 256 times, see srp_fix.py.
+In one of four attempts the shared secret starts with a zero byte, in another
+one the public key does. Both happen by chance once in 256 times, see srp_fix.py.
 """
 import http.client
 import sys
@@ -54,14 +54,15 @@ def post(conn, items):
     return decode(conn.getresponse().read())
 
 
-def attempt(leading_zero):
+def attempt(zero_secret, zero_key):
     conn = http.client.HTTPConnection(HOST, PORT, timeout=60)
     m2 = post(conn, [(6, b"\1"), (0, b"\0")])
     assert m2[6] == b"\2" and 7 not in m2, m2
     c = Client("Pair-Setup", CODE)
     c.set_salt(bytearray(m2[2]))
     c.set_server_public_key(m2[3].rjust(HK_KEY_LENGTH, b"\0"))
-    while (c.get_shared_secret().bit_length() <= HK_KEY_LENGTH * 8 - 8) != leading_zero:
+    limit = 1 << (HK_KEY_LENGTH * 8 - 8)
+    while (c.A < limit) != zero_key or (not zero_key and (c.get_shared_secret() < limit) != zero_secret):
         c.new_key()
     m4 = post(conn, [(6, b"\3"), (3, c.A_b), (4, c.get_proof_bytes())])
     conn.close()
@@ -75,9 +76,9 @@ time.sleep(3)
 failed = 0
 start = time.time()
 for i in range(NUM):
-    zero = i % 4 == 3
-    if not attempt(zero):
+    zero_secret, zero_key = i % 4 == 3, i % 4 == 1
+    if not attempt(zero_secret, zero_key):
         failed += 1
-        print(f"FAIL attempt {i}, secret starts with zero: {zero}", flush=True)
+        print(f"FAIL attempt {i}, starts with zero: secret {zero_secret}, key {zero_key}", flush=True)
 print(f"{'FAIL' if failed else 'PASS'} {NUM - failed} of {NUM} pairings, {time.time() - start:.0f} s")
 sys.exit(1 if failed else 0)
