@@ -34,12 +34,14 @@ bool mgos_lwip_if_get_ip_info(const struct netif *nif, const char *dns_override,
   ip_info->gw.sin_addr.s_addr = ip_addr_get_ip4_u32(&nif->gw);
   if (!mgos_conf_str_empty(dns_override)) {
     if (!mgos_net_str_to_ip(dns_override, &ip_info->dns)) return false;
+#ifndef ESP_PLATFORM /* On ESP32 this is done by the WiFi lib. */
   } else {
     struct dhcp *dhcp = netif_dhcp_data(nif);
     if (dhcp != NULL) {
       ip_info->dns.sin_addr.s_addr = ip4_addr_get_u32(&dhcp->offered_dns_addr);
       ip_info->ntp.sin_addr.s_addr = ip4_addr_get_u32(&dhcp->offered_ntp_addr);
     }
+#endif
   }
   return true;
 }

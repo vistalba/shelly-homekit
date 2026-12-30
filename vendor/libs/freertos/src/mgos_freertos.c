@@ -23,6 +23,9 @@
 #include "queue.h"
 #include "semphr.h"
 #include "timers.h"
+#ifdef ESP_PLATFORM
+#include "esp_timer.h"
+#endif
 
 #include "common/cs_dbg.h"
 
@@ -257,7 +260,9 @@ void mgos_freertos_run_mgos_task(bool start_scheduler) {
 
   mgos_app_preinit();
 
+#ifndef ESP_PLATFORM /* ESP-IDF writes its own core dumps. */
   mgos_cd_register_section_writer(mgos_freertos_core_dump);
+#endif
 
   s_mgos_mux = xSemaphoreCreateRecursiveMutex();
 #if CS_PLATFORM == CS_P_ESP32 && !defined(CONFIG_FREERTOS_UNICORE)

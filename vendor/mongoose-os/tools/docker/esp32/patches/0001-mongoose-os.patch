@@ -1,0 +1,235 @@
+diff --git a/components/app_update/esp_ota_ops.c b/components/app_update/esp_ota_ops.c
+index fa0d0a6..ed6bd75 100644
+--- a/components/app_update/esp_ota_ops.c
++++ b/components/app_update/esp_ota_ops.c
+@@ -110,16 +110,6 @@ static esp_err_t image_validate(const esp_partition_t *partition, esp_image_load
+     return ESP_OK;
+ }
+ 
+-static esp_ota_img_states_t set_new_state_otadata(void)
+-{
+-#ifdef CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
+-    ESP_LOGD(TAG, "Monitoring the first boot of the app is enabled.");
+-    return ESP_OTA_IMG_NEW;
+-#else
+-    return ESP_OTA_IMG_UNDEFINED;
+-#endif
+-}
+-
+ static ota_ops_entry_t* esp_ota_init_entry(const esp_partition_t *partition)
+ {
+     ota_ops_entry_t *new_entry = (ota_ops_entry_t *) calloc(1, sizeof(ota_ops_entry_t));
+@@ -580,38 +570,33 @@ static esp_err_t esp_rewrite_ota_data(esp_partition_subtype_t subtype)
+         return ESP_ERR_INVALID_ARG;
+     }
+ 
+-    //esp32_idf use two sector for store information about which partition is running
+-    //it defined the two sector as ota data partition,two structure esp_ota_select_entry_t is saved in the two sector
+-    //named data in first sector as otadata[0], second sector data as otadata[1]
+-    //e.g.
+-    //if otadata[0].ota_seq == otadata[1].ota_seq == 0xFFFFFFFF,means ota info partition is in init status
+-    //so it will boot factory application(if there is),if there's no factory application,it will boot ota[0] application
+-    //if otadata[0].ota_seq != 0 and otadata[1].ota_seq != 0,it will choose a max seq ,and get value of max_seq%max_ota_app_number
+-    //and boot a subtype (mask 0x0F) value is (max_seq - 1)%max_ota_app_number,so if want switch to run ota[x],can use next formulas.
+-    //for example, if otadata[0].ota_seq = 4, otadata[1].ota_seq = 5, and there are 8 ota application,
+-    //current running is (5-1)%8 = 4,running ota[4],so if we want to switch to run ota[7],
+-    //we should add otadata[0].ota_seq (is 4) to 4 ,(8-1)%8=7,then it will boot ota[7]
+-    //if      A=(B - C)%D
+-    //then    B=(A + C)%D + D*n ,n= (0,1,2...)
+-    //so current ota app sub type id is x , dest bin subtype is y,total ota app count is n
+-    //seq will add (x + n*1 + 1 - seq)%n
+-
++    /*
++     * Mongoose OS: partition to boot is specified explicitly, the entry with the
++     * highest sequence number is used.
++     */
+     int active_otadata = bootloader_common_get_active_otadata(otadata);
++    if (active_otadata != -1 && otadata[active_otadata].boot_app_subtype == subtype) {
++        return ESP_OK;
++    }
++    uint32_t new_seq = 1;
++    int next_otadata = 0;
+     if (active_otadata != -1) {
+-        uint32_t seq = otadata[active_otadata].ota_seq;
+-        uint32_t i = 0;
+-        while (seq > (SUB_TYPE_ID(subtype) + 1) % ota_app_count + i * ota_app_count) {
+-            i++;
++        new_seq = otadata[active_otadata].ota_seq + 1;
++        if (active_otadata == 0) {
++            /*
++             * Versions before mOS 2.13 only ever wrote entry 0 and with sequence
++             * number of 1. To make it possible to go back to them, entry 1 is only
++             * used after a few updates.
++             */
++            if (otadata[0].ota_seq > 9) {
++                next_otadata = 1;
++            } else {
++                esp_partition_erase_range(otadata_partition, otadata_partition->erase_size, otadata_partition->erase_size);
++            }
+         }
+-        int next_otadata = (~active_otadata)&1; // if 0 -> will be next 1. and if 1 -> will be next 0.
+-        otadata[next_otadata].ota_state = set_new_state_otadata();
+-        return rewrite_ota_seq(otadata, (SUB_TYPE_ID(subtype) + 1) % ota_app_count + i * ota_app_count, next_otadata, otadata_partition);
+-    } else {
+-        /* Both OTA slots are invalid, probably because unformatted... */
+-        int next_otadata = 0;
+-        otadata[next_otadata].ota_state = set_new_state_otadata();
+-        return rewrite_ota_seq(otadata, SUB_TYPE_ID(subtype) + 1, next_otadata, otadata_partition);
+     }
++    otadata[next_otadata].boot_app_subtype = subtype;
++    return rewrite_ota_seq(otadata, new_seq, next_otadata, otadata_partition);
+ }
+ 
+ esp_err_t esp_ota_set_boot_partition(const esp_partition_t *partition)
+@@ -704,7 +689,7 @@ const esp_partition_t *esp_ota_get_boot_partition(void)
+     } else {
+         int active_otadata = bootloader_common_get_active_otadata(otadata);
+         if (active_otadata != -1) {
+-            int ota_slot = (otadata[active_otadata].ota_seq - 1) % ota_app_count; // Actual OTA partition selection
++            int ota_slot = SUB_TYPE_ID(otadata[active_otadata].boot_app_subtype); // Actual OTA partition selection
+             ESP_LOGD(TAG, "finding ota_%d app...", ESP_PARTITION_SUBTYPE_APP_OTA_MIN + ota_slot);
+             return esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_MIN + ota_slot, NULL);
+         } else {
+@@ -898,7 +883,7 @@ bool esp_ota_check_rollback_is_possible(void)
+ #endif
+ 
+     if (valid_otadata[last_active_ota] == true) {
+-        int slot = (otadata[last_active_ota].ota_seq - 1) % ota_app_count;
++        int slot = SUB_TYPE_ID(otadata[last_active_ota].boot_app_subtype);
+         partition = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_MIN + slot, NULL);
+         if (partition != NULL) {
+             if(image_validate(partition, ESP_IMAGE_VERIFY_SILENT) == ESP_OK) {
+@@ -1007,7 +992,7 @@ const esp_partition_t* esp_ota_get_last_invalid_partition(void)
+ 
+     int ota_app_count = esp_ota_get_app_partition_count();
+     if (invalid_otadata != -1 && ota_app_count != 0) {
+-        int ota_slot = (otadata[invalid_otadata].ota_seq - 1) % ota_app_count;
++        int ota_slot = SUB_TYPE_ID(otadata[invalid_otadata].boot_app_subtype);
+         ESP_LOGD(TAG, "Find invalid ota_%d app", ESP_PARTITION_SUBTYPE_APP_OTA_MIN + ota_slot);
+ 
+         const esp_partition_t* invalid_partition = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_MIN + ota_slot, NULL);
+@@ -1041,7 +1026,7 @@ esp_err_t esp_ota_get_state_partition(const esp_partition_t *partition, esp_ota_
+     int req_ota_slot = partition->subtype - ESP_PARTITION_SUBTYPE_APP_OTA_MIN;
+     bool not_found = true;
+     for (int i = 0; i < 2; ++i) {
+-        int ota_slot = (otadata[i].ota_seq - 1) % ota_app_count;
++        int ota_slot = SUB_TYPE_ID(otadata[i].boot_app_subtype);
+         if (ota_slot == req_ota_slot && otadata[i].crc == bootloader_common_ota_select_crc(&otadata[i])) {
+             *ota_state = otadata[i].ota_state;
+             not_found = false;
+@@ -1075,7 +1060,7 @@ static esp_err_t erase_last_boot_app_partition(bool skip_app_part_erase)
+         return ESP_FAIL;
+     }
+ 
+-    int ota_slot = (otadata[inactive_otadata].ota_seq - 1) % ota_app_count; // Actual OTA partition selection
++    int ota_slot = SUB_TYPE_ID(otadata[inactive_otadata].boot_app_subtype); // Actual OTA partition selection
+     ESP_LOGD(TAG, "finding last_boot_app_partition ota_%d app...", ESP_PARTITION_SUBTYPE_APP_OTA_MIN + ota_slot);
+ 
+     const esp_partition_t* last_boot_app_partition_from_otadata = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_MIN + ota_slot, NULL);
+diff --git a/components/bootloader_support/include/esp_flash_partitions.h b/components/bootloader_support/include/esp_flash_partitions.h
+index d50fd48..3cd703b 100644
+--- a/components/bootloader_support/include/esp_flash_partitions.h
++++ b/components/bootloader_support/include/esp_flash_partitions.h
+@@ -77,9 +77,12 @@ typedef enum {
+    Size of 32 bytes is friendly to flash encryption */
+ typedef struct {
+     uint32_t ota_seq;
+-    uint8_t  seq_label[20];
+-    uint32_t ota_state;
+-    uint32_t crc; /* CRC32 of ota_seq field only */
++    union {
++        uint8_t  seq_label[20];
++        uint32_t boot_app_subtype; /* Mongoose OS: partition to boot. */
++    };
++    uint32_t ota_state; /* Not used by Mongoose OS. */
++    uint32_t crc; /* Mongoose OS: CRC32 of the entire structure, with crc set to 0. */
+ } esp_ota_select_entry_t;
+ 
+ 
+diff --git a/components/bootloader_support/src/bootloader_common_loader.c b/components/bootloader_support/src/bootloader_common_loader.c
+index 6d7a49b..8ac716f 100644
+--- a/components/bootloader_support/src/bootloader_common_loader.c
++++ b/components/bootloader_support/src/bootloader_common_loader.c
+@@ -74,12 +74,14 @@ bool bootloader_common_check_chip_revision_validity(const esp_image_header_t *im
+ 
+ uint32_t bootloader_common_ota_select_crc(const esp_ota_select_entry_t *s)
+ {
+-    return esp_rom_crc32_le(UINT32_MAX, (uint8_t*)&s->ota_seq, 4);
++    esp_ota_select_entry_t tmp = *s;
++    tmp.crc = 0;
++    return esp_rom_crc32_le(UINT32_MAX, (uint8_t*)&tmp, sizeof(tmp));
+ }
+ 
+ bool bootloader_common_ota_select_invalid(const esp_ota_select_entry_t *s)
+ {
+-    return s->ota_seq == UINT32_MAX || s->ota_state == ESP_OTA_IMG_INVALID || s->ota_state == ESP_OTA_IMG_ABORTED;
++    return s->ota_seq == UINT32_MAX;
+ }
+ 
+ bool bootloader_common_ota_select_valid(const esp_ota_select_entry_t *s)
+diff --git a/components/bootloader_support/src/bootloader_utility.c b/components/bootloader_support/src/bootloader_utility.c
+index 0f8a686..54e2a88 100644
+--- a/components/bootloader_support/src/bootloader_utility.c
++++ b/components/bootloader_support/src/bootloader_utility.c
+@@ -348,7 +348,6 @@ static void update_anti_rollback(const esp_partition_pos_t *partition)
+ 
+ static int get_active_otadata_with_check_anti_rollback(const bootloader_state_t *bs, esp_ota_select_entry_t *two_otadata)
+ {
+-    uint32_t ota_seq;
+     uint32_t ota_slot;
+     bool valid_otadata[2];
+ 
+@@ -358,8 +357,7 @@ static int get_active_otadata_with_check_anti_rollback(const bootloader_state_t
+     bool sec_ver_valid_otadata[2] = { 0 };
+     for (int i = 0; i < 2; ++i) {
+         if (valid_otadata[i] == true) {
+-            ota_seq = two_otadata[i].ota_seq - 1; // Raw OTA sequence number. May be more than # of OTA slots
+-            ota_slot = ota_seq % bs->app_count; // Actual OTA partition selection
++            ota_slot = two_otadata[i].boot_app_subtype & PART_SUBTYPE_OTA_MASK;
+             if (check_anti_rollback(&bs->ota[ota_slot]) == false) {
+                 // invalid. This otadata[i] will not be selected as active.
+                 ESP_LOGD(TAG, "OTA slot %"PRIu32" has an app with secure_version, this version is smaller than in the device. This OTA slot will not be selected.", ota_slot);
+@@ -437,9 +435,7 @@ int bootloader_utility_get_selected_boot_partition(const bootloader_state_t *bs)
+ #endif
+         if (active_otadata != -1) {
+             ESP_LOGD(TAG, "Active otadata[%d]", active_otadata);
+-            uint32_t ota_seq = otadata[active_otadata].ota_seq - 1; // Raw OTA sequence number. May be more than # of OTA slots
+-            boot_index = ota_seq % bs->app_count; // Actual OTA partition selection
+-            ESP_LOGD(TAG, "Mapping seq %"PRIu32" -> OTA slot %d", ota_seq, boot_index);
++            boot_index = otadata[active_otadata].boot_app_subtype & PART_SUBTYPE_OTA_MASK;
+ #ifdef CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
+             if (otadata[active_otadata].ota_state == ESP_OTA_IMG_NEW) {
+                 ESP_LOGD(TAG, "otadata[%d] is selected as new and marked PENDING_VERIFY state", active_otadata);
+@@ -490,7 +486,8 @@ static void set_actual_ota_seq(const bootloader_state_t *bs, int index)
+     if (index > FACTORY_INDEX && ota_has_initial_contents == true) {
+         esp_ota_select_entry_t otadata;
+         memset(&otadata, 0xFF, sizeof(otadata));
+-        otadata.ota_seq = index + 1;
++        otadata.ota_seq = 1;
++        otadata.boot_app_subtype = PART_SUBTYPE_OTA_FLAG + index;
+         otadata.ota_state = ESP_OTA_IMG_VALID;
+         otadata.crc = bootloader_common_ota_select_crc(&otadata);
+ 
+@@ -531,7 +528,7 @@ void bootloader_utility_load_boot_image_from_deep_sleep(void)
+             if (bs.ota_info.size && bootloader_common_read_otadata(&bs.ota_info, otadata) == ESP_OK) {
+                 int active_otadata = bootloader_common_get_active_otadata(otadata);
+                 if (active_otadata != -1) {
+-                    index_of_last_loaded_app = (otadata[active_otadata].ota_seq - 1) % bs.app_count;
++                    index_of_last_loaded_app = otadata[active_otadata].boot_app_subtype & PART_SUBTYPE_OTA_MASK;
+                 }
+             }
+             esp_partition_pos_t partition = index_to_partition(&bs, index_of_last_loaded_app);
+diff --git a/components/vfs/vfs.c b/components/vfs/vfs.c
+index d06dfcd..1af182c 100644
+--- a/components/vfs/vfs.c
++++ b/components/vfs/vfs.c
+@@ -48,7 +48,8 @@ static const char *TAG = "vfs";
+ #define LEN_PATH_PREFIX_IGNORED SIZE_MAX /* special length value for VFS which is never recognised by open() */
+ #define FD_TABLE_ENTRY_UNUSED   (fd_table_t) { .permanent = false, .has_pending_close = false, .has_pending_select = false, .vfs_index = -1, .local_fd = -1 }
+ 
+-typedef uint8_t local_fd_t;
++/* Mongoose OS: descriptors include the file system number. */
++typedef uint16_t local_fd_t;
+ _Static_assert((1 << (sizeof(local_fd_t)*8)) >= MAX_FDS, "file descriptor type too small");
+ 
+ typedef int8_t vfs_index_t;

@@ -15,6 +15,8 @@
  * limitations under the License.
  */
 
+#ifndef ESP_PLATFORM /* ESP-IDF writes its own core dumps. */
+
 #include "mgos_freertos.h"
 
 #include "common/platform.h"
@@ -60,3 +62,5 @@ void mgos_freertos_core_dump(void) {
   }
   mgos_cd_printf("\r\n],\"cur\":%lu}", (unsigned long) pxCurrentTCB);
 }
+
+#endif /* ESP_PLATFORM */

@@ -124,9 +124,12 @@ include $(MGOS_PATH)/tools/mk/mgos_mkfs.mk
 MGOS_FEATURES += $(MG_FEATURES_TINY)
 MGOS_IPATH += $(MGOS_ESP_PATH) $(MGOS_ESP32XX_PATH)
 
+# -Wno-format: uint32_t is "unsigned long" in this toolchain. Format strings are
+#    checked when building for the other platforms.
+#
 # -fno-jump-tables -fno-tree-switch-conversion:
 #    https://github.com/espressif/esp-idf/issues/1552#issuecomment-883600363
-export EXTRA_CPPFLAGS = -pipe -Wall -Werror -Wno-error=strict-aliasing \
+export EXTRA_CPPFLAGS = -pipe -Wall -Werror -Wno-error=strict-aliasing -Wno-format \
           -fno-jump-tables -fno-tree-switch-conversion \
           -DMGOS_ROOT_DEVTAB=$(MGOS_ROOT_DEVTAB) \
           -DMGOS_ROOT_FS_TYPE=$(MGOS_ROOT_FS_TYPE) \
@@ -134,11 +137,12 @@ export EXTRA_CPPFLAGS = -pipe -Wall -Werror -Wno-error=strict-aliasing \
           -DMGOS_APP="$(APP)" -DFW_ARCHITECTURE=$(APP_PLATFORM) \
           -include mgos_iram.h $(MGOS_FEATURES) $(MGOS_ESP_CPPFLAGS) \
           $(addprefix -I,$(APP_INCLUDES) $(MGOS_IPATH) $(GEN_DIR) $(APP_SOURCE_DIRS)) \
-          -I$(IDF_PATH)/components/freertos/include/freertos
+          -I$(IDF_PATH)/components/freertos/FreeRTOS-Kernel/include/freertos
 export EXTRA_CFLAGS = $(APP_CFLAGS)
 export EXTRA_CXXFLAGS = $(APP_CXXFLAGS)
 
 export APP
+export MGOS_PATH
 export MGOS_ESP_PATH
 
 ifeq "$(VERBOSE)" "1"
@@ -147,7 +151,7 @@ endif
 export COLOR = 0
 
 # Explicitly specify SDK components to build.
-SDK_COMPONENTS += app_trace app_update bootloader bootloader_support cxx driver efuse esp32 \
+SDK_COMPONENTS += app_trace app_update bootloader bootloader_support cxx efuse esp32 \
                   esp_common esp_event esp_gdbstub esp_ipc esp_hw_support esp_netif esp_phy esp_pm \
                   esp_ringbuf esp_rom esp_system esp_timer espcoredump esptool_py \
                   freertos hal heap log lwip micro-ecc newlib nvs_flash partition_table \
@@ -207,7 +211,6 @@ all: $(FW_STAGING_DIR) $(FW_DIR) $(GEN_DIR) $(FW_ZIP)
 cmake-out: $(BUILD_DIR) $(SDKCONFIG_DEFAULTS_OUT) $(APP_SOURCES) $(MGOS_SOURCES) $(GEN_SOURCES) $(MANIFEST_FINAL)
 	cd $(BUILD_DIR) && \
 	  cmake -DCOMPONENTS="$(COMPONENTS)" \
-	        -DEXTRA_COMPONENT_DIRS="$(APP_PATH)/components" \
 	        -DFFI_EXPORTS_C="$(FFI_EXPORTS_C)" \
 	        -DSDKCONFIG="$(SDKCONFIG_OUT)" \
 	        -DSDKCONFIG_DEFAULTS="$(SDKCONFIG_DEFAULTS_OUT)" \

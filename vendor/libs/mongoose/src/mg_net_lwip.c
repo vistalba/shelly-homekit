@@ -50,7 +50,7 @@
 
 #if LWIP_VERSION_MAJOR >= 2
 #define ADDR_GET(a) ip_addr_get_ip4_u32(a)
-#define ADDR_SET(a, v) ip_addr_set_ip4_u32((a), (v))
+#define ADDR_SET(a, v) ip_addr_set_ip4_u32_val(*(a), (v))
 typedef ip4_addr_t group_addr_t;
 #else
 #define ADDR_GET(a) ((a)->addr)

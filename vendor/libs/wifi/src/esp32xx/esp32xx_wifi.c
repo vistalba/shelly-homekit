@@ -20,11 +20,14 @@
 
 #include "dhcpserver/dhcpserver.h"
 #include "dhcpserver/dhcpserver_options.h"
+#include "esp_eap_client.h"
 #include "esp_netif.h"
+#include "esp_netif_net_stack.h"
 #include "esp_netif_types.h"
+#include "esp_private/wifi_os_adapter.h"
 #include "esp_wifi.h"
+#include "esp_sntp.h"
 #include "esp_wifi_types.h"
-#include "esp_wpa2.h"
 #include "lwip/ip_addr.h"
 
 #include "common/cs_dbg.h"
@@ -55,23 +58,35 @@ static bool s_ap_nat_enable = false;
 static esp_err_t esp32xx_wifi_add_mode(wifi_mode_t mode);
 static esp_err_t esp32xx_wifi_remove_mode(wifi_mode_t mode);
 
-static void esp32xx_wifi_ap_update_dns(void) {
-  dhcps_offer_t v = (s_ap_nat_enable ? OFFER_DNS : 0);
-  if (v) {
-    ip_addr_t dns_ip;
-    const char *dns = (mgos_get_mgr()->nameserver
-                           ?: CS_STRINGIFY_MACRO(MGOS_DEFAULT_NAMESERVER));
-    ipaddr_aton(dns, &dns_ip);
-    dhcps_dns_setserver(&dns_ip);
+/* Note: DHCP server option can only be set while the server is stopped. */
+static void esp32xx_wifi_ap_update_dns(bool set_option) {
+  esp_netif_t *ap_if = esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
+  if (ap_if == NULL) return;
+  uint8_t v = (s_ap_nat_enable ? OFFER_DNS : 0);
+  if (set_option) {
+    esp_netif_dhcps_option(ap_if, ESP_NETIF_OP_SET, ESP_NETIF_DOMAIN_NAME_SERVER,
+                           &v, sizeof(v));
   }
-  dhcps_set_option_info(DOMAIN_NAME_SERVER, &v, sizeof(v));
+  if (v) {
+    esp_netif_dns_info_t dns = {.ip.type = ESP_IPADDR_TYPE_V4};
+    struct mgos_net_ip_info ip_info;
+    if (mgos_net_get_ip_info(MGOS_NET_IF_TYPE_WIFI, MGOS_NET_IF_WIFI_STA,
+                             &ip_info) &&
+        ip_info.dns.sin_addr.s_addr != 0) {
+      dns.ip.u_addr.ip4.addr = ip_info.dns.sin_addr.s_addr;
+    } else {
+      dns.ip.u_addr.ip4.addr =
+          ipaddr_addr(CS_STRINGIFY_MACRO(MGOS_DEFAULT_NAMESERVER));
+    }
+    esp_netif_set_dns_info(ap_if, ESP_NETIF_DNS_MAIN, &dns);
+  }
 }
 
 static void esp32xx_wifi_ap_enable_nat(void *arg UNUSED_ARG) {
 #if IP_NAPT
   esp_netif_t *esp_netif = esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
   if (esp_netif == NULL) return;
-  struct netif *netif = esp_netif_get_lwip_netif(esp_netif);
+  struct netif *netif = esp_netif_get_netif_impl(esp_netif);
   if (netif->napt == s_ap_nat_enable) return;
   LOG(LL_DEBUG,
       ("AP NAT %s (addr %s)", (s_ap_nat_enable ? "enable" : "disable"),
@@ -225,6 +240,8 @@ static esp_err_t esp32xx_wifi_ensure_init(void) {
       goto out;
     }
     esp_wifi_set_storage(WIFI_STORAGE_RAM);
+    /* Get NTP server from DHCP. SDK's client itself is not used. */
+    esp_sntp_servermode_dhcp(true);
     s_inited = true;
   }
 out:
@@ -444,20 +461,20 @@ bool mgos_wifi_dev_sta_setup(const struct mgos_config_wifi_sta *cfg) {
 
     if (user == NULL) user = "";
 
-    esp_wifi_sta_wpa2_ent_set_username((unsigned char *) user, strlen(user));
+    esp_eap_client_set_username((unsigned char *) user, strlen(user));
 
     if (!mgos_conf_str_empty(cfg->anon_identity)) {
-      esp_wifi_sta_wpa2_ent_set_identity((unsigned char *) cfg->anon_identity,
-                                         strlen(cfg->anon_identity));
+      esp_eap_client_set_identity((unsigned char *) cfg->anon_identity,
+                                  strlen(cfg->anon_identity));
     } else {
       /* By default, username is used. */
-      esp_wifi_sta_wpa2_ent_set_identity((unsigned char *) user, strlen(user));
+      esp_eap_client_set_identity((unsigned char *) user, strlen(user));
     }
     if (!mgos_conf_str_empty(cfg->pass)) {
-      esp_wifi_sta_wpa2_ent_set_password((unsigned char *) cfg->pass,
-                                         strlen(cfg->pass));
+      esp_eap_client_set_password((unsigned char *) cfg->pass,
+                                  strlen(cfg->pass));
     } else {
-      esp_wifi_sta_wpa2_ent_clear_password();
+      esp_eap_client_clear_password();
     }
 
     if (!mgos_conf_str_empty(cfg->ca_cert)) {
@@ -473,10 +490,10 @@ bool mgos_wifi_dev_sta_setup(const struct mgos_config_wifi_sta *cfg) {
        * Luckily, cs_read_file is nice enough to NUL-terminate the data for us
        * (just in case) though it returns size without the NUL.
        * Hence the len + 1 below. */
-      esp_wifi_sta_wpa2_ent_set_ca_cert((unsigned char *) s_ca_cert_pem,
-                                        (int) len + 1);
+      esp_eap_client_set_ca_cert((unsigned char *) s_ca_cert_pem,
+                                 (int) len + 1);
     } else {
-      esp_wifi_sta_wpa2_ent_clear_ca_cert();
+      esp_eap_client_clear_ca_cert();
     }
 
     if (!mgos_conf_str_empty(cfg->cert) && !mgos_conf_str_empty(cfg->key)) {
@@ -493,19 +510,19 @@ bool mgos_wifi_dev_sta_setup(const struct mgos_config_wifi_sta *cfg) {
         LOG(LL_ERROR, ("Failed to read %s", cfg->key));
         goto out;
       }
-      esp_wifi_sta_wpa2_ent_set_cert_key(
+      esp_eap_client_set_certificate_and_key(
           (unsigned char *) s_cert_pem, (int) cert_len + 1,
           (unsigned char *) s_key_pem, (int) key_len + 1,
           NULL /* private_key_passwd */, 0 /* private_key_passwd_len */);
     } else {
-      esp_wifi_sta_wpa2_ent_clear_cert_key();
+      esp_eap_client_clear_certificate_and_key();
     }
 
-    esp_wifi_sta_wpa2_ent_clear_new_password();
-    esp_wifi_sta_wpa2_ent_set_disable_time_check(true /* disable */);
-    esp_wifi_sta_wpa2_ent_enable();
+    esp_eap_client_clear_new_password();
+    esp_eap_client_set_disable_time_check(true /* disable */);
+    esp_wifi_sta_enterprise_enable();
   } else {
-    esp_wifi_sta_wpa2_ent_disable();
+    esp_wifi_sta_enterprise_disable();
   }
 
   wifi_ps_type_t want_ps_mode =
@@ -604,7 +621,7 @@ bool mgos_wifi_dev_ap_setup(const struct mgos_config_wifi_ap *cfg) {
 #if IP_NAPT
   s_ap_nat_enable = cfg->ipv4_nat_enable;
 #endif
-  esp32xx_wifi_ap_update_dns();
+  esp32xx_wifi_ap_update_dns(true /* set_option */);
   esp_wifi_set_inactive_time(WIFI_IF_AP, ESP32_WIFI_AP_CLIENT_TIMEOUT_SEC);
   if ((r = esp_netif_dhcps_start(ap_if)) != ESP_OK &&
       r != ESP_ERR_ESP_NETIF_DHCP_ALREADY_STARTED) {
@@ -665,9 +682,20 @@ bool mgos_wifi_dev_get_ip_info(int if_instance,
   esp_netif_t *esp_netif = esp_netif_get_handle_from_ifkey(
       if_instance == 0 ? "WIFI_STA_DEF" : "WIFI_AP_DEF");
   if (esp_netif == NULL) return false;
-  struct netif *nif = esp_netif_get_lwip_netif(esp_netif);
+
+  struct netif *nif = esp_netif_get_netif_impl(esp_netif);
   const struct mgos_config_wifi_sta *cfg = mgos_wifi_get_connected_sta_cfg();
-  return mgos_lwip_if_get_ip_info(nif, (cfg ? cfg->nameserver : NULL), ip_info);
+  const char *nameserver = (cfg ? cfg->nameserver : NULL);
+  if (!mgos_lwip_if_get_ip_info(nif, nameserver, ip_info)) return false;
+  esp_netif_dns_info_t dns = {0};
+  if (if_instance == 0 && mgos_conf_str_empty(nameserver) &&
+      esp_netif_get_dns_info(esp_netif, ESP_NETIF_DNS_MAIN, &dns) == ESP_OK &&
+      dns.ip.type == ESP_IPADDR_TYPE_V4) {
+    ip_info->dns.sin_addr.s_addr = dns.ip.u_addr.ip4.addr;
+  }
+  const ip_addr_t *ntp = (if_instance == 0 ? esp_sntp_getserver(0) : NULL);
+  if (ntp != NULL) ip_info->ntp.sin_addr.s_addr = ip_addr_get_ip4_u32(ntp);
+  return true;
 }
 
 void esp32xx_wifi_net_ev(int ev, void *evd, void *arg) {
@@ -675,7 +703,7 @@ void esp32xx_wifi_net_ev(int ev, void *evd, void *arg) {
     return;
   }
   // Keep AP's DNS offer up to date.
-  esp32xx_wifi_ap_update_dns();
+  esp32xx_wifi_ap_update_dns(false /* set_option */);
 }
 
 void mgos_wifi_dev_init(void) {

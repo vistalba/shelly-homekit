@@ -31,6 +31,9 @@
 #include <sys/stat.h>
 #include <sys/time.h>
 
+#include <lwip/inet.h>
+#include <lwip/sockets.h>
+
 #define SIZE_T_FMT "u"
 typedef struct stat cs_stat_t;
 #define DIRSEP '/'
