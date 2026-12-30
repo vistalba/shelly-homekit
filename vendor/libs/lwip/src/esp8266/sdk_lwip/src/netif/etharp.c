@@ -827,7 +827,8 @@ etharp_arp_input(struct netif *netif, struct eth_addr *ethaddr, struct pbuf *p)
           pbuf_copy(q, p);
           //pbuf_free(p);
       } else {
-          LWIP_ASSERT("q != NULL", q != NULL);
+          pbuf_free(p);
+          return;
       }
 
       netif->linkoutput(netif, q);

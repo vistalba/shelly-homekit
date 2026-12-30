@@ -1,7 +1,33 @@
 # Vendored components
 
 Everything the firmware is built from lives in this repository, so that it can be patched and rebuilt
-without the (largely unmaintained) upstream repositories. Imported revisions:
+without the (largely unmaintained) upstream repositories.
+
+## Maintained components
+
+These have active upstreams, `tools/check-versions.py` tells when there are new releases. It runs every week.
+
+| Component | Used for | Version | Update |
+|---|---|---|---|
+| [Mongoose](https://github.com/cesanta/mongoose) | HTTP, WebSocket, DNS, mDNS, SNTP on all devices | see `libs/mongoose/mos.yml` | `tools/update-mongoose.sh VERSION` |
+| [mbedTLS](https://github.com/Mbed-TLS/mbedtls) 3.6 LTS | Cryptography on ESP8266 | see `libs/mbedtls/mbedtls/include/mbedtls/build_info.h` | `tools/update-mbedtls.sh VERSION` |
+| [ESP-IDF](https://github.com/espressif/esp-idf) 5.5 | SDK of ESP32, incl. WiFi, LwIP and mbedTLS | see `mongoose-os/tools/docker/esp32/Dockerfile` | `IDF_VERSION` there and the tag in `mongoose-os/platforms/esp32*/sdk.version` |
+
+After that build and run the tests, just push a branch: `.github/workflows/build.yaml`.
+
+## Not maintained by anyone else
+
+* **ESP8266 NONOS SDK 3.0.6** (WiFi driver, parts are binary only). There are no updates from Espressif and the binary
+  parts cannot be fixed here.
+* **LwIP 1.4** in `libs/lwip/src/esp8266/sdk_lwip`: version for that SDK. Known problems have been fixed here by
+  backporting changes from LwIP 2.x, `tests/lwip` sends it random packets to find new ones. LwIP 2.x cannot
+  be used directly because the binary parts of the SDK depend on internals of this one.
+* **HomeKit ADK** has been archived by Apple.
+* **Mongoose OS** and its libraries, see below. We only have the parts that are used.
+
+## Imported revisions
+
+Many of these have been changed since, `git log vendor/<component>` shows how.
 
 | Component | Origin | Revision |
 |---|---|---|
@@ -11,14 +37,15 @@ without the (largely unmaintained) upstream repositories. Imported revisions:
 | libs/core | https://github.com/markirb/core | 7d865fdb16699cccf235a19123ecec5d6b6c80e0 |
 | libs/dht | https://github.com/mongoose-os-libs/dht | 35a6ffc29152c7944b2552150f2039f44c142cfa |
 | libs/dns-sd | https://github.com/mongoose-os-libs/dns-sd | f4f4b20b4340f36e79dbe2598abd6920ef269cb7 |
+| libs/ethernet | https://github.com/mongoose-os-libs/ethernet | 610303936a464830842a5c86f0a7f10ab495af53 |
 | libs/file-logger | https://github.com/mongoose-os-libs/file-logger | 2a759c733105d5f334dc7a80565c819b81c5b90e |
 | libs/freertos | https://github.com/mongoose-os-libs/freertos | 7353be33725f625eeed81440fd4ea1c1b55afe87 |
 | libs/homekit-adk | https://github.com/mongoose-os-libs/homekit-adk | 66d912572b8c893ca6264c4c74bd7bcb6e655bbe |
 | libs/http-server | https://github.com/mongoose-os-libs/http-server | 99b56d05d28e6e939dca3bd92d0a1bfea2d6507f |
 | libs/i2c | https://github.com/mongoose-os-libs/i2c | cd740fa1b33b4b01bacc5a86a51fbe5d27c33f9c |
 | libs/lwip | https://github.com/mongoose-os-libs/lwip | 7dc363628a906f77adf894127a5e273e96673573 |
-| libs/mbedtls | https://github.com/mongoose-os-libs/mbedtls | 06963a1e31fb77af9bd3a1f09f6fa70f964a75d4 |
-| libs/mongoose | https://github.com/mongoose-os-libs/mongoose | 24f3c520fdfd5d7c33ff2734d4be42aab75107e9 |
+| libs/mbedtls (integration) | https://github.com/mongoose-os-libs/mbedtls | 06963a1e31fb77af9bd3a1f09f6fa70f964a75d4 |
+| libs/mongoose (integration, mostly rewritten) | https://github.com/mongoose-os-libs/mongoose | 24f3c520fdfd5d7c33ff2734d4be42aab75107e9 |
 | libs/onewire | https://github.com/mongoose-os-libs/onewire | e3771b89e5bc3a98d5324a908f485f5fd298f922 |
 | libs/ota-common | https://github.com/mongoose-os-libs/ota-common | 74d0ccabe58ebb30feffa823869f35509c94b6a4 |
 | libs/ota-http-server | https://github.com/mongoose-os-libs/ota-http-server | 6adb6f6bf66390a6adf7defb2f85c1f7d3aaea60 |

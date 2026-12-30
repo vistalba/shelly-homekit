@@ -1029,9 +1029,12 @@ tcp_fasttmr(void)
       /* Notify again application with data previously received. */
       err_t err;
       LWIP_DEBUGF(TCP_INPUT_DEBUG, ("tcp_fasttmr: notify kept packet\n"));
-      TCP_EVENT_RECV(pcb, pcb->refused_data, ERR_OK, err);
-      if (err == ERR_OK) {
-        pcb->refused_data = NULL;
+      /* pcb may get deallocated, along with this data (from lwIP 2.x). */
+      struct pbuf *refused_data = pcb->refused_data;
+      pcb->refused_data = NULL;
+      TCP_EVENT_RECV(pcb, refused_data, ERR_OK, err);
+      if (err != ERR_OK && err != ERR_ABRT) {
+        pcb->refused_data = refused_data;
       } else if (err == ERR_ABRT) {
         /* if err == ERR_ABRT, 'pcb' is already deallocated */
         pcb = NULL;
@@ -1493,14 +1496,9 @@ tcp_pcb_remove(struct tcp_pcb **pcblist, struct tcp_pcb *pcb)
 u32_t
 tcp_next_iss(void)
 {
-  static u32_t iss = 6510;
-  
-  again:
-    iss += tcp_ticks;       /* XXX */
-    if (iss == 0)
-  	   goto again;
-
-  return iss;
+  /* Must not be predictable, see RFC 6528. Random generator of the ESP8266 is
+   * a hardware one so there is no need for the hash function from there. */
+  return (u32_t) os_random();
 }
 
 #if TCP_CALCULATE_EFF_SEND_MSS

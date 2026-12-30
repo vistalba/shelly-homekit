@@ -87,91 +87,40 @@ Features that are not yet supported:
 
 ## Quick Start
 
-### Updating from stock firmware
+### Installation
 
-  * **Important:** Please update to the latest stock firmware prior to converting to Shelly-HomeKit (2.0.0 on Plus/Gen3 Devices).
+This is a maintained fork: see [releases](https://github.com/vistalba/shelly-homekit/releases) for firmware and
+[vendor/README.md](vendor/README.md) for what it is made of. Built and tested here are:
 
-  * Watch a 2 minute [video](https://www.youtube.com/watch?v=BZc-kp4dDRw).
+| Device | File |
+|---|---|
+| Shelly 1 | `shelly-homekit-Shelly1.zip` |
+| Shelly 2.5 | `shelly-homekit-Shelly25.zip` |
+| Shelly Plus 2PM | `shelly-homekit-ShellyPlus2PM.zip` |
 
-    * *New:* One link for all device types: `http://A.B.C.D/ota?url=http://shelly.rojer.cloud/update`
-    
-    <details>
-     
-      <summary>If that doesn't work (did you remember to have the stock firmware at the correct version), try the link for a specific model</summary>
+Everything is done in the web interface of the device.
 
-      * Gen 1 Devices:
-      
-        * Shelly 1: `http://A.B.C.D/ota?url=http://rojer.me/files/shelly/shelly-homekit-Shelly1.zip`
+#### From an earlier version of Shelly-HomeKit
 
-        * Shelly 1L: `http://A.B.C.D/ota?url=http://rojer.me/files/shelly/shelly-homekit-Shelly1L.zip`
+Open the web interface, choose the file for your device in "Firmware" and upload it. Settings and HomeKit pairing are
+kept. From then on the device finds new versions by itself.
 
-        * Shelly 1PM: `http://A.B.C.D/ota?url=http://rojer.me/files/shelly/shelly-homekit-Shelly1PM.zip`
+#### From stock firmware
 
-        * Shelly 2: `http://A.B.C.D/ota?url=http://rojer.me/files/shelly/shelly-homekit-Shelly2.zip`  
-        _Note: Not for Shelly Dimmer 2!_
+**Important:** first update to the latest stock firmware (2.0.0 on Plus devices).
 
-        * Shelly 2.5: `http://A.B.C.D/ota?url=http://rojer.me/files/shelly/shelly-homekit-Shelly25.zip`
+* Shelly Plus 2PM: "Settings" → "Firmware" → "Custom upload" (name depends on the version), choose the file.
+* Shelly 1 and 2.5: stock firmware of the first generation does not accept files, only an address, and only one without
+  encryption. So this takes two steps:
+  1. Install the original version by opening this address in the browser, with the address of the device instead of
+     `A.B.C.D`:
+     * Shelly 1: `http://A.B.C.D/ota?url=http://rojer.me/files/shelly/shelly-homekit-Shelly1.zip`
+     * Shelly 2.5: `http://A.B.C.D/ota?url=http://rojer.me/files/shelly/shelly-homekit-Shelly25.zip`
+  2. Continue as described above.
 
-        * Shelly Duo: `http://A.B.C.D/ota?url=http://rojer.me/files/shelly/shelly-homekit-ShellyDuo.zip`
+#### Back to stock firmware
 
-        * Shelly Duo RGBW (ColorBulb): `http://A.B.C.D/ota?url=http://rojer.me/files/shelly/shelly-homekit-ShellyColorBulb.zip`
-
-        * Shelly i3: `http://A.B.C.D/ota?url=http://rojer.me/files/shelly/shelly-homekit-ShellyI3.zip`
-       
-        * Shelly Plug: `http://A.B.C.D/ota?url=http://rojer.me/files/shelly/shelly-homekit-ShellyPlug.zip`
-
-        * Shelly Plug S: `http://A.B.C.D/ota?url=http://rojer.me/files/shelly/shelly-homekit-ShellyPlugS.zip`
-       
-        * Shelly RGBW2: `http://A.B.C.D/ota?url=http://rojer.me/files/shelly/shelly-homekit-ShellyRGBW2.zip`  
-        _Note: The Shelly must be in color mode to flash, flashing in white mode is not supported!_
-
-        * Shelly UNI: `http://A.B.C.D/ota?url=http://rojer.me/files/shelly/shelly-homekit-ShellyUNI.zip`
-
-        * Shelly Vintage: `http://A.B.C.D/ota?url=http://rojer.me/files/shelly/shelly-homekit-ShellyVintage.zip`
-
-
-      * Gen 2 Devices
-
-        * Shelly Plus 1: `http://A.B.C.D/ota?url=http://rojer.me/files/shelly/shelly-homekit-ShellyPlus1.zip`
-
-        * Shelly Plus 1 Mini: `http://A.B.C.D/ota?url=http://rojer.me/files/shelly/shelly-homekit-ShellyPlus1Mini.zip`
-
-        * Shelly Plus 1PM: `http://A.B.C.D/ota?url=http://rojer.me/files/shelly/shelly-homekit-ShellyPlus1PM.zip`
-   
-        * Shelly Plus 1PM Mini: `http://A.B.C.D/ota?url=http://rojer.me/files/shelly/shelly-homekit-ShellyPlus1PMMini.zip`
-      
-        * Shelly Plus 2PM: `http://A.B.C.D/ota?url=http://rojer.me/files/shelly/shelly-homekit-ShellyPlus2PM.zip`
-   
-        * Shelly Plus Plug S: `http://A.B.C.D/ota?url=http://rojer.me/files/shelly/shelly-homekit-ShellyPlusPlugS.zip`
-   
-        * Shelly Plus RGBWPM: `http://A.B.C.D/ota?url=http://rojer.me/files/shelly/shelly-homekit-ShellyPlusRGBWPM.zip`
-
-        * Shelly Plus I4 AC & DC: `http://A.B.C.D/ota?url=http://rojer.me/files/shelly/shelly-homekit-ShellyPlusI4.zip`
-
-        * Shelly Plus UNI: `http://A.B.C.D/ota?url=http://rojer.me/files/shelly/shelly-homekit-ShellyPlusUni.zip`
-
-      * Gen 3 Devices
-   
-        * Shelly 1 Gen3: `http://A.B.C.D/ota?url=http://rojer.me/files/shelly/shelly-homekit-Shelly1Gen3.zip`
-       
-        * Shelly 1PM Gen3: `http://A.B.C.D/ota?url=http://rojer.me/files/shelly/shelly-homekit-Shelly1PMGen3.zip`
-    
-        * Shelly 2PM Gen3: `http://A.B.C.D/ota?url=http://rojer.me/files/shelly/shelly-homekit-Shelly2PMGen3.zip`
-       
-        * Shelly I4 Gen3: `http://A.B.C.D/ota?url=http://rojer.me/files/shelly/shelly-homekit-ShellyI4Gen3.zip` 
-
-        * Shelly Mini 1 Gen3: `http://A.B.C.D/ota?url=http://rojer.me/files/shelly/shelly-homekit-ShellyMini1Gen3.zip`
-   
-        * Shelly Mini 1 PM Gen3: `http://A.B.C.D/ota?url=http://rojer.me/files/shelly/shelly-homekit-ShellyMini1PMGen3.zip`
-
-
-     </details>
-
-  * See [here](https://github.com/mongoose-os-apps/shelly-homekit/wiki/Flashing#updating-from-stock-firmware) for detailed instructions.
-
-  * Script [here](https://github.com/mongoose-os-apps/shelly-homekit/wiki/Flashing#Script) for an automated way to update your devices.
-    * ./flash_shelly.py hostname  (for single device)
-    * ./flash_shelly.py -a  (for all devices on the network)
+Use the "Revert" button in the web interface.
 
 ## Documentation
 
@@ -187,7 +136,8 @@ Some of us can be found in the [Gitter chat room](https://gitter.im/shelly-homek
 
 Code contributions are welcome! Check out [open issues](https://github.com/mongoose-os-apps/shelly-homekit/issues) and feel free to pick one up.
 
-See [here](https://github.com/mongoose-os-apps/shelly-homekit/wiki/Development) for development environment setup.
+The only thing needed to build is Docker: `tools/build.sh Shelly1`. Tests are described in
+[build.yaml](.github/workflows/build.yaml).
 
 ## Authors
 

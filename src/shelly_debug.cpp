@@ -373,8 +373,9 @@ static void DebugCoreHandler(struct mg_connection *nc, int ev, void *ev_data,
   }
   ctx->dev = dev;
   ctx->offset = 0;
-  mg_printf(nc, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n"
-                "Transfer-Encoding: chunked\r\n\r\n");
+  mg_printf(nc,
+            "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n"
+            "Transfer-Encoding: chunked\r\n\r\n");
   TakeOver(nc, DebugCoreSendHandler, ctx);
   (void) ev_data;
   (void) user_data;

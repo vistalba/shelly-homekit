@@ -18,7 +18,7 @@
 /*
  * QEMU does not emulate WiFi but it does provide an Ethernet controller.
  * This presents it as a WiFi station that is always able to connect.
- * Only used for testing (see tests/esp32).
+ * Only used for testing (see tests/device).
  */
 
 #ifdef MGOS_QEMU
@@ -33,7 +33,10 @@
 #include "esp_mac.h"
 #include "esp_netif.h"
 #include "esp_netif_net_stack.h"
+#include "esp_private/startup_internal.h"
+#include "esp_rom_sys.h"
 #include "esp_sntp.h"
+#include "soc/timer_group_reg.h"
 
 #include "common/cs_dbg.h"
 
@@ -65,7 +68,30 @@ static void eth_ev_handler(void *arg, esp_event_base_t base, int32_t id,
   (void) data;
 }
 
+/*
+ * Startup code resets the timer module but the emulator does not implement that:
+ * alarm that was set before the restart still fires, before esp_timer is ready.
+ * Replace it with another one and wait for that.
+ */
+ESP_SYSTEM_INIT_FN(qemu_timer_reset, SECONDARY, BIT(0), 50) {
+  REG_WRITE(TIMG_INT_ENA_TIMERS_REG(0), 0);
+  REG_WRITE(TIMG_LACTUPDATE_REG(0), 1);
+  esp_rom_delay_us(10);
+  REG_WRITE(TIMG_LACTALARMLO_REG(0), REG_READ(TIMG_LACTLO_REG(0)) + 200);
+  REG_WRITE(TIMG_LACTALARMHI_REG(0), REG_READ(TIMG_LACTHI_REG(0)));
+  REG_SET_BIT(TIMG_LACTCONFIG_REG(0), TIMG_LACT_ALARM_EN);
+  esp_rom_delay_us(2000);
+  REG_CLR_BIT(TIMG_LACTCONFIG_REG(0), TIMG_LACT_ALARM_EN);
+  REG_WRITE(TIMG_LACTALARMHI_REG(0), UINT32_MAX);
+  REG_WRITE(TIMG_LACTALARMLO_REG(0), UINT32_MAX);
+  REG_WRITE(TIMG_INT_CLR_TIMERS_REG(0), UINT32_MAX);
+  return ESP_OK;
+}
+
 void mgos_wifi_dev_init(void) {
+#ifdef MGOS_QEMU_CRASH
+  abort();
+#endif
   uint8_t mac[6] = {0x02, 0x00, 0x00, 0x11, 0x22, 0x33};
   esp_base_mac_addr_set(mac);
 }

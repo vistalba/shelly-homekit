@@ -129,7 +129,7 @@ tcp_input(struct pbuf *p, struct netif *inp)
 #endif
 
   /* remove header from payload */
-  if (pbuf_header(p, -((s16_t)(IPH_HL(iphdr) * 4))) || (p->tot_len < sizeof(struct tcp_hdr))) {
+  if (pbuf_header(p, -((s16_t)(IPH_HL(iphdr) * 4))) || (p->len < sizeof(struct tcp_hdr))) {
     /* drop short packets */
     LWIP_DEBUGF(TCP_INPUT_DEBUG, ("tcp_input: short packet (%"U16_F" bytes) discarded\n", p->tot_len));
     TCP_STATS_INC(tcp.lenerr);//���󳤶ȼ���
@@ -170,7 +170,7 @@ tcp_input(struct pbuf *p, struct netif *inp)
   /* Move the payload pointer in the pbuf so that it points to the
      TCP data instead of the TCP header. */
   hdrlen = TCPH_HDRLEN(tcphdr);//����ͷ�ĳ���
-  if(pbuf_header(p, -(hdrlen * 4))){//���TCPͷ������0Ϊ�ɹ�������
+  if (hdrlen < TCP_HLEN / 4 || pbuf_header(p, -(hdrlen * 4))) {//���TCPͷ������0Ϊ�ɹ�������
     /* drop short packets */
     LWIP_DEBUGF(TCP_INPUT_DEBUG, ("tcp_input: short packet\n"));
     TCP_STATS_INC(tcp.lenerr);//tcp���ȴ������
@@ -322,9 +322,13 @@ tcp_input(struct pbuf *p, struct netif *inp)
     if (pcb->refused_data != NULL) {
       /* Notify again application with data previously received. */
       LWIP_DEBUGF(TCP_INPUT_DEBUG, ("tcp_input: notify kept packet\n"));
-      TCP_EVENT_RECV(pcb, pcb->refused_data, ERR_OK, err);//pcb�������
+      /* pcb may get deallocated, along with this data (from lwIP 2.x). */
+      struct pbuf *refused_data = pcb->refused_data;
+      pcb->refused_data = NULL;
+      TCP_EVENT_RECV(pcb, refused_data, ERR_OK, err);
+      if (err != ERR_OK && err != ERR_ABRT) pcb->refused_data = refused_data;
       if (err == ERR_OK) {
-        pcb->refused_data = NULL;
+        /* Continue. */
       } else if ((err == ERR_ABRT) || (tcplen > 0)) {
         /* if err == ERR_ABRT, 'pcb' is already deallocated */
         /* Drop incoming packets because pcb is "full" (only if the incoming
@@ -648,9 +652,13 @@ tcp_process(struct tcp_pcb *pcb)
         acceptable = 1;
       }
     } else {
-      if (TCP_SEQ_BETWEEN(seqno, pcb->rcv_nxt, 
-                          pcb->rcv_nxt+pcb->rcv_wnd)) {
+      /* RFC 5961: sequence number must match exactly, otherwise peer is asked
+       * for confirmation. Makes it harder to reset connections of others. */
+      if (seqno == pcb->rcv_nxt) {
         acceptable = 1;
+      } else if (TCP_SEQ_BETWEEN(seqno, pcb->rcv_nxt,
+                                 pcb->rcv_nxt+pcb->rcv_wnd)) {
+        tcp_ack_now(pcb);
       }
     }
 
@@ -1156,7 +1164,7 @@ tcp_receive(struct tcp_pcb *pcb)
 
   /* If the incoming segment contains data, we must process it
      further. */
-  if (tcplen > 0) {
+  if (tcplen > 0 && pcb->state < CLOSE_WAIT) { /* Nothing is expected after FIN (from lwIP 2.x). */
     /* This code basically does three things:
 
     +) If the incoming segment contains data that is the next
@@ -1585,7 +1593,7 @@ tcp_parseopt(struct tcp_pcb *pcb)
         break;
       case 0x02:
         LWIP_DEBUGF(TCP_INPUT_DEBUG, ("tcp_parseopt: MSS\n"));
-        if (opts[c + 1] != 0x04 || c + 0x04 > max_c) {
+        if (c + 0x04 > max_c || opts[c + 1] != 0x04) {
           /* Bad length */
           LWIP_DEBUGF(TCP_INPUT_DEBUG, ("tcp_parseopt: bad length\n"));
           return;
@@ -1620,7 +1628,7 @@ tcp_parseopt(struct tcp_pcb *pcb)
 #endif
       default:
         LWIP_DEBUGF(TCP_INPUT_DEBUG, ("tcp_parseopt: other\n"));
-        if (opts[c + 1] == 0) {
+        if (c + 1 >= max_c || opts[c + 1] < 2) {
           LWIP_DEBUGF(TCP_INPUT_DEBUG, ("tcp_parseopt: bad length\n"));
           /* If the length field is zero, the options are malformed
              and we don't process them further. */

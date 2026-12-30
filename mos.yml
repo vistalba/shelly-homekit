@@ -1,6 +1,6 @@
 author: Shelly-HomeKit contributors
 description: A HomeKit firmware for Shelly switches
-version: 2.16.1
+version: 2.17.0
 
 libs_version: latest
 modules_version: latest
@@ -148,8 +148,10 @@ build_vars:
   # Enables storing setup info in the config and a simple RPC service to configure it.
   MGOS_HAP_SIMPLE_CONFIG: 1
   MGOS_FW_EXTRA_ATTRS: shelly_hk_model=${build_vars.MODEL}
-  # Set to 1 to build for the emulator, see tests/esp32.
+  # Set to 1 to build for the emulator, see tests/device/run-esp32.sh.
   QEMU: 0
+  # Crash during startup, to test that such an update gets reverted.
+  QEMU_CRASH: 0
 
 cdefs:
   PRODUCT_VENDOR: Allterco
@@ -196,6 +198,11 @@ conds:
       config_schema:
         - ["wifi.sta.enable", true]
         - ["wifi.sta.ssid", "qemu"]
+
+  - when: build_vars.QEMU_CRASH == "1"
+    apply:
+      cdefs:
+        MGOS_QEMU_CRASH: 1
 
   - when: mos.platform == "esp32c3"
     apply:

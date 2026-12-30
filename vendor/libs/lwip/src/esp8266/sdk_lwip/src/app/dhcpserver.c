@@ -491,6 +491,18 @@ static uint8_t ICACHE_FLASH_ATTR parse_options(uint8_t *optptr, sint16_t len)
         s.state = DHCPS_STATE_IDLE;
 
         while (optptr < end) {
+            /* Padding, does not have length. */
+            if (*optptr == 0) {
+                optptr++;
+                continue;
+            }
+            /* Option must be in the packet and long enough. */
+            if (*optptr != DHCP_OPTION_END &&
+                (end - optptr < 2 || end - optptr < 2 + optptr[1] ||
+                 (*optptr == DHCP_OPTION_MSG_TYPE && optptr[1] < 1) ||
+                 (*optptr == DHCP_OPTION_REQ_IPADDR && optptr[1] < 4))) {
+                break;
+            }
 #if DHCPS_DEBUG
             os_printf("dhcps: (sint16_t)*optptr = %d\n", (sint16_t)*optptr);
 #endif
@@ -610,10 +622,6 @@ static void ICACHE_FLASH_ATTR handle_dhcp(void *arg,
 {
         struct dhcps_msg *pmsg_dhcps = NULL;
         sint16_t tlen = 0;
-        u16_t i = 0;
-        u16_t dhcps_msg_cnt = 0;
-        u8_t *p_dhcps_msg = NULL;
-        u8_t *data = NULL;
 
 #if DHCPS_DEBUG
         os_printf("dhcps: handle_dhcp-> receive a packet\n");
@@ -625,31 +633,21 @@ static void ICACHE_FLASH_ATTR handle_dhcp(void *arg,
             pbuf_free(p);
             return;
         }
-        p_dhcps_msg = (u8_t *)pmsg_dhcps;
         tlen = p->tot_len;
-        data = p->payload;
 
 #if DHCPS_DEBUG
         os_printf("dhcps: handle_dhcp-> p->tot_len = %d\n", tlen);
         os_printf("dhcps: handle_dhcp-> p->len = %d\n", p->len);
 #endif
 
-        for(i=0; i<p->len; i++){
-            p_dhcps_msg[dhcps_msg_cnt++] = data[i];
+        /* Packet can be bigger than our structure, do not write past its end. */
+        if (tlen < 240) {
+            pbuf_free(p);
+            os_free(pmsg_dhcps);
+            return;
         }
-
-        if(p->next != NULL) {
-#if DHCPS_DEBUG
-            os_printf("dhcps: handle_dhcp-> p->next != NULL\n");
-            os_printf("dhcps: handle_dhcp-> p->next->tot_len = %d\n",p->next->tot_len);
-            os_printf("dhcps: handle_dhcp-> p->next->len = %d\n",p->next->len);
-#endif
-
-            data = p->next->payload;
-            for(i=0; i<p->next->len; i++){
-                p_dhcps_msg[dhcps_msg_cnt++] = data[i];
-            }
-        }
+        if (tlen > (sint16_t) sizeof(*pmsg_dhcps)) tlen = sizeof(*pmsg_dhcps);
+        pbuf_copy_partial(p, pmsg_dhcps, tlen, 0);
 
         /*
          * DHCP �ͻ���������Ϣ����
@@ -1159,6 +1157,7 @@ uint32 ICACHE_FLASH_ATTR wifi_softap_dhcps_client_update(u8 *bssid, struct ip_ad
             pdhcps_pool->state = DHCPS_STATE_ONLINE;
         } else {
             pdhcps_pool = (struct dhcps_pool *)os_zalloc(sizeof(struct dhcps_pool));
+            if (pdhcps_pool == NULL) return IPADDR_ANY;
             if (ip != NULL) {
                 pdhcps_pool->ip.addr = ip->addr;
             } else if (flag == TRUE) {
@@ -1176,6 +1175,10 @@ uint32 ICACHE_FLASH_ATTR wifi_softap_dhcps_client_update(u8 *bssid, struct ip_ad
             pdhcps_pool->type = type;
             pdhcps_pool->state = DHCPS_STATE_ONLINE;
             pback_node = (list_node *)os_zalloc(sizeof(list_node ));
+            if (pback_node == NULL) {
+                os_free(pdhcps_pool);
+                return IPADDR_ANY;
+            }
             pback_node->pnode = pdhcps_pool;
             pback_node->pnext = NULL;
             node_insert_to_list(&plist,pback_node);

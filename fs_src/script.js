@@ -18,6 +18,9 @@
 // Options.
 const maxAuthAge = 24 * 60 * 60;
 const updateCheckInterval = 24 * 60 * 60;
+// Branch "updates" of the repository, created by the release workflow.
+const updateInfoURL =
+    "https://raw.githubusercontent.com/vistalba/shelly-homekit/updates/update.json";
 const uiRefreshInterval = 1;
 const rpcRequestTimeoutMs = 10000;
 
@@ -1657,7 +1660,10 @@ async function downloadUpdate(fwURL, spinner, status) {
       .then(async (resp) => {
         console.log(resp);
         let blob = await resp.blob();
-        if (!resp.ok || blob.type != "application/zip") {
+        // Content type is not reliable, check the signature instead.
+        let sig = new Uint8Array(await blob.slice(0, 4).arrayBuffer());
+        if (!resp.ok || String.fromCharCode(...sig) != "PK\x03\x04") {
+          spinner.className = "";
           status.innerText = "Failed, try manually.";
           return;
         }
@@ -1762,18 +1768,11 @@ function checkUpdate() {
   let e = el("update_status");
   let se = el("update_btn_spinner");
   let errMsg =
-      "Failed, check <a href=\"https://github.com/mongoose-os-apps/shelly-homekit/releases\">GitHub</a>.";
+      "Failed, check <a href=\"https://github.com/vistalba/shelly-homekit/releases\" target=\"_blank\">GitHub</a>.";
   e.innerText = "";
   se.className = "spin";
   console.log("Model:", model, "Version:", curVersion);
-  fetch("https://rojer.me/files/shelly/update.json", {
-    headers: {
-      "X-Model": model,
-      "X-Current-Version": curVersion,
-      "X-Current-Build": lastInfo.fw_build,
-      "X-Device-ID": lastInfo.device_id,
-    }
-  })
+  fetch(updateInfoURL, {cache: "no-cache"})
       .then(resp => resp.json())
       .then((resp) => {
         // save the cookie before anything else, so that if update not

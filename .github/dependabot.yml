@@ -1,0 +1,12 @@
+# Only covers GitHub Actions and Python modules of the tests. Libraries the firmware is made of are not
+# supported by Dependabot, .github/workflows/check-versions.yaml checks those.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+  - package-ecosystem: pip
+    directory: /tests/device
+    schedule:
+      interval: monthly

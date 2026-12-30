@@ -91,7 +91,7 @@ icmp_input(struct pbuf *p, struct netif *inp)
 
   iphdr = (struct ip_hdr *)p->payload;
   hlen = IPH_HL(iphdr) * 4;
-  if (pbuf_header(p, -hlen) || (p->tot_len < sizeof(u16_t)*2)) {
+  if (pbuf_header(p, -hlen) || (p->len < sizeof(u16_t)*2)) {
     LWIP_DEBUGF(ICMP_DEBUG, ("icmp_input: short ICMP (%"U16_F" bytes) received\n", p->tot_len));
     goto lenerr;
   }
@@ -109,10 +109,17 @@ icmp_input(struct pbuf *p, struct netif *inp)
   case ICMP_DUR:
     {
       u16_t next_mtu = 0;
+      /* This is not authenticated in any way: only accept "fragmentation
+       * needed", only make MTU smaller and not below what everybody must
+       * support, otherwise anyone could stop us from sending. */
+      if (p->len < 8 || ((u8_t *)p->payload)[1] != ICMP_DUR_FRAG ||
+          inet_chksum_pbuf(p) != 0) {
+        break;
+      }
       next_mtu = *(u8_t *)((u8_t *)p->payload + 6);
       next_mtu <<= 8;
       next_mtu |= *(u8_t *)((u8_t *)p->payload + 7);
-      if (next_mtu != 0 && next_mtu != inp->mtu){
+      if (next_mtu >= 576 && next_mtu < inp->mtu){
     	  //ets_printf("Match the MTU.\n");
     	  inp->mtu = next_mtu;
       } else {

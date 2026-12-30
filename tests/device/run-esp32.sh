@@ -1,0 +1,53 @@
+#!/bin/bash
+# Runs ESP32 firmware in Espressif's version of QEMU and tests it.
+#
+# Usage: sudo tests/device/run-esp32.sh [stock.zip]
+#
+# Needs: docker, dnsmasq, iproute2, Python modules from requirements.txt, and firmware made by
+#   tools/build.sh ShellyPlus2PM RELEASE=0 BUILD_DIR=./build_QEMU MOS_BUILD_FLAGS=--build-var=QEMU=1
+#   tools/build.sh ShellyPlus2PM RELEASE=0 BUILD_DIR=./build_QEMU_CRASH \
+#     "MOS_BUILD_FLAGS=--build-var=QEMU=1 --build-var=QEMU_CRASH=1"
+#
+# With stock firmware the test starts with its boot loader, like on a real device,
+# and ends with going back to stock.
+set -eo pipefail
+cd "$(dirname "$0")/../.."
+STOCK=$1
+PYTHON=${PYTHON:-python3}
+IMAGE=$(cat vendor/mongoose-os/platforms/esp32/sdk.version)
+IF=shtap0
+TMP=$(mktemp -d)
+cleanup() {
+  docker rm -f shelly-qemu >/dev/null 2>&1 || true
+  kill $(jobs -p) 2>/dev/null || true
+  ip link del $IF 2>/dev/null || true
+  rm -rf "$TMP"
+}
+trap cleanup EXIT
+
+ip tuntap add $IF mode tap
+ip addr add 10.77.0.1/24 dev $IF
+ip link set $IF up
+dnsmasq -k -p 0 -i $IF --bind-interfaces --except-interface=lo --dhcp-range=10.77.0.10,10.77.0.10,1h \
+  --dhcp-option=option:ntp-server,10.77.0.1 --dhcp-leasefile="$TMP/leases" 2>"$TMP/dnsmasq.log" &
+"$PYTHON" tests/device/ntp.py 10.77.0.1 &
+
+start() {
+  docker rm -f shelly-qemu >/dev/null 2>&1 || true
+  "$PYTHON" tests/device/mkflash.py "$TMP/flash.bin" build_QEMU/fw.zip $STOCK
+  : >"$TMP/serial.log"
+  # shellcheck disable=SC2016
+  docker run -d --name shelly-qemu --network host --device /dev/net/tun --cap-add NET_ADMIN -v "$TMP:$TMP" \
+    --entrypoint bash "$IMAGE" -c 'exec $(ls /opt/esp/tools/qemu-xtensa/*/qemu/bin/qemu-system-xtensa) \
+      -nographic -machine esp32 -m 4M -drive file='"$TMP"'/flash.bin,if=mtd,format=raw \
+      -global driver=timer.esp32.timg,property=wdt_disable,value=true \
+      -nic tap,model=open_eth,ifname='$IF',script=no,downscript=no \
+      -serial file:'"$TMP"'/serial.log -monitor none' >/dev/null
+}
+
+start
+for i in $(seq 90); do curl -sf -m 2 http://10.77.0.10/rpc/Shelly.GetInfo >/dev/null && break; sleep 1; done
+"$PYTHON" -u tests/device/test_http.py http://10.77.0.10
+start
+"$PYTHON" -u tests/device/test_esp32.py http://10.77.0.10 "$TMP/serial.log" \
+  build_QEMU/fw.zip build_QEMU_CRASH/fw.zip $STOCK
