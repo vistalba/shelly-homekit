@@ -556,13 +556,15 @@ function gdoSetConfig(c, cfg, spinner) {
 
 el("hap_max_sessions").onchange = function(ev) {
   let e = ev.target;
-  if (!confirm(`Limit HomeKit to ${e.value} connections? The device reboots.`)) {
+  if (!confirm(
+          `Limit HomeKit to ${e.value} connections? The device reboots.`)) {
     e.value = lastInfo.hap_ip_conns_max;
     return;
   }
   // Until the device is back, it reports the old value.
   e.dataset.changed = "true";
-  callDevice("Shelly.SetConfig", {config: {hap_max_sessions: parseInt(e.value)}})
+  callDevice(
+      "Shelly.SetConfig", {config: {hap_max_sessions: parseInt(e.value)}})
       .then(() => callDevice("Sys.Reboot", {delay_ms: 500}))
       .then(() => setTimeout(() => e.dataset.changed = "false", 10000))
       .catch((err) => {
@@ -934,7 +936,8 @@ function updateComponent(cd) {
       updatePowerStats(c, cd);
       let slats =
           cd.slat_en && cd.display_type == 0 && (cd.cal_done || cd.man_cal);
-      updateInnerText(el(c, "slat_pos"), slats ? `, slats ${cd.cur_slat}%` : "");
+      updateInnerText(
+          el(c, "slat_pos"), slats ? `, slats ${cd.cur_slat}%` : "");
       el(c, "slat_ctl").style.display = (slats ? "" : "none");
       if (slats) slideIfNotModified(el(c, "tgt_slat"), cd.tgt_slat);
       let posText, calText;
@@ -1226,8 +1229,9 @@ function updatePowerStats(c, cd) {
   if (cd.apower === undefined) return;
 
   let energy = cd.aenergy || 0;
-  energy = (energy < 1000 ? `${energy.toFixed(1)} Wh` :
-                            `${(energy / 1000).toFixed(2)} kWh`);
+  energy =
+      (energy < 1000 ? `${energy.toFixed(1)} Wh` :
+                       `${(energy / 1000).toFixed(2)} kWh`);
   updateInnerText(
       el(c, "power_stats"), `${cd.apower.toFixed(1)} W, total ${energy}`);
   el(c, "power_stats_container").style.display = "block";
@@ -1650,10 +1654,11 @@ el("sec_save_btn").onclick = function() {
 // Returns null if the list is not valid.
 function parseAllowedHosts(s) {
   let hosts = s.split(/[\s,]+/)
-                  .map((h) => h.replace(/^[a-z-]+:\/\//i, "")
-                                  .replace(/[\/?#].*$/, "")
-                                  .replace(/:\d+$/, "")
-                                  .toLowerCase())
+                  .map(
+                      (h) => h.replace(/^[a-z-]+:\/\//i, "")
+                                 .replace(/[\/?#].*$/, "")
+                                 .replace(/:\d+$/, "")
+                                 .toLowerCase())
                   .filter((h) => h);
   if (hosts.some((h) => !h.match(/^(\*\.)?[a-z0-9_-]+(\.[a-z0-9_-]+)*$/))) {
     return null;
