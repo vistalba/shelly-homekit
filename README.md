@@ -123,7 +123,8 @@ kept. From then on the device finds new versions by itself.
 
 #### Back to stock firmware
 
-Use the "Revert" button in the web interface.
+Use "Revert to Stock" in the web interface: "From Shelly" installs the latest version, "From mirror" a copy that can be
+older.
 
 ## Documentation
 

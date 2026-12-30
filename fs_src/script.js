@@ -1830,31 +1830,22 @@ el("update_btn").onclick = function() {
   checkUpdate();
 };
 
-// Returns URL of the latest stock firmware.
-// First generation devices: directly from Shelly.
-// Others: a copy made by the original authors of this firmware, it can be older.
-// Browsers do not trust the certificate of Shelly's server.
+// Returns URL of the latest stock firmware for first generation devices.
 async function getStockURL(model) {
-  const mirrorURL =
-      `https://rojer.me/files/shelly/stock/latest-nnn/${model}.zip`;
-  if (!model.startsWith("SH")) return mirrorURL;
-  try {
-    let resp = await fetch("https://api.shelly.cloud/files/firmware");
-    let data = (await resp.json()).data;
-    // Color and white variants of SHRGBW2 are not listed.
-    let base = model.replace(/-(color|white)$/, "");
-    let url = data[base].url.replace(`/${base}.zip`, `/${model}.zip`);
-    if (url.endsWith(`/${model}.zip`)) return url;
-  } catch (error) {
-    console.log("Error getting stock version", error);
-  }
-  return mirrorURL;
+  let resp = await fetch("https://api.shelly.cloud/files/firmware");
+  let data = (await resp.json()).data;
+  // Color and white variants of SHRGBW2 are not listed.
+  let base = model.replace(/-(color|white)$/, "");
+  let url = data[base].url.replace(`/${base}.zip`, `/${model}.zip`);
+  if (!url.endsWith(`/${model}.zip`)) throw new Error("Unexpected URL");
+  return url;
 }
 
-// The device downloads the latest stock firmware from Shelly by itself.
-// Returns false if nothing has been installed.
+// The device downloads the latest stock firmware from Shelly by itself,
+// browsers do not trust the certificate of Shelly's server for these models.
 async function installStockFW() {
-  let spinner = el("fw_spinner"), status = el("revert_status");
+  // The part with the buttons is hidden during an update.
+  let spinner = el("fw_spinner"), status = el("update_status");
   let installing = false;
   setUpdateInProgress(true);
   spinner.className = "spin";
@@ -1875,12 +1866,15 @@ async function installStockFW() {
     status.innerText = "Done, rebooting";
   } catch (error) {
     console.log("Error installing stock firmware", error);
-    if (!installing) return false;
+    let msg = `${error.message || error}`;
     // Connection is lost when the device reboots.
-    status.innerText = `${error.message || error}`;
+    status.innerText = (installing ? msg : "");
+    if (!installing) {
+      el("revert_status").innerText = `${msg}. Try the mirror.`;
+      setUpdateInProgress(false);
+    }
   }
   spinner.className = "";
-  return true;
 }
 
 el("revert_btn").onclick = async function() {
@@ -1888,9 +1882,28 @@ el("revert_btn").onclick = async function() {
 
   el("revert_msg").style.display = "block";
   let model = lastInfo.stock_fw_model;
-  if (!model.startsWith("SH") && await installStockFW()) return;
-  let stockURL = await getStockURL(model);
-  downloadUpdate(stockURL, el("fw_spinner"), el("revert_status"));
+  if (!model.startsWith("SH")) return installStockFW();
+  let stockURL;
+  try {
+    stockURL = await getStockURL(model);
+  } catch (error) {
+    console.log("Error getting stock version", error);
+    el("revert_status").innerText = "Cannot connect to Shelly. Try the mirror.";
+    return;
+  }
+  downloadUpdate(stockURL, el("fw_spinner"), el("update_status"));
+};
+
+// A copy made by the original authors of this firmware, it can be older.
+el("revert_mirror_btn").onclick = function() {
+  if (!confirm("Revert to stock firmware from the mirror? It can be older."))
+    return;
+
+  el("revert_msg").style.display = "block";
+  downloadUpdate(
+      `https://rojer.me/files/shelly/stock/latest-nnn/${
+          lastInfo.stock_fw_model}.zip`,
+      el("fw_spinner"), el("update_status"));
 };
 
 function setPreviewColor(c, bulb_type) {
