@@ -103,7 +103,7 @@ static HAPError ReadFloat(HAPAccessoryServerRef* s, const HAPFloatCharacteristic
     return kHAPError_None;
 }
 static HAPError WriteFloat(HAPAccessoryServerRef* s, const HAPFloatCharacteristicWriteRequest* r, float v, void* c) {
-    (void) s, (void) r, (void) c, s_data[0] = (uint8_t) v;
+    (void) s, (void) r, (void) c, s_data[0] = (v > 0 && v < 256) ? (uint8_t) v : 0;
     return kHAPError_None;
 }
 static HAPError ReadString(HAPAccessoryServerRef* s, const HAPStringCharacteristicReadRequest* r, char* v, size_t n, void* c) {
@@ -226,8 +226,13 @@ void add_pairing(int key, bool admin) {
             &s_kvs, kHAPKeyValueStoreDomain_Pairings, (HAPPlatformKeyValueStoreKey) key, p, sizeof p));
 }
 
+/* Too much data for one read or connection closed in the middle of a response, following data is not at the start of
+ * a frame. */
+static bool s_partial[NUM_CONNS];
+
 void server_start(void) {
     memset(s_open, 0, sizeof s_open);
+    memset(s_partial, 0, sizeof s_partial);
     memset(s_data, 0, sizeof s_data);
     s_data_len = 20;
     s_fail_in = 0;
@@ -262,6 +267,7 @@ static bool alive(int i) {
 
 void conn_open(int i) {
     if (alive(i) || !HAPPlatformTCPStreamManagerIsListenerOpen(&s_tcp)) return;
+    s_partial[i] = false;
     s_open[i] = (HAPPlatformTCPStreamManagerConnectToListener(&s_tcp, &s_conns[i]) == kHAPError_None);
 }
 
@@ -271,8 +277,8 @@ void conn_close(int i) {
     HAPPlatformTCPStreamManagerClientClose(&s_tcp, s_conns[i]);
 }
 
-/* Removes the frames of encrypted data. */
-static void unframe(void) {
+/* Removes the frames of encrypted data. Last one can only be incomplete if not everything has been read. */
+static void unframe(bool all) {
     size_t o = 0, n = 0;
     if (g_resp_len == 0 || g_resp[0] == 'H' || g_resp[0] == 'E') return;
     while (o + 18 <= g_resp_len) {
@@ -281,7 +287,7 @@ static void unframe(void) {
         memmove(g_resp + n, g_resp + o + 2, l);
         n += l, o += l + 18;
     }
-    CHECK(o == g_resp_len || g_resp_len == RESP_SIZE - 1);
+    CHECK(o == g_resp_len || !all);
     g_resp_len = n;
     g_resp[n] = 0;
 }
@@ -299,13 +305,17 @@ static bool conn_read2(int i) {
                 return false;
             }
             if (g_resp_len >= RESP_SIZE - 1 || (((HAPPlatformTCPStream*) s_conns[i])->rx.numBytes == 0 && ++idle > 3)) break;
-            if (++steps > 500) break;
+            if (++steps > 500) {
+                s_partial[i] = true;
+                break;
+            }
             HAPPlatformClockAdvance(0);
             continue;
         }
         idle = 0;
         g_resp_len += n;
     }
+    if (g_resp_len >= RESP_SIZE - 1) s_partial[i] = true;
     g_resp[g_resp_len] = 0;
     return alive(i);
 }
@@ -313,7 +323,7 @@ static bool conn_read2(int i) {
 /* Receives everything there is, response is in g_resp. */
 bool conn_read(int i) {
     bool r = conn_read2(i);
-    unframe();
+    unframe(!s_partial[i]);
     return r;
 }
 
@@ -414,6 +424,7 @@ void server_stop(void) {
     s_fail_in = 0;
     HAPAccessoryServerStop(&s_server);
     for (int i = 0; i < NUM_CONNS; i++) {
+        s_partial[i] = true; /* Server does not wait until everything is sent. */
         conn_read(i);
         conn_close(i);
     }

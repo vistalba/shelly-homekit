@@ -60,7 +60,7 @@ def attempt(zero_secret, zero_key):
     assert m2[6] == b"\2" and 7 not in m2, m2
     c = Client("Pair-Setup", CODE)
     c.set_salt(bytearray(m2[2]))
-    c.set_server_public_key(m2[3].rjust(HK_KEY_LENGTH, b"\0"))
+    c.set_server_public_key(m2[3])
     limit = 1 << (HK_KEY_LENGTH * 8 - 8)
     while (c.A < limit) != zero_key or (not zero_key and (c.get_shared_secret() < limit) != zero_secret):
         c.new_key()

@@ -101,15 +101,9 @@ jobs:
             tests/homekit/build.sh limits /tmp/limits $platform
             /tmp/limits
           done
+      # Always the same data for the same code, new data is tried once a week, see fuzz.yaml.
       - name: Send random data to HomeKit server
-        run: |
-          set -o pipefail
-          for platform in esp8266 esp32; do
-            tests/homekit/build.sh fuzz /tmp/fuzz $platform
-            mkdir -p /tmp/corpus
-            /tmp/fuzz -fork=4 -close_fd_mask=1 -dict=tests/homekit/dict.txt -max_len=3000 -timeout=20 \
-              -max_total_time=180 -artifact_prefix=/tmp/ /tmp/corpus /tmp/seeds 2>&1 | grep -v NEW_FUNC | tail -40
-          done
+        run: tests/homekit/run-fuzz.sh 150000
       - name: Test web interface
         run: |
           (cd tests/web && npm install --no-save --no-package-lock playwright@1.63.0 && npx playwright install --with-deps chromium)

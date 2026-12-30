@@ -1,0 +1,19 @@
+name: random data
+# Sends new random data to the HomeKit server every week, longer than in build.yaml.
+# Fails, and thus sends a notification, if there is an error.
+on:
+  schedule:
+    - cron: '41 4 * * 2'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: fuzz
+
+jobs:
+  homekit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: tests/homekit/run-fuzz.sh --time 1200
