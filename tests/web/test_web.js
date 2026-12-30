@@ -376,6 +376,14 @@ async function until(f) {
   await wait(6000);
   check("change is kept while info is updated", (await p.inputValue("[data-k='0-1.name']")) == "Other");
   await p.click("#discard_btn");
+  // Values that have been set in another way do not get into the way.
+  components = all();
+  components[15].transition_time = 20000;
+  await wait(1500);
+  await p.fill("[data-k='11-1.name']", "Other");
+  await p.click("#save_btn");
+  await p.waitForSelector("#save_bar", {state: "hidden", timeout: 20000});
+  check("value out of range is kept if not changed", components[15].transition_time == 20000 && components[15].name == "Other", components[15]);
   check("no errors", p.errors.length == 0, p.errors);
 
   // Control.

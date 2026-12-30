@@ -1463,8 +1463,11 @@ function validate() {
       // Current values have been accepted by the device before.
       let isNeeded = (key in edits || (isNew() && f.required));
       if (f.kind == "number") {
-        // Used by other settings that have just been turned on.
-        isNeeded = isNeeded || f.scale || key.endsWith("auto_off_delay");
+        // Values of an option that has just been turned on.
+        let ck = key.replace(/\..*/, "");
+        isNeeded = isNeeded || [
+          "auto_off", "man_cal", "slat_en"
+        ].some((n) => `${ck}.${n}` in edits);
       }
       if (/^g\.wifi1?_(ip|netmask|gw)$/.test(key)) {
         isNeeded = isNeeded || key.replace(/_\w+$/, "_ip_en") in edits;
@@ -1705,7 +1708,7 @@ async function save() {
                        }));
   let has = (re) => Object.keys(edits).some((key) => re.test(key));
   let isWifi = isSetup || has(/^g\.wifi/), wifi = wifiConfig(isSetup);
-  let moves = has(/^g\.wifi1?_/), cfg = {}, done = "Saved";
+  let moves = has(/^g\.wifi1?_(?!ap_)/), cfg = {}, done = "Saved";
   if ("g.name" in edits) cfg.name = val("g.name");
   if ("g.sys_mode" in edits) cfg.sys_mode = Number(val("g.sys_mode"));
   if (reboot) cfg.hap_max_sessions = Number(val("g.hap_max_sessions"));
