@@ -64,9 +64,33 @@ start() {
       -monitor unix:'"$TMP"'/monitor,server,nowait; do :; done' >/dev/null
 }
 
-start
-for _ in $(seq 90); do curl -sf -m 2 http://10.77.0.10/rpc/Shelly.GetInfo >/dev/null && break; sleep 1; done
-"$PYTHON" -u tests/device/test_http.py http://10.77.0.10
-start
-"$PYTHON" -u tests/device/test_esp32.py http://10.77.0.10 "$TMP/serial.log" \
-  build_QEMU/fw.zip build_QEMU_CRASH/fw.zip $STOCK
+# The emulated ESP32-C3 sometimes loses the interrupt of its timer, nothing runs anymore after that. Probably because
+# whether the CPU accepts it is checked twice, and that may change in between (esp32c3_intmatrix.c, esp_cpu.c).
+# Seen from outside: the interrupt remains active and the CPU accepts interrupts, but only waits for one.
+# A real CPU cannot do that, so it is not the firmware. Everything else is a failure.
+frozen() {
+  [[ $QEMU = *riscv* ]] || return 1
+  local size i regs
+  size=$(stat -c %s "$TMP/serial.log")
+  for i in 1 2 3; do
+    sleep 8
+    regs=$("$PYTHON" tests/device/qemu_regs.py "$TMP/monitor" build_QEMU/objs/*.elf) || return 1
+    grep -q '^pc=.*esp_cpu_wait_for_intr' <<<"$regs" || return 1
+    grep -q '^timer: active=[1-7] enabled=1 threshold=[01]$' <<<"$regs" || return 1
+  done
+  [ "$(stat -c %s "$TMP/serial.log")" = "$size" ]
+}
+
+run() {
+  local i
+  for i in 1 2 3; do
+    start
+    for _ in $(seq 90); do curl -sf -m 2 http://10.77.0.10/rpc/Shelly.GetInfo >/dev/null && break; sleep 1; done
+    "$PYTHON" -u "$@" && return
+    if [ $i = 3 ] || ! frozen; then return 1; fi
+    echo "::warning::Emulator has stopped, trying again"
+  done
+}
+
+run tests/device/test_http.py http://10.77.0.10
+run tests/device/test_esp32.py http://10.77.0.10 "$TMP/serial.log" build_QEMU/fw.zip build_QEMU_CRASH/fw.zip $STOCK
