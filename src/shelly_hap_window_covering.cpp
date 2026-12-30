@@ -799,7 +799,8 @@ void WindowCovering::Move(Direction dir) {
 #endif
   }
   moving_dir_ = dir;
-  if (dir != Direction::kNone) {
+  // Turning slats does not count, see HAPSetTgtPos().
+  if (dir != Direction::kNone && state_ != State::kSlat) {
     last_move_dir_ = dir;
   }
 }

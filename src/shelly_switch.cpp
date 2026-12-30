@@ -86,8 +86,8 @@ StatusOr<std::string> ShellySwitch::GetInfoJSON() const {
       "auto_off_delay: %.3f, state_led_en: %d, out_inverted: %B, hdim: %B",
       id(), type(), (cfg_->name ? cfg_->name : ""), cfg_->svc_type,
       cfg_->hk_state_inverted, cfg_->valve_type, cfg_->in_mode,
-      cfg_->homekit_button, cfg_->lock_doorbell,
-      cfg_->in_inverted, cfg_->initial_state, out_->GetState(), cfg_->auto_off,
+      cfg_->homekit_button, cfg_->lock_doorbell, cfg_->in_inverted,
+      cfg_->initial_state, out_->GetState(), cfg_->auto_off,
       cfg_->auto_off_delay, cfg_->state_led_en, cfg_->out_inverted, hdim);
   if (out_pm_ != nullptr) {
     auto power = out_pm_->GetPowerW();
@@ -134,8 +134,7 @@ Status ShellySwitch::SetConfig(const std::string &config_json,
       (cfg.svc_type == 3 && cfg.valve_type > 1)) {
     return mgos::Errorf(STATUS_INVALID_ARGUMENT, "invalid %s", "valve_type");
   }
-  if (cfg.in_mode != -2 &&
-      !IsValidInMode(cfg.in_mode)) {
+  if (cfg.in_mode != -2 && !IsValidInMode(cfg.in_mode)) {
     return mgos::Errorf(STATUS_INVALID_ARGUMENT, "invalid %s", "in_mode");
   }
   if (cfg.initial_state < 0 || cfg.initial_state >= (int) InitialState::kMax ||

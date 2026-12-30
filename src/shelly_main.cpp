@@ -785,8 +785,8 @@ void InitApp() {
     max_sessions = MAX_NUM_HAP_SESSIONS;
   }
   // Memory is used even if there are no connections, 600 bytes for each.
-  s_ip_storage.sessions = static_cast<HAPIPSession *>(
-      calloc(max_sessions, sizeof(HAPIPSession)));
+  s_ip_storage.sessions =
+      static_cast<HAPIPSession *>(calloc(max_sessions, sizeof(HAPIPSession)));
   s_ip_storage.numSessions = max_sessions;
   const HAPPlatformTCPStreamManagerOptions tcpm_opts = {
       .port = kHAPNetworkPort_Any,

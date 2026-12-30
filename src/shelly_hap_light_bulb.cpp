@@ -318,8 +318,7 @@ Status LightBulb::SetConfig(const std::string &config_json,
     return mgos::Errorf(STATUS_INVALID_ARGUMENT, "invalid %s",
                         "name (too long, max 64)");
   }
-  if (cfg.in_mode != -2 &&
-      !IsValidInMode(cfg.in_mode)) {
+  if (cfg.in_mode != -2 && !IsValidInMode(cfg.in_mode)) {
     return mgos::Errorf(STATUS_INVALID_ARGUMENT, "invalid %s", "in_mode");
   }
   if (cfg.initial_state < 0 || cfg.initial_state >= (int) InitialState::kMax ||
