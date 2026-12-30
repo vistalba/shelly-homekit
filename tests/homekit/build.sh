@@ -2,18 +2,19 @@
 # Builds the HomeKit server for the host, with sanitizers.
 #  fuzz: sends it random data, needs clang
 #  test: fixed scenarios, see test.c
+#  limits: values of handlers outside of what characteristics allow, see test_limits.cpp
 #  crypto: cryptography with invalid keys and without memory, see test_crypto.c
-# Usage: tests/homekit/build.sh fuzz|test|crypto <output> [esp8266|esp32]
+# Usage: tests/homekit/build.sh fuzz|test|limits|crypto <output> [esp8266|esp32]
 # Difference between platforms: the ESP8266 has no assertions, there an error is not noticed. On others the device restarts.
 set -eo pipefail
 cd "$(dirname "$0")/../.."
-PROG=${1:?Usage: $0 fuzz|test|crypto <output> [esp8266|esp32]}
-OUT=$(realpath -m "${2:?Usage: $0 fuzz|test|crypto <output> [esp8266|esp32]}")
+PROG=${1:?Usage: $0 fuzz|test|limits|crypto <output> [esp8266|esp32]}
+OUT=$(realpath -m "${2:?Usage: $0 fuzz|test|limits|crypto <output> [esp8266|esp32]}")
 H=vendor/libs/homekit-adk/HomeKitADK
 SRC=(tests/homekit/fuzz.c tests/homekit/crypto.c)
 DEF=(-DHAP_IP=1 -DHAP_BLE=0 -DHAP_LOG_LEVEL=0 -DHAP_TESTING -D_GNU_SOURCE)
 SAN=address,undefined
-if [ "$PROG" = fuzz ]; then DEF+=(-DFUZZ); SAN=fuzzer,$SAN; else SRC+=(tests/homekit/test.c); fi
+if [ "$PROG" = fuzz ]; then DEF+=(-DFUZZ); SAN=fuzzer,$SAN; elif [ "$PROG" = test ]; then SRC+=(tests/homekit/test.c); fi
 if [ "${3:-esp8266}" = esp8266 ]; then DEF+=(-DHAP_DISABLE_ASSERTS=1 -DHAP_DISABLE_PRECONDITIONS=1 -DHAP_TLV_NO_LOG=1); fi
 ADK=()
 for f in $H/HAP/*.c; do case $f in *BLE*) ;; *) ADK+=("$f") ;; esac; done
@@ -46,4 +47,14 @@ FILES=(); for f in "${SRC[@]}" $H/PAL/*.c $H/External/*/*.c $H/Tests/Harness/Tem
   $H/PAL/Mock/HAPPlatform{AccessorySetup,AccessorySetupDisplay,AccessorySetupNFC,Clock,KeyValueStore,Log,RandomNumber,RunLoop,ServiceDiscovery,TCPStreamManager,Timer,MFiTokenAuth,MFiHWAuth}.c; do
   FILES+=("$PWD/$f"); done
 o rest "${ABS[@]}"
+if [ "$PROG" = limits ]; then
+  mkdir "$TMP/stub"
+  echo '#define UNUSED_ARG __attribute__((unused))' > "$TMP/stub/mgos_utils.hpp"
+  CXXFLAGS=("${FLAGS[@]/-std=gnu11/-std=gnu++11}" -fno-sanitize=vptr "-I$TMP/stub" -Ivendor/libs/homekit-adk/include)
+  for f in tests/homekit/test_limits.cpp vendor/libs/homekit-adk/src/mgos_hap_{chars,service}.cpp; do
+    ${CXX:-clang++} "${CXXFLAGS[@]}" -c "$f" -o "$TMP/rest/$(basename "$f").o"
+  done
+  ${CXX:-clang++} "-fsanitize=$SAN" "$TMP"/*/*.o -lm -o "$OUT"
+  exit
+fi
 ${CC:-clang} "-fsanitize=$SAN" "$TMP"/*/*.o -lm -o "$OUT"

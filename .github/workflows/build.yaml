@@ -102,6 +102,8 @@ jobs:
             tests/homekit/build.sh test /tmp/test $platform
             /tmp/test
             /tmp/test /tmp/seeds/*
+            tests/homekit/build.sh limits /tmp/limits $platform
+            /tmp/limits
           done
       - name: Send random data to HomeKit server
         run: |

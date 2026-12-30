@@ -44,6 +44,8 @@ seeds = {
         c(49, b'"value":true,"ev":true'), c(51, b'"value":200'), c(52, b'"value":12,"r":true'), c(53, b'"value":18446744073709551615'),
         c(54, b'"value":-5,"remote":true'), c(55, b'"value":12.5e0'), c(56, b'"value":"a\\u00e4\\n"'), c(57, b'"value":"AAECAw=="'),
         c(58, b'"value":"AQEAAgID/w=="')]))),
+    "limits": b"\1" + login() + b"".join(req("PUT-characteristics", JSON, w(c(i, b'"value":%d' % v))) + req("accessories", NO)
+        for i, v in ((52, 3001), (54, -5), (53, 60001), (55, 200))),
     "timed": b"\1" + login() + req("prepare", JSON, b'{"ttl":2500,"pid":11122333}') + req("PUT-characteristics", JSON, b'{"pid":11122333,"characteristics":[{"aid":2,"iid":50,"value":1,"authData":"AAAA"}]}'),
     "events": b"\1" + login() + req("PUT-characteristics", JSON, w(b",".join(c(i, b'"ev":true') for i in range(49, 59)))) + b"".join(event(i) for i in range(10)) + sec(2)
         + op(8) + b"\0\0" + req("PUT-characteristics", JSON, w(c(49, b'"ev":false'))) + op(1),

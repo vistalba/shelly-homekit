@@ -21,6 +21,7 @@
 #pragma clang diagnostic ignored "-Wnullability-completeness"
 #endif
 
+#include <cmath>
 #include <cstring>
 #include <functional>
 #include <memory>
@@ -103,6 +104,41 @@ private:
     std::string value_;
 };
 
+// Values that violate the constraints of the characteristic are a failed assertion in the ADK, which restarts the
+// device. Sensors, offsets and settings can produce them, so return the nearest valid value instead.
+inline HAPError LimitValue(const HAPBoolCharacteristic* c UNUSED_ARG, bool* value UNUSED_ARG) {
+    return kHAPError_None;
+}
+
+inline HAPError LimitValue(const HAPFloatCharacteristic* c, float* value) {
+    const auto& l = c->constraints;
+    if (std::isnan(*value))
+        return kHAPError_Busy;
+    if (*value > l.maximumValue)
+        *value = l.maximumValue;
+    if (!(*value > l.minimumValue)) {
+        *value = l.minimumValue;
+    } else if (l.stepValue > 0) {
+        float n = floorf((*value - l.minimumValue) / l.stepValue + 0.5f);
+        *value = l.minimumValue + n * l.stepValue;
+        if (*value > l.maximumValue)
+            *value = l.maximumValue;
+    }
+    return kHAPError_None;
+}
+
+template <class C, typename T>
+HAPError LimitValue(const C* c, T* value) {
+    const auto& l = c->constraints;
+    if (*value > l.maximumValue)
+        *value = l.maximumValue;
+    if (*value < l.minimumValue)
+        *value = l.minimumValue;
+    if (l.stepValue > 1)
+        *value -= (*value - l.minimumValue) % l.stepValue;
+    return kHAPError_None;
+}
+
 // Template class that can be used to create scalar-value characteristics.
 template <class ValType, class HAPBaseClass, class HAPReadRequestType, class HAPWriteRequestType>
 class ScalarCharacteristic : public Characteristic {
@@ -149,7 +185,10 @@ private:
         auto* hci = reinterpret_cast<const HAPCharacteristicWithInstance*>(request->characteristic);
         auto* c = static_cast<const ScalarCharacteristic*>(hci->inst);
         (void) context;
-        return const_cast<ScalarCharacteristic*>(c)->read_handler_(server, request, value);
+        HAPError err = const_cast<ScalarCharacteristic*>(c)->read_handler_(server, request, value);
+        if (err != kHAPError_None)
+            return err;
+        return LimitValue(request->characteristic, value);
     }
     static HAPError HandleWriteCB(
             HAPAccessoryServerRef* server,
