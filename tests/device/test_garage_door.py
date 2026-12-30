@@ -6,6 +6,7 @@ Usage: test_garage_door.py http://address[:port]
 """
 import asyncio, json, time, requests, sys, logging
 from zeroconf.asyncio import AsyncZeroconf, AsyncServiceBrowser
+import srp_fix  # noqa: F401
 from aiohomekit import Controller
 from aiohomekit.controller.ip.controller import IpController
 B=sys.argv[1].rstrip('/')

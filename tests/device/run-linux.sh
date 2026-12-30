@@ -12,7 +12,7 @@ TMP=$(mktemp -d)
 trap 'docker rm -f shelly-linux >/dev/null 2>&1; docker run --rm -v "$TMP:/r" --entrypoint rm "$IMAGE" -rf /r/fs /r/app.elf; rm -rf "$TMP"' EXIT
 IMAGE=$(cat vendor/mongoose-os/platforms/ubuntu/sdk.version)
 cp build_ShellyU/objs/shelly-homekit.elf "$TMP/app.elf"
-for t in http garage_door; do
+for t in http garage_door pairing; do
   docker rm -f shelly-linux >/dev/null 2>&1 || true
   docker run --rm -v "$TMP:/r" --entrypoint rm "$IMAGE" -rf /r/fs
   cp -r build_ShellyU/fs "$TMP/fs"

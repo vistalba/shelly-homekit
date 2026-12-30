@@ -202,7 +202,7 @@ uint32_t mgos_get_cpu_freq(void) {
     }
     mhz = atol(p);
     if (mhz > 0) {
-      freq = mhz * 1e6;
+      freq = (mhz < UINT32_MAX / 1000000 ? mhz * 1000000 : UINT32_MAX);
       goto exit;
     }
     len = read(fd, buf, 2048);
