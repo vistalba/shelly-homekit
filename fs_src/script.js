@@ -945,6 +945,10 @@ function updateStaticIPVisibility() {
 
 function updateElement(key, value, info) {
   switch (key) {
+    case "allowed_hosts":
+      el("allowed_hosts_container").style.display = "block";
+      setValueIfNotModified(el("allowed_hosts"), value);
+      break;
     case "uptime":
       el("uptime_container").style.display = "block";
       updateInnerText(el("uptime"), durationStr(value));
@@ -1505,6 +1509,48 @@ el("sec_save_btn").onclick = function() {
         pauseAutoRefresh = false;
       });
   return true;
+};
+
+// Accepts what is likely to be copied from the address bar too.
+// Returns null if the list is not valid.
+function parseAllowedHosts(s) {
+  let hosts = s.split(/[\s,]+/)
+                  .map((h) => h.replace(/^[a-z-]+:\/\//i, "")
+                                  .replace(/[\/?#].*$/, "")
+                                  .replace(/:\d+$/, "")
+                                  .toLowerCase())
+                  .filter((h) => h);
+  if (hosts.some((h) => !h.match(/^(\*\.)?[a-z0-9_-]+(\.[a-z0-9_-]+)*$/))) {
+    return null;
+  }
+  return hosts.join(",");
+}
+
+el("allowed_hosts_save_btn").onclick = function() {
+  let e = el("allowed_hosts"), spinner = el("allowed_hosts_spinner");
+  let hosts = parseAllowedHosts(e.value);
+  if (hosts === null || hosts.length > 256) {
+    alert(
+        "Enter names or IP addresses separated by commas, " +
+        "e.g. dashboard.example.com or *.example.com");
+    return;
+  }
+  spinner.className = "spin";
+  pauseAutoRefresh = true;
+  callDevice("Shelly.SetConfig", {config: {allowed_hosts: hosts}})
+      .then(function() {
+        e.value = hosts;
+        e.dataset.changed = "false";
+        resetLastSetValue();
+      })
+      .catch(function(err) {
+        if (err.message) err = err.message;
+        alert(err);
+      })
+      .finally(function() {
+        spinner.className = "";
+        pauseAutoRefresh = false;
+      });
 };
 
 // noinspection JSUnusedGlobalSymbols
