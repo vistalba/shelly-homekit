@@ -56,8 +56,8 @@ source('link to action, other site',403,'GET','/rpc/Sys.Reboot',Referer=EVIL+'/x
 source('link to revert',403,'GET','/update/revert',**UA)
 source('link to information',200,'GET','/rpc/Shelly.GetInfoExt',**UA)
 source('action from own page',200,'GET','/rpc/RPC.Ping',Referer=B+'/',**UA)
-source('action from own page 2',200,'GET','/rpc/Sys.SetDebug',Referer=B+'/',**UA)
-source('action from a script',200,'GET','/rpc/Sys.SetDebug')
+source('action from own page 2',200,'GET','/rpc/Config.Save',Referer=B+'/',**UA)
+source('action from a script',200,'GET','/rpc/Config.Save')
 source('page',200,'GET','/',**UA)
 ck('source: own WebSocket',ws_source(f'http://{HOST}') is True); ck('source: WebSocket',ws_source(EVIL)==403)
 for h in ('shelly1','shelly1.local','Shelly1.LOCAL:80','garage.fritz.box','10.0.0.1:81','[fe80::1]:80','x.home.arpa'):
