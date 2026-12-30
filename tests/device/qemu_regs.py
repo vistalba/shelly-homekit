@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""Shows registers of the CPU in QEMU, with names of functions.
+
+Usage: qemu_regs.py monitor_socket firmware.elf
+"""
+import bisect, re, socket, subprocess, sys, time
+
+s = socket.socket(socket.AF_UNIX)
+s.settimeout(5)
+s.connect(sys.argv[1])
+time.sleep(0.3)
+s.recv(65536)
+s.send(b"info registers\n")
+time.sleep(0.5)
+regs = s.recv(1 << 20).decode("latin1")
+syms = []
+for line in subprocess.run(["nm", "-C", sys.argv[2]], capture_output=True, text=True).stdout.splitlines():
+    m = re.match(r"([0-9a-f]{8}) [tTwW] (.*)", line)
+    if m:
+        syms.append((int(m[1], 16), m[2]))
+syms.sort()
+for name, val in re.findall(r"\b([A-Z][A-Z0-9_]*)\s*=\s*([0-9a-f]{8})\b", regs):
+    v = int(val, 16)
+    # Return addresses have size of the register window in the upper bits.
+    a = (v & 0x3FFFFFFF) | 0x40000000
+    where = ""
+    if name in ("PC", "A00", "AR00", "EXCSAVE1") or name.startswith("EPC"):
+        i = bisect.bisect(syms, (a, "~")) - 1
+        if v and i >= 0 and a - syms[i][0] < 0x4000:
+            where = f" {syms[i][1]}+0x{a - syms[i][0]:x}"
+    print(f"{name}={val}{where}", end="\n" if where else " ")
+print()

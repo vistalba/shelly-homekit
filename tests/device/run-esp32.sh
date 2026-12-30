@@ -19,7 +19,11 @@ IF=shtap0
 TMP=$(mktemp -d)
 export no_proxy=10.77.0.10 NO_PROXY=10.77.0.10
 cleanup() {
-  [ $? = 0 ] || tail -n 80 "$TMP/serial.log" || true
+  if [ $? != 0 ]; then
+    tail -n 80 "$TMP/serial.log" || true
+    # Where is it, if there is no output anymore?
+    for _ in 1 2 3; do "$PYTHON" tests/device/qemu_regs.py "$TMP/monitor" build_QEMU/objs/*.elf || true; done
+  fi
   docker rm -f shelly-qemu >/dev/null 2>&1 || true
   kill $(jobs -p) 2>/dev/null || true
   ip link del $IF 2>/dev/null || true
@@ -49,7 +53,7 @@ start() {
       -nographic -machine esp32 -m 4M -drive file='"$TMP"'/flash.bin,if=mtd,format=raw \
       -global driver=timer.esp32.timg,property=wdt_disable,value=true \
       -nic tap,model=open_eth,ifname='$IF',script=no,downscript=no \
-      -serial file:'"$TMP"'/serial.log -monitor none' >/dev/null
+      -serial file:'"$TMP"'/serial.log -monitor unix:'"$TMP"'/monitor,server,nowait' >/dev/null
 }
 
 start
