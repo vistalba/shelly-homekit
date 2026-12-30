@@ -119,11 +119,11 @@ StatusOr<std::string> GarageDoorOpener::GetInfoJSON() const {
       "move_time: %d, pulse_time_ms: %d, "
       "close_sensor_mode: %d, open_sensor_mode: %d, "
       "out_mode: %d, "
-      "sensor_swap: %B}",
+      "sensor_swap: %B, close_stop: %B}",
       id(), type(), cfg_->name, (int) cur_state_, StateStr(cur_state_),
       cfg_->move_time_ms / 1000, cfg_->pulse_time_ms, cfg_->close_sensor_mode,
       cfg_->open_sensor_mode, (out_open_ != out_close_ ? cfg_->out_mode : -1),
-      cfg_->sensor_swap);
+      cfg_->sensor_swap, cfg_->close_stop);
 }
 
 Status GarageDoorOpener::SetConfig(const std::string &config_json,
@@ -132,13 +132,13 @@ Status GarageDoorOpener::SetConfig(const std::string &config_json,
   cfg.name = nullptr;
   int move_time = -1, pulse_time_ms = -1, out_mode = -1;
   int close_sensor_mode = -1, open_sensor_mode = -1;
-  int8_t sensor_swap = -1;
+  int8_t sensor_swap = -1, close_stop = -1;
   json_scanf(config_json.c_str(), config_json.size(),
              "{name: %Q, move_time: %d, pulse_time_ms: %d, "
              "close_sensor_mode: %d, open_sensor_mode: %d, out_mode: %d, "
-             "sensor_swap: %B}",
+             "sensor_swap: %B, close_stop: %B}",
              &cfg.name, &move_time, &pulse_time_ms, &close_sensor_mode,
-             &open_sensor_mode, &out_mode, &sensor_swap);
+             &open_sensor_mode, &out_mode, &sensor_swap, &close_stop);
   mgos::ScopedCPtr name_owner((void *) cfg.name);
   // Validate.
   if (cfg.name != nullptr && strlen(cfg.name) > 64) {
@@ -177,6 +177,9 @@ Status GarageDoorOpener::SetConfig(const std::string &config_json,
   }
   if (open_sensor_mode >= 0) {
     cfg_->open_sensor_mode = open_sensor_mode;
+  }
+  if (close_stop != -1) {
+    cfg_->close_stop = close_stop;
   }
   if (out_mode >= 0) {
     cfg_->out_mode = out_mode;
@@ -278,7 +281,9 @@ void GarageDoorOpener::ToggleState(const char *source) {
       break;
     case State::kClosing:
       SetTgtState(State::kOpen, source);
-      SetCurState(State::kOpening);
+      // Many openers with one input stop here and open with the next pulse.
+      SetCurState(cfg_->close_stop && cfg_->out_mode != 1 ? State::kStopped
+                                                          : State::kOpening);
       break;
     case State::kStopped:
       if (pre_stopped_state_ == State::kOpening) {

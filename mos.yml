@@ -106,6 +106,7 @@ config_schema:
   - ["gdo.move_time_ms", "i", 30000, {title: "Movement time, ms"}]
   - ["gdo.begin_move_time_ms", "i", 7000, {title: "Time allowed for movement to begin, ms"}]
   - ["gdo.pulse_time_ms", "i", 300, {title: "Output active time, ms"}]
+  - ["gdo.close_stop", "b", false, {title: "What a pulse does while the door is closing: false - open again, true - stop. Not used if output mode is dual"}]
 
   - ["lb", "o", {title: "Light bulb settings", abstract: true}]
   - ["lb.name", "s", "Light bulb", {title: "Accessory name"}]

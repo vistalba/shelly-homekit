@@ -68,10 +68,37 @@ async def main():
     ck('stopped/obstruction',v[cur]['value']==4 and v[ob]['value'] in (1,True),v)
     gpio(12,True); await asyncio.sleep(1.5); v=await rd(); print('after closing by hand',v)
     print('events',ev); ck('events',len(ev)>=6)
+    # openers with one input, that differ in what they do when triggered while closing
+    st=lambda: gdo()['cur_state_str']
+    async def tog(exp,name):
+        rpc('Shelly.SetState',{'id':g['id'],'type':g['type'],'state':{'toggle':True}}); await asyncio.sleep(.5)
+        v=await rd(); ck(name,st()==exp and v[ob]['value'] in (0,False),(st(),v))
+    async def contacts(closed,opened,exp=None):
+        gpio(12,closed); gpio(3,OPEN_ACT if opened else OPEN_IN); await asyncio.sleep(.5)
+        if exp: ck('contacts: '+exp,st()==exp,gdo())
+    async def conf(on):
+        rpc('Shelly.SetConfig',{'id':g['id'],'type':g['type'],'config':{'move_time':10,'close_stop':on}}); await asyncio.sleep(.5)
+    ck('close_stop is off by default',gdo()['close_stop'] is False,gdo())
+    await conf(False); await contacts(False,True,'open')
+    await tog('closing','close'); await contacts(False,False)
+    await tog('opening','default: opens again'); await contacts(False,True,'open')
+    await conf(True)
+    await tog('closing','close'); await contacts(False,False)
+    await tog('stopped','close_stop: stops'); await asyncio.sleep(1); ck('stays stopped',st()=='stopped')
+    await tog('opening','then opens'); await contacts(False,True,'open')
+    await tog('closing','close again'); await contacts(True,False,'closed')
+    await tog('opening','open'); await contacts(False,False)
+    await tog('stopped','stop while opening'); await tog('closing','then closes'); await contacts(True,False,'closed')
+    # the same with HomeKit
+    await p.put_characteristics([(*tgt,0)]); await asyncio.sleep(.3); await contacts(False,True,'open')
+    await p.put_characteristics([(*tgt,1)]); await asyncio.sleep(.3); await contacts(False,False,'closing')
+    await p.put_characteristics([(*tgt,0)]); await asyncio.sleep(.5); v=await rd(); ck('HomeKit: stopped',v[cur]['value']==4 and v[tgt]['value']==0,v)
+    await p.put_characteristics([(*tgt,1)]); await asyncio.sleep(.5); v=await rd(); ck('HomeKit: opening',v[cur]['value']==2 and v[tgt]['value']==0,v)
+    await contacts(True,False)
     # pairing survives a restart
     rpc('Sys.Reboot'); await asyncio.sleep(6)
     v=await rd(); ck('reconnect after reboot',v[cur]['value'] in (0,1),v)
-    i=rpc('Shelly.GetInfoExt'); ck('still paired + GDO',i['hap_paired'] and i['sys_mode']==2 and i['components'][0]['name']=='Tor',i)
+    i=rpc('Shelly.GetInfoExt'); ck('still paired + GDO',i['components'][0]['close_stop'] and i['hap_paired'] and i['sys_mode']==2 and i['components'][0]['name']=='Tor',i)
     print({k:i[k] for k in i if k.startswith('hap')})
     await p.close(); await c.async_stop(); await br.async_cancel(); await az.async_close()
     print('ALL OK' if ok else 'FAILED')
