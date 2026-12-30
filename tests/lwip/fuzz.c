@@ -427,6 +427,81 @@ static void send_packet(void) {
   input(n, b, len);
 }
 
+static struct tcp_pcb *s_window_pcb;
+
+static err_t window_recv_cb(void *arg, struct tcp_pcb *pcb, struct pbuf *p,
+                            err_t err) {
+  if (p != NULL) pbuf_free(p); /* Window remains closed, no tcp_recved(). */
+  return ERR_OK;
+}
+
+static err_t window_accept_cb(void *arg, struct tcp_pcb *pcb, err_t err) {
+  s_window_pcb = pcb;
+  tcp_recv(pcb, window_recv_cb);
+  return ERR_OK;
+}
+
+static void send_segment(uint32_t seq, uint32_t ack, int fl, size_t dl) {
+  uint8_t b[1514] = {0};
+  struct ip_hdr *ih = (struct ip_hdr *) (b + 14);
+  struct tcp_hdr *th = (struct tcp_hdr *) (b + 34);
+  struct ip_addr src = {IP(10, 0, 0, 1)}, dst = {IP(10, 0, 0, 2)};
+  memcpy(b, s_sta.hwaddr, 6);
+  b[6] = 2, b[12] = 8;
+  IPH_VHLTOS_SET(ih, 4, 5, 0);
+  IPH_LEN_SET(ih, htons(40 + dl));
+  IPH_TTL_SET(ih, 64);
+  IPH_PROTO_SET(ih, IP_PROTO_TCP);
+  memcpy(&ih->src, &src, 4);
+  memcpy(&ih->dest, &dst, 4);
+  IPH_CHKSUM_SET(ih, inet_chksum(ih, 20));
+  th->src = PP_HTONS(999);
+  th->dest = PP_HTONS(81);
+  th->seqno = htonl(seq);
+  th->ackno = htonl(ack);
+  TCPH_HDRLEN_FLAGS_SET(th, 5, fl);
+  th->wnd = 0xffff;
+  struct pbuf *p = pbuf_alloc(PBUF_RAW, 20 + dl, PBUF_RAM);
+  memcpy(p->payload, th, 20 + dl);
+  th->chksum = inet_chksum_pseudo(p, &src, &dst, IP_PROTO_TCP, 20 + dl);
+  pbuf_free(p);
+  input(&s_sta, b, 54 + dl);
+}
+
+/* CVE-2026-147166: segments out of order that end outside of the window. */
+static bool test_window(int extra, int fin) {
+  const uint32_t seq = 1000;
+  struct tcp_pcb *l = tcp_new();
+  tcp_bind(l, IP_ADDR_ANY, 81);
+  l = tcp_listen(l);
+  tcp_accept(l, window_accept_cb);
+  s_window_pcb = NULL;
+  send_segment(seq, 0, TCP_SYN, 0);
+  const uint32_t ack = tcp_active_pcbs->snd_nxt;
+  send_segment(seq + 1, ack, TCP_ACK, 0);
+  struct tcp_pcb *pcb = s_window_pcb;
+  bool ok = false;
+  if (pcb != NULL) {
+    const uint32_t start = pcb->rcv_nxt, wnd = pcb->rcv_wnd;
+    const uint32_t len = 1000;
+    uint32_t pos = 0;
+    /* Leave some space at the beginning, then fill the window and more. */
+    const uint32_t first = wnd + extra - len;
+    send_segment(start + first, ack, TCP_ACK | (fin ? TCP_FIN : 0), len);
+    while (pos < first) {
+      const uint32_t n = LWIP_MIN(first - pos, 1400);
+      send_segment(start + pos, ack, TCP_ACK, n);
+      pos += n;
+    }
+    ok = (pcb->rcv_wnd <= wnd && pcb->rcv_nxt - start <= wnd);
+    printf("Window %u, %d more%s: received %u, window now %u\n", wnd, extra,
+           (fin ? " and FIN" : ""), pcb->rcv_nxt - start, pcb->rcv_wnd);
+    tcp_abort(pcb);
+  }
+  tcp_close(l);
+  return ok;
+}
+
 int main(int argc, char **argv) {
   const uint64_t seed = (argc > 1 ? strtoull(argv[1], NULL, 0) : 1);
   const long num = (argc > 2 ? atol(argv[2]) : 1000000);
@@ -454,6 +529,13 @@ int main(int argc, char **argv) {
   tcp_bind(l, IP_ADDR_ANY, 80);
   l = tcp_listen(l);
   tcp_accept(l, accept_cb);
+  for (int extra = 0; extra < 4; extra++) {
+    if (!test_window(extra * extra * 100, 0) || !test_window(extra, 1)) {
+      printf("FAIL: data outside of the TCP window is accepted\n");
+      return 1;
+    }
+  }
+
   struct udp_pcb *u = udp_new();
   udp_bind(u, IP_ADDR_ANY, 5353);
   udp_recv(u, udp_recv_cb, NULL);

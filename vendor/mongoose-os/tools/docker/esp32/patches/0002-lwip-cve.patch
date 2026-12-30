@@ -1,0 +1,75 @@
+Fixes of lwIP that are not in ESP-IDF yet, unchanged:
+- CVE-2026-147166: 3b94c1abb752ae416be47452b9c8c4a62a7eba22
+- CVE-2026-147165: 01e9026a0b7262ab60d2e2f37df9df8ecca68197
+Remove when ESP-IDF has them.
+
+diff --git a/components/lwip/lwip/src/core/ipv4/dhcp.c b/components/lwip/lwip/src/core/ipv4/dhcp.c
+index cacf555d..fc8bb649 100644
+--- a/components/lwip/lwip/src/core/ipv4/dhcp.c
++++ b/components/lwip/lwip/src/core/ipv4/dhcp.c
+@@ -1922,20 +1922,32 @@ dhcp_recv(void *arg, struct udp_pcb *pcb, struct pbuf *p, const ip_addr_t *addr,
+       if ((netif->flags & NETIF_FLAG_ETHARP) != 0) {
+         /* check if the acknowledged lease address is already in use */
+         dhcp_check(netif);
+-      } else {
++      } else
++#endif
++      {
+         /* bind interface to the acknowledged lease address */
+         dhcp_bind(netif);
+       }
+-#else
+-      /* bind interface to the acknowledged lease address */
+-      dhcp_bind(netif);
+-#endif
+     }
+     /* already bound to the given lease address and using it? */
+     else if ((dhcp->state == DHCP_STATE_REBINDING) ||
+              (dhcp->state == DHCP_STATE_RENEWING)) {
+       dhcp_handle_ack(netif, msg_in);
+-      dhcp_bind(netif);
++#if LWIP_DHCP_DOES_ACD_CHECK
++      if (((netif->flags & NETIF_FLAG_ETHARP) != 0) &&
++          (!ip4_addr_cmp(&dhcp->offered_ip_addr, netif_ip4_addr(netif)) ||
++           !ip4_addr_cmp(&dhcp->acd.ipaddr, &dhcp->offered_ip_addr))) {
++        /* The ACK changed the address, or ACD is still monitoring another
++           address. Do not bind until the acknowledged address has passed ACD. */
++        acd_stop(&dhcp->acd);
++        /* check if the acknowledged lease address is already in use */
++        dhcp_check(netif);
++      } else
++#endif
++      {
++        /* bind interface to the acknowledged lease address */
++        dhcp_bind(netif);
++      }
+     }
+   }
+   /* received a DHCP_NAK in appropriate state? */
+diff --git a/components/lwip/lwip/src/core/tcp_in.c b/components/lwip/lwip/src/core/tcp_in.c
+index 9af29630..330f9f33 100644
+--- a/components/lwip/lwip/src/core/tcp_in.c
++++ b/components/lwip/lwip/src/core/tcp_in.c
+@@ -1694,7 +1694,21 @@ tcp_receive(struct tcp_pcb *pcb)
+         /* We get here if the incoming segment is out-of-sequence. */
+ 
+ #if TCP_QUEUE_OOSEQ
+-        /* We queue the segment on the ->ooseq queue. */
++        /* The segment start was checked against the receive window, but its
++         * right edge may still extend beyond it. Trim before queuing so that
++         * dequeuing the segment cannot consume more than the remaining window. */
++         right_wnd_edge = pcb->rcv_nxt + pcb->rcv_wnd - seqno;
++         if ((TCPH_FLAGS(inseg.tcphdr) & TCP_FIN) && (inseg.len >= right_wnd_edge)) {
++           /* FIN consumes one sequence number after the payload. */
++           TCPH_FLAGS_SET(inseg.tcphdr, TCPH_FLAGS(inseg.tcphdr) & ~(unsigned int)TCP_FIN);
++         }
++         if (inseg.len > right_wnd_edge) {
++           inseg.len = (u16_t)right_wnd_edge;
++           pbuf_realloc(inseg.p, inseg.len);
++         }
++         tcplen = TCP_TCPLEN(&inseg);
++
++         /* We queue the segment on the ->ooseq queue. */
+         if (pcb->ooseq == NULL) {
+           pcb->ooseq = tcp_seg_copy(&inseg);
+ #if LWIP_TCP_SACK_OUT

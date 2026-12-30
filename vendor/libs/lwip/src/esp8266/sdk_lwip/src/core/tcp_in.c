@@ -1418,6 +1418,21 @@ tcp_receive(struct tcp_pcb *pcb)
         /* We get here if the incoming segment is out-of-sequence. */
         tcp_send_empty_ack(pcb);
 #if TCP_QUEUE_OOSEQ
+        /* Start of the segment is within the window but the end may be not. If
+         * it is not trimmed, rcv_wnd overflows once the segment is in order.
+         * CVE-2026-147166, from lwIP commit 3b94c1ab. */
+        {
+          u32_t right_wnd_edge = pcb->rcv_nxt + pcb->rcv_wnd - seqno;
+          if ((TCPH_FLAGS(inseg.tcphdr) & TCP_FIN) && inseg.len >= right_wnd_edge) {
+            /* FIN consumes one sequence number after the payload. */
+            TCPH_FLAGS_SET(inseg.tcphdr, TCPH_FLAGS(inseg.tcphdr) &~ TCP_FIN);
+          }
+          if (inseg.len > right_wnd_edge) {
+            inseg.len = (u16_t)right_wnd_edge;
+            pbuf_realloc(inseg.p, inseg.len);
+          }
+          tcplen = TCP_TCPLEN(&inseg);
+        }
         /* We queue the segment on the ->ooseq queue. */
         if (pcb->ooseq == NULL) {
           pcb->ooseq = tcp_seg_copy(&inseg);
