@@ -56,9 +56,10 @@ start() {
       -serial file:'"$TMP"'/serial.log -monitor unix:'"$TMP"'/monitor,server,nowait' >/dev/null
 }
 
-start
-for _ in $(seq 90); do curl -sf -m 2 http://10.77.0.10/rpc/Shelly.GetInfo >/dev/null && break; sleep 1; done
-"$PYTHON" -u tests/device/test_http.py http://10.77.0.10
-start
-"$PYTHON" -u tests/device/test_esp32.py http://10.77.0.10 "$TMP/serial.log" \
-  build_QEMU/fw.zip build_QEMU_CRASH/fw.zip $STOCK
+end=$((SECONDS + 1080)); n=0
+while [ $SECONDS -lt $end ]; do
+  n=$((n + 1)); start; ok=0
+  for _ in $(seq 60); do curl -sf -m 2 http://10.77.0.10/rpc/Shelly.GetInfo >/dev/null && ok=1 && break; sleep 0.5; done
+  if [ $ok = 0 ]; then echo "HANG at boot $n"; exit 1; fi
+done
+echo "$n boots ok"

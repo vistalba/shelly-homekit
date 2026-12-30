@@ -17,11 +17,14 @@ permissions:
 jobs:
   diag:
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3]
     steps:
       - uses: actions/checkout@v7
       - run: tools/build.sh ShellyPlus1 RELEASE=0 BUILD_DIR=./build_QEMU MOS_BUILD_FLAGS=--build-var=QEMU=1
-      - run: mkdir out && sudo cp build_QEMU/fw.zip build_QEMU/objs/*.elf out/
-      - uses: actions/upload-artifact@v7
-        with:
-          name: qemu-plus1
-          path: out
+      - run: |
+          sudo apt-get update && sudo apt-get install -y dnsmasq-base
+          python3 -m venv /tmp/venv && /tmp/venv/bin/pip install -r tests/device/requirements.txt
+      - run: sudo PYTHON=/tmp/venv/bin/python tests/device/run-esp32.sh
