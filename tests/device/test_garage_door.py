@@ -76,9 +76,9 @@ async def main():
     async def contacts(closed,opened,exp=None):
         gpio(12,closed); gpio(3,OPEN_ACT if opened else OPEN_IN); await asyncio.sleep(.5)
         if exp: ck('contacts: '+exp,st()==exp,gdo())
-    async def conf(on):
-        rpc('Shelly.SetConfig',{'id':g['id'],'type':g['type'],'config':{'move_time':10,'close_stop':on}}); await asyncio.sleep(.5)
-    ck('close_stop is off by default',gdo()['close_stop'] is False,gdo())
+    async def conf(on,op=True):
+        rpc('Shelly.SetConfig',{'id':g['id'],'type':g['type'],'config':{'move_time':10,'close_stop':on,'open_stop':op}}); await asyncio.sleep(.5)
+    ck('defaults: stops while opening only',gdo()['open_stop'] is True and gdo()['close_stop'] is False,gdo())
     await conf(False); await contacts(False,True,'open')
     await tog('closing','close'); await contacts(False,False)
     await tog('opening','default: opens again'); await contacts(False,True,'open')
@@ -89,6 +89,11 @@ async def main():
     await tog('closing','close again'); await contacts(True,False,'closed')
     await tog('opening','open'); await contacts(False,False)
     await tog('stopped','stop while opening'); await tog('closing','then closes'); await contacts(True,False,'closed')
+    await conf(False,False)
+    await tog('opening','open'); await contacts(False,False)
+    await tog('closing','open_stop off: closes again'); await tog('opening','close_stop off: opens again')
+    await tog('closing','and closes'); await contacts(True,False,'closed')
+    await conf(True)
     # the same with HomeKit
     await p.put_characteristics([(*tgt,0)]); await asyncio.sleep(.3); await contacts(False,True,'open')
     await p.put_characteristics([(*tgt,1)]); await asyncio.sleep(.3); await contacts(False,False,'closing')
@@ -98,7 +103,7 @@ async def main():
     # pairing survives a restart
     rpc('Sys.Reboot'); await asyncio.sleep(6)
     v=await rd(); ck('reconnect after reboot',v[cur]['value'] in (0,1),v)
-    i=rpc('Shelly.GetInfoExt'); ck('still paired + GDO',i['components'][0]['close_stop'] and i['hap_paired'] and i['sys_mode']==2 and i['components'][0]['name']=='Tor',i)
+    i=rpc('Shelly.GetInfoExt'); ck('still paired + GDO',i['components'][0]['close_stop'] and i['components'][0]['open_stop'] and i['hap_paired'] and i['sys_mode']==2 and i['components'][0]['name']=='Tor',i)
     print({k:i[k] for k in i if k.startswith('hap')})
     await p.close(); await c.async_stop(); await br.async_cancel(); await az.async_close()
     print('ALL OK' if ok else 'FAILED')

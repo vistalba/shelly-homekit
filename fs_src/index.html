@@ -935,6 +935,13 @@
             <label>Pulse Time:</label>
             <input type="text" id="pulse_time_ms" style="width: 2em; min-width: 2em;"> ms
           </div>
+          <div class="form-control" title="What your door opener does if it is triggered while the door is opening. On: it stops, the next pulse closes the door. Off: it closes the door immediately.">
+            <label>Stop While Opening:</label>
+            <label class="switch">
+              <input type="checkbox" id="open_stop">
+              <span class="slider round"></span>
+            </label>
+          </div>
           <div class="form-control" id="close_stop_container" title="What your door opener does if it is triggered while the door is closing. On: it stops, the next pulse opens the door. Off: it opens the door immediately.">
             <label>Stop While Closing:</label>
             <label class="switch">

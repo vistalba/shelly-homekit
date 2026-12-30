@@ -543,6 +543,7 @@ function gdoSetConfig(c, cfg, spinner) {
       pulse_time_ms: pulseTimeMs,
       close_sensor_mode: parseInt(el(c, "close_sensor_mode").value),
       sensor_swap: el(c, "sensor_swap").checked,
+      open_stop: el(c, "open_stop").checked,
       close_stop: el(c, "close_stop").checked,
     };
     if (c.data.open_sensor_mode >= 0) {
@@ -976,6 +977,7 @@ function updateComponent(cd) {
       setValueIfNotModified(el(c, "move_time"), cd.move_time);
       setValueIfNotModified(el(c, "pulse_time_ms"), cd.pulse_time_ms);
       checkIfNotModified(el(c, "sensor_swap"), cd.sensor_swap);
+      checkIfNotModified(el(c, "open_stop"), cd.open_stop);
       checkIfNotModified(el(c, "close_stop"), cd.close_stop);
       el(c, "close_stop_container").style.display =
           (cd.out_mode == 1 ? "none" : "");

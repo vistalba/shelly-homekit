@@ -11,31 +11,53 @@ Reverting to stock firmware is also possible [see here](https://github.com/mongo
 
 ## Supported devices and features
 
-### Gen 3 Devices
+### Built and tested here
+
+| |[Shelly 1][1]|Shelly 2.5|[Shelly Plus 1][+1]|[Shelly Plus 2PM][+2PM]|
+|-|-|-|-|-|
+|Switch & Co.<sup>1</sup>|✓|✓|✓|✓|
+|[Input modes](docs/input-modes.md), including "Activation Once" and "HomeKit Button"|✓|✓|✓|✓|
+|Stateless Input<sup>2</sup>|✓|✓|✓|✓|
+|Doorbell combined with a lock|✓|✓|✓|✓|
+|Sensors<sup>3</sup>|✓|✓|✓|✓|
+|Temperature/Humidity measurement<sup>4</sup>|✓|✗|✓|✓|
+|[Garage door opener](docs/garage-door.md)|✓|✓|✓|✓|
+|Garage door: second contact|✓<sup>5</sup>|✓|✓<sup>5</sup>|✓|
+|Garage door: separate outputs to open and close|✗|✓|✗|✓|
+|[Roller shutter mode](docs/roller-shutter.md)|✗|✓|✗|✓|
+|Roller shutter: slats (tilt), manual calibration|✗|✓|✗|✓|
+|Power measurement|✗|✓|✗|✓|
+
+### Other devices
+
+**There is no firmware for these devices here.** The tables show what the code of the original project supports, changes made
+in this fork have not been tested on them.
+
+#### Gen 3
 
 |                                            |[1 G3]   |[1PM G3] |[2PM G3] |[I4 G3]  |[Mini1 G3]|[Mini1PM G3]|[PlugS G3]
 |-                                           |-        |-        |-        |-        |-         |-           |-   
 |Switch & Co.<sup>1</sup>                    |✓        |✓        |✓        |✗        |✓         |✓           |✓
-|Stateless Input<sup>2</sup>                 |✓        |✓        |✓        |✓        |✓         |✓           |✗  
-|Sensors<sup>3</sup>                         |✓        |✓        |✓        |✓        |✓         |✓           |✗  
-|Garage door opener                          |✓        |✓        |✓        |✗        |✓         |✓           |✗  
-|Roller shutter mode                         |✗        |✗        |✓        |✗        |✗         |✗           |✗  
+|Stateless Input<sup>2</sup>                 |✓        |✓        |✓        |✓        |✓         |✓           |✗
+|Sensors<sup>3</sup>                         |✓        |✓        |✓        |✓        |✓         |✓           |✗
+|Garage door opener                          |✓        |✓        |✓        |✗        |✓         |✓           |✗
+|Roller shutter mode                         |✗        |✗        |✓        |✗        |✗         |✗           |✗
 |Power measurement                           |✗        |✓        |✓        |✗        |✗         |✓           |✓
-|Temperature/Humidity measurement<sup>4</sup>|✓        |✓        |✓        |✓        |✗         |✗           |✗ 
+|Temperature/Humidity measurement<sup>4</sup>|✓        |✓        |✓        |✓        |✗         |✗           |✗
 
-### Plus devices
+#### Plus
 
-|                                            |[+1]|[+1Mini]|[+1PMMini]|[+1PM]|[+2PM]|+i4 [AC]/[DC]|[+Plug S]|[+Uni]
-|-                                           |-   |-       |-         |-     |-     |-            |-        |-     
-|Switch & Co.<sup>1</sup>                    |✓   |✓       |✓         |✓     |✓     |✗            |✓        |✓     
-|Stateless Input<sup>2</sup>                 |✓   |✓       |✓         |✓     |✓     |✓            |✗        |✓    
-|Sensors<sup>3</sup>                         |✓   |✓       |✓         |✓     |✓     |✓            |✗        |✓     
-|Garage door opener                          |✓   |✓       |✓         |✓     |✓     |✗            |✗        |✓    
-|Roller shutter mode                         |✗   |✗       |✗         |✗     |✓     |✗            |✗        |✗     
-|Power measurement                           |✗   |✗       |-         |✓     |✓     |✗            |✓        |✗     
-|Temperature/Humidity measurement<sup>4</sup>|✓   |✗       |✗         |✓     |✓     |✓            |✗        |✓     
+| |[+1Mini]|[+1PMMini]|[+1PM]|+i4 [AC]/[DC]|[+Plug S]|[+Uni]|
+|-|-|-|-|-|-|-|
+|Switch & Co.<sup>1</sup>|✓|✓|✓|✗|✓|✓|
+|Stateless Input<sup>2</sup>|✓|✓|✓|✓|✗|✓|
+|Sensors<sup>3</sup>|✓|✓|✓|✓|✗|✓|
+|Garage door opener|✓|✓|✓|✗|✗|✓|
+|Roller shutter mode|✗|✗|✗|✗|✗|✗|
+|Power measurement|✗|✓|✓|✗|✓|✗|
+|Temperature/Humidity measurement<sup>4</sup>|✗|✗|✓|✓|✗|✓|
 
-### Light Controllers
+#### Plus light controllers
 
 |                         |[+RGBWPM]|
 |-|-|
@@ -46,23 +68,23 @@ Reverting to stock firmware is also possible [see here](https://github.com/mongo
 |Power measurement        |-|
 
 
-### Pro devices
+#### Pro
 
-Currently not supported.
+Not supported.
 
-### Gen 1 switches
+#### Gen 1 switches
 
-||[1]|1PM|[1L]|[Plug]|[PlugS]|2|2.5|i3|[UNI]|
-|-|-|-|-|-|-|-|-|-|-|
-|Switch & Co.<sup>1</sup>|✓|✓|✓|✓|✓|✓|✓|✗|✓|
-|Stateless Input<sup>2</sup>|✓|✓|✓|✗|✗|✓|✓|✓|✓|
-|Sensors<sup>3</sup>|✓|✓|✓|✗|✗|✓|✓|✓|✓|
-|Temperature/Humidity measurement|✓<sup>4</sup>|✓<sup>4</sup>|✗|✗|✗|✗|✗|✗|✓|
-|Garage door opener|✓|✓|✗|✗|✗|✓|✓|✗|✓|
-|Roller shutter mode|✗|✗|✗|✗|✗|✗|✓|✗|✗|
-|Power measurement|✗|✓|-|✓|✓|✗|✓|✗|✗|
+||1PM|[1L]|[Plug]|[PlugS]|2|i3|[UNI]|
+|-|-|-|-|-|-|-|-|
+|Switch & Co.<sup>1</sup>|✓|✓|✓|✓|✓|✗|✓|
+|Stateless Input<sup>2</sup>|✓|✓|✗|✗|✓|✓|✓|
+|Sensors<sup>3</sup>|✓|✓|✗|✗|✓|✓|✓|
+|Temperature/Humidity measurement|✓<sup>4</sup>|✗|✗|✗|✗|✗|✓|
+|Garage door opener|✓|✗|✗|✗|✓|✗|✓|
+|Roller shutter mode|✗|✗|✗|✗|✗|✗|✗|
+|Power measurement|✓|-|✓|✓|✗|✗|✗|
 
-### Gen 1 light bulbs / led strips
+#### Gen 1 light bulbs / led strips
 
 ||[Duo]|[Duo RGBW]|[Vintage]|[RGBW2]|
 |-|-|-|-|-|
@@ -77,8 +99,9 @@ _-: possible but not supported yet_
 _✗: not possible_  
 _1: includes lock, outlet and valve_  
 _2: includes doorbell_  
-_3: includes motion, occupancy, contact, smoke, leak_  
-_4: with [Sensor AddOn/Shelly Plus AddOn](https://shop.shelly.cloud/temperature-sensor-addon-for-shelly-1-1pm-wifi-smart-home-automation#312)_ and DS18B20 sensor(s) (maximum 5 for Shelly Plus Addon, maximum 3 for Sensor AddOn) or 1 DHT sensor
+_3: includes motion, occupancy, contact, smoke, leak, carbon monoxide, carbon dioxide_  
+_4: with [Sensor AddOn/Shelly Plus AddOn](https://shop.shelly.cloud/temperature-sensor-addon-for-shelly-1-1pm-wifi-smart-home-automation#312)_ and DS18B20 sensor(s) (maximum 5 for Shelly Plus Addon, maximum 3 for Sensor AddOn) or 1 DHT sensor  
+_5: needs the AddOn, on Shelly 1 without temperature sensors_
 
 Features that are not yet supported:
  * Cloud connections: no Shelly Cloud, no MQTT
@@ -90,7 +113,7 @@ Features that are not yet supported:
 ### Installation
 
 This is a maintained fork: see [releases](https://github.com/vistalba/shelly-homekit/releases) for firmware and
-[vendor/README.md](vendor/README.md) for what it is made of. Built and tested here are:
+[vendor/README.md](vendor/README.md) for what it is made of.
 
 | Device | File |
 |---|---|
@@ -140,7 +163,7 @@ With a password add `--digest -u admin`. Scripts and home automation servers do 
 
 ## Documentation
 
-See our [Wiki](https://github.com/mongoose-os-apps/shelly-homekit/wiki). Not described there yet: [roller shutter mode](docs/roller-shutter.md) with slats, [input modes](docs/input-modes.md).
+See our [Wiki](https://github.com/mongoose-os-apps/shelly-homekit/wiki). Not described there yet: [garage door opener](docs/garage-door.md) that stops while moving, [roller shutter mode](docs/roller-shutter.md) with slats, [input modes](docs/input-modes.md).
 
 ## Getting Support
 
