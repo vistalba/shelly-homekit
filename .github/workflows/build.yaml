@@ -85,7 +85,12 @@ jobs:
           sudo apt-get update && sudo apt-get install -y dnsmasq-base
           python3 -m venv /tmp/venv && /tmp/venv/bin/pip install -r tests/device/requirements.txt
       - name: Test network, HomeKit, updates and automatic revert
-        run: sudo PYTHON=/tmp/venv/bin/python tests/device/run-esp32.sh
+        run: |
+          curl -sSf -o ca.pem https://rojer.me/files/shelly/stock/shelly_cloud.pem
+          openssl x509 -in ca.pem -noout -fingerprint -sha256 | grep 5A:7E:E2:FA:F8:2B:D4:3B:EE:F6:58:1F:48:BB:D4:A1:34:45:64:88:A7:90:4E:EC:52:A1:5C:57:2F:53:09:3E
+          curl -sSf --cacert ca.pem -o stock.zip "$(curl -sSf --cacert ca.pem https://updates.shelly.cloud/update/Plus2PM | jq -r .stable.url)"
+          unzip -p stock.zip manifest.json | head -5
+          sudo PYTHON=/tmp/venv/bin/python tests/device/run-esp32.sh "$PWD/stock.zip"
 
   release:
     if: github.ref_type == 'tag'
