@@ -1830,12 +1830,32 @@ el("update_btn").onclick = function() {
   checkUpdate();
 };
 
-el("revert_btn").onclick = function() {
+// Returns URL of the latest stock firmware.
+// First generation devices: directly from Shelly.
+// Others: Shelly's server cannot be used, browsers do not trust its certificate.
+// This is a copy made by the original authors of this firmware, it can be older.
+async function getStockURL(model) {
+  const mirrorURL =
+      `https://rojer.me/files/shelly/stock/latest-nnn/${model}.zip`;
+  if (!model.startsWith("SH")) return mirrorURL;
+  try {
+    let resp = await fetch("https://api.shelly.cloud/files/firmware");
+    let data = (await resp.json()).data;
+    // Color and white variants of SHRGBW2 are not listed.
+    let base = model.replace(/-(color|white)$/, "");
+    let url = data[base].url.replace(`/${base}.zip`, `/${model}.zip`);
+    if (url.endsWith(`/${model}.zip`)) return url;
+  } catch (error) {
+    console.log("Error getting stock version", error);
+  }
+  return mirrorURL;
+}
+
+el("revert_btn").onclick = async function() {
   if (!confirm("Revert to stock firmware?")) return;
 
   el("revert_msg").style.display = "block";
-  let stockURL = `https://rojer.me/files/shelly/stock/latest-nnn/${
-      lastInfo.stock_fw_model}.zip`;
+  let stockURL = await getStockURL(lastInfo.stock_fw_model);
   downloadUpdate(stockURL, el("fw_spinner"), el("revert_status"));
 };
 

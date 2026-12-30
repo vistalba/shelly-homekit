@@ -9,9 +9,12 @@ Usage: test_esp32.py <url> <serial log> <fw.zip> <broken.zip> [stock.zip]
 broken.zip is a build that crashes at start (QEMU_CRASH=1).
 """
 import asyncio
+import hashlib
+import json
 import re
 import sys
 import time
+import zipfile
 
 import requests
 import srp_fix  # noqa: F401
@@ -74,6 +77,24 @@ def update(name):
     return r.status_code == 200
 
 
+def sha256_only(name):
+    """Makes a copy with SHA256 checksums only, like stock firmware from Shelly."""
+    res = LOG + ".sha256.zip"
+    with zipfile.ZipFile(name) as src, zipfile.ZipFile(res, "w") as dst:
+        files = {i.filename.split("/")[-1]: src.read(i) for i in src.infolist()}
+        for i in src.infolist():
+            data = src.read(i)
+            if i.filename.endswith("manifest.json"):
+                m = json.loads(data)
+                for p in m["parts"].values():
+                    p.pop("cs_sha1", None)
+                    if "src" in p:
+                        p["cs_sha256"] = hashlib.sha256(files[p["src"]]).hexdigest()
+                data = json.dumps(m).encode()
+            dst.writestr(i, data)
+    return res
+
+
 def sw(info, n):
     return [c for c in info["components"] if c["type"] == 0][n]
 
@@ -122,7 +143,7 @@ async def main():
 
     # Update, twice: both slots, and boot state in both formats.
     for i in range(2):
-        check(f"update {i + 1} accepted", update(FW))
+        check(f"update {i + 1} accepted", update(sha256_only(FW) if i else FW))
         pct = [float(x) for x in re.findall(r"([\d.]+)% total", log())]
         check("progress", pct and max(pct) <= 100 and max(pct) > 80, pct)
         info = await wait_up(n0 + 1)

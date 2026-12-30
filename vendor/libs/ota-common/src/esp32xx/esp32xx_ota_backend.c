@@ -31,7 +31,7 @@
 #include "esp_system.h"
 #include "nvs.h"
 
-#include "mbedtls/sha1.h"
+#include "mbedtls/md.h"
 
 #include "common/cs_dbg.h"
 #include "common/mg_str.h"
@@ -67,9 +67,9 @@
 /* In this key we store type and opts of the old FS. */
 #define UPDATE_NVS_KEY_OLD_FS "update_old_fs"
 
-#define CS_LEN 20 /* SHA1 */
-#define CS_HEX_LEN (CS_LEN * 2)
-#define CS_HEX_BUF_SIZE (CS_HEX_LEN + 1)
+#define SHA1_HEX_LEN 40
+#define SHA256_LEN 32
+#define SHA256_HEX_LEN (SHA256_LEN * 2)
 
 #define FLASH_SECTOR_SIZE 0x1000
 #define FLASH_BLOCK_SIZE 0x10000
@@ -83,7 +83,9 @@
 
 struct part_info {
   struct json_token src;
-  struct json_token cs_sha1;
+  /* SHA1 or SHA256, depending on the length. Newer stock firmware only comes
+   * with the latter. */
+  struct json_token cs;
 };
 
 struct mgos_ota_be_ctx {
@@ -154,6 +156,20 @@ static int find_inactive_slot(const esp_partition_t **cur_app_partition,
   return -2;
 }
 
+static void get_part_info(const struct mgos_ota_manifest_info *mi,
+                          const char *fmt, struct part_info *pi) {
+  struct json_token part = JSON_INVALID_TOKEN, sha256 = JSON_INVALID_TOKEN;
+  json_scanf(mi->parts.p, mi->parts.len, fmt, &part);
+  if (part.len <= 0) return;
+  json_scanf(part.ptr, part.len, "{src: %T, cs_sha1: %T, cs_sha256: %T}",
+             &pi->src, &pi->cs, &sha256);
+  if (pi->cs.len == 0) pi->cs = sha256;
+}
+
+static bool is_valid_cs(const struct json_token *cs) {
+  return (cs->len == SHA1_HEX_LEN || cs->len == SHA256_HEX_LEN);
+}
+
 static enum mgos_ota_result esp32xx_ota_begin(
     struct mgos_ota_be_ctx *ctx, const struct mgos_ota_manifest_info *mi) {
   if (ctx == NULL) return MGOS_UPD_ABORT;
@@ -168,21 +184,20 @@ static enum mgos_ota_result esp32xx_ota_begin(
 
   unsigned int boot_addr = 0;
   int update_bootloader = false;
-  json_scanf(mi->parts.p, mi->parts.len,
-             "{boot: {src: %T, addr: %u, cs_sha1: %T, update: %B}, "
-             "app: {src: %T, cs_sha1: %T}, "
-             "fs: {src: %T, cs_sha1: %T}}",
-             &ctx->boot.src, &boot_addr, &ctx->boot.cs_sha1, &update_bootloader,
-             &ctx->app.src, &ctx->app.cs_sha1, &ctx->fs.src, &ctx->fs.cs_sha1);
+  json_scanf(mi->parts.p, mi->parts.len, "{boot: {addr: %u, update: %B}}",
+             &boot_addr, &update_bootloader);
+  get_part_info(mi, "{boot: %T}", &ctx->boot);
+  get_part_info(mi, "{app: %T}", &ctx->app);
+  get_part_info(mi, "{fs: %T}", &ctx->fs);
 
-  if (ctx->app.src.len == 0 || ctx->app.cs_sha1.len == 0 ||
-      ctx->fs.src.len == 0 || ctx->fs.cs_sha1.len == 0 ||
+  if (ctx->app.src.len == 0 || ctx->app.cs.len == 0 || ctx->fs.src.len == 0 ||
+      ctx->fs.cs.len == 0 ||
       (update_bootloader &&
-       (ctx->boot.src.len == 0 || ctx->boot.cs_sha1.len == 0))) {
+       (ctx->boot.src.len == 0 || ctx->boot.cs.len == 0))) {
     return ota_abort(ctx, "Incomplete update package");
   }
-  if (ctx->app.cs_sha1.len != CS_HEX_LEN || ctx->fs.cs_sha1.len != CS_HEX_LEN ||
-      (update_bootloader && ctx->boot.cs_sha1.len != CS_HEX_LEN)) {
+  if (!is_valid_cs(&ctx->app.cs) || !is_valid_cs(&ctx->fs.cs) ||
+      (update_bootloader && !is_valid_cs(&ctx->boot.cs))) {
     return ota_abort(ctx, "Invalid checksum format");
   }
 
@@ -223,12 +238,18 @@ static enum mgos_ota_result esp32xx_ota_begin(
  * computing the checksum.
  */
 static bool compute_checksum(const esp_partition_t *p, size_t len,
-                             const uint8_t *flash_params, char *cs_hex) {
+                             const uint8_t *flash_params, bool sha256,
+                             char *cs_hex) {
   bool ret = false;
-  uint8_t digest[CS_LEN];
-  mbedtls_sha1_context sha1_ctx;
-  mbedtls_sha1_init(&sha1_ctx);
-  if (len > p->size || mbedtls_sha1_starts(&sha1_ctx) != 0) goto cleanup;
+  uint8_t digest[SHA256_LEN];
+  mbedtls_md_context_t md_ctx;
+  const mbedtls_md_info_t *md =
+      mbedtls_md_info_from_type(sha256 ? MBEDTLS_MD_SHA256 : MBEDTLS_MD_SHA1);
+  mbedtls_md_init(&md_ctx);
+  if (len > p->size || mbedtls_md_setup(&md_ctx, md, 0 /* hmac */) != 0 ||
+      mbedtls_md_starts(&md_ctx) != 0) {
+    goto cleanup;
+  }
   for (size_t offset = 0; offset < len;) {
     uint8_t tmp[MGOS_UPD_BE_DATA_CHUNK_SIZE];
     const size_t n = MIN(len - offset, sizeof(tmp));
@@ -241,28 +262,30 @@ static bool compute_checksum(const esp_partition_t *p, size_t len,
     if (offset == 0 && flash_params != NULL) {
       memcpy(tmp + FLASH_PARAMS_OFFSET, flash_params, FLASH_PARAMS_LEN);
     }
-    if (mbedtls_sha1_update(&sha1_ctx, tmp, n) != 0) goto cleanup;
+    if (mbedtls_md_update(&md_ctx, tmp, n) != 0) goto cleanup;
     offset += n;
     mgos_wdt_feed();
   }
-  if (mbedtls_sha1_finish(&sha1_ctx, digest) != 0) goto cleanup;
-  bin2hex(digest, CS_LEN, cs_hex);
+  if (mbedtls_md_finish(&md_ctx, digest) != 0) goto cleanup;
+  bin2hex(digest, mbedtls_md_get_size(md), cs_hex);
   ret = true;
 
 cleanup:
-  mbedtls_sha1_free(&sha1_ctx);
+  mbedtls_md_free(&md_ctx);
   return ret;
 }
 
 static bool verify_checksum(const esp_partition_t *p, size_t len,
-                            const uint8_t *flash_params, const char *exp_sha1,
-                            bool critical) {
-  char cs_hex[CS_HEX_BUF_SIZE];
-  if (!compute_checksum(p, len, flash_params, cs_hex)) return false;
-  bool ret = (strncasecmp(cs_hex, exp_sha1, CS_HEX_LEN) == 0);
+                            const uint8_t *flash_params,
+                            const struct json_token *exp, bool critical) {
+  char cs_hex[SHA256_HEX_LEN + 1];
+  const bool sha256 = (exp->len == SHA256_HEX_LEN);
+  if (!compute_checksum(p, len, flash_params, sha256, cs_hex)) return false;
+  bool ret = (strncasecmp(cs_hex, exp->ptr, exp->len) == 0);
   LOG((ret || !critical ? LL_DEBUG : LL_ERROR),
-      ("%s: %u @ 0x%x, cs_sha1 %s, expected %.*s", p->label, (unsigned int) len,
-       (unsigned int) p->address, cs_hex, CS_HEX_LEN, exp_sha1));
+      ("%s: %u @ 0x%x, %s %s, expected %.*s", p->label, (unsigned int) len,
+       (unsigned int) p->address, (sha256 ? "SHA256" : "SHA1"), cs_hex,
+       (int) exp->len, exp->ptr));
   return ret;
 }
 
@@ -293,7 +316,7 @@ static enum mgos_ota_result esp32xx_ota_file_begin(
   }
   if (ctx->wpart != &ctx->boot &&
       verify_checksum(ctx->write_partition, fi->size, NULL,
-                      ctx->wpart->cs_sha1.ptr, false /* critical */)) {
+                      &ctx->wpart->cs, false /* critical */)) {
     LOG(LL_INFO, ("Skip writing %s (digest matches)", fi->name));
     return MGOS_UPD_SKIP;
   }
@@ -365,7 +388,7 @@ static int esp32xx_ota_file_end(struct mgos_ota_be_ctx *ctx,
   }
   const uint8_t *params =
       (ctx->wpart == &ctx->boot ? ctx->img_flash_params : NULL);
-  if (!verify_checksum(p, fi->size, params, ctx->wpart->cs_sha1.ptr,
+  if (!verify_checksum(p, fi->size, params, &ctx->wpart->cs,
                        true /* critical */)) {
     ctx->status_msg = "Digest mismatch";
     return -10;
@@ -379,8 +402,8 @@ static int esp32xx_ota_file_end(struct mgos_ota_be_ctx *ctx,
       return -11;
     }
   }
-  LOG(LL_INFO, ("%s verified (%.*s)", p->label, CS_HEX_LEN,
-                ctx->wpart->cs_sha1.ptr));
+  LOG(LL_INFO, ("%s verified (%.*s)", p->label, (int) ctx->wpart->cs.len,
+                ctx->wpart->cs.ptr));
   return (int) tail.len;
 }
 
@@ -490,10 +513,13 @@ static void esp32xx_ota_free_ctx(struct mgos_ota_be_ctx *ctx) {
 static bool copy_partition(const esp_partition_t *src,
                            const esp_partition_t *dst) {
   esp_err_t err;
-  char cs_hex[CS_HEX_BUF_SIZE];
+  char cs_hex[SHA256_HEX_LEN + 1];
+  const struct json_token cs = {.ptr = cs_hex, .len = SHA1_HEX_LEN};
   if (src->size > dst->size) return false;
-  if (!compute_checksum(src, src->size, NULL, cs_hex)) return false;
-  if (verify_checksum(dst, src->size, NULL, cs_hex, false /* critical */)) {
+  if (!compute_checksum(src, src->size, NULL, false /* sha256 */, cs_hex)) {
+    return false;
+  }
+  if (verify_checksum(dst, src->size, NULL, &cs, false /* critical */)) {
     LOG(LL_INFO,
         ("%s -> %s: digest matched (%s)", src->label, dst->label, cs_hex));
     return true;
