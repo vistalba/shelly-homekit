@@ -69,9 +69,8 @@ C_CXX_FLAGS += -fprofile-instr-generate -fcoverage-mapping
 LDFLAGS += -fprofile-instr-generate
 endif
 
-ifdef MGOS_HAVE_DNS_SD
-LDFLAGS += -lavahi-client -lavahi-common -lstdc++
-else ifneq "$(ASAN)" "1"
+LDFLAGS += -lstdc++
+ifneq "$(ASAN)" "1"
 LDFLAGS += -static
 endif
 

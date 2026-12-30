@@ -1,5 +1,5 @@
 /*
- * Extensions of the lwIP network backend. Only available on devices.
+ * Extensions of the network backend, for multicast.
  */
 
 #pragma once
@@ -22,7 +22,7 @@ bool mgos_mongoose_udp_send_from(struct mg_connection *c,
                                  const void *buf, size_t len);
 
 /* Join a multicast group on all interfaces. */
-bool mgos_mongoose_join_group(uint32_t group);
+bool mgos_mongoose_join_group(struct mg_connection *c, uint32_t group);
 
 #ifdef __cplusplus
 }

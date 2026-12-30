@@ -805,9 +805,10 @@ static void join_tcpip(void *arg) {
   ctx->ok = (igmp_joingroup(&any, &group) == ERR_OK);
 }
 
-bool mgos_mongoose_join_group(uint32_t group) {
+bool mgos_mongoose_join_group(struct mg_connection *c, uint32_t group) {
   struct join_ctx ctx = {.group = group, .ok = false};
   run_on_tcpip(join_tcpip, &ctx);
+  (void) c;
   return ctx.ok;
 }
 
@@ -815,9 +816,8 @@ void mg_multicast_add(struct mg_connection *c, char *ip) {
   struct mg_addr a;
   memset(&a, 0, sizeof(a));
   if (mg_aton(mgos_str7(mg_mk_str(ip)), &a)) {
-    mgos_mongoose_join_group(a.addr.ip4);
+    mgos_mongoose_join_group(c, a.addr.ip4);
   }
-  (void) c;
 }
 
 void mg_getlocaddr(struct mg_connection *c, struct mg_addr *to,

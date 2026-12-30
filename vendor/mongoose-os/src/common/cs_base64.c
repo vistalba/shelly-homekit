@@ -211,7 +211,6 @@ int cs_base64_decode(const unsigned char *s, int len, char *dst, int *dec_len) {
     if (d == 200) break;
     *dst++ = c << 6 | d;
   }
-  *dst = 0;
   if (dec_len != NULL) *dec_len = (dst - orig_dst);
   return orig_len - len;
 }

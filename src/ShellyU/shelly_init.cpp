@@ -21,6 +21,7 @@
 #include "mgos_rpc.h"
 #include "mgos_sys_config.h"
 
+#include "shelly_hap_garage_door_opener.hpp"
 #include "shelly_hap_input.hpp"
 #include "shelly_hap_temperature_sensor.hpp"
 #include "shelly_input_pin.hpp"
@@ -56,6 +57,14 @@ void CreatePeripherals(std::vector<std::unique_ptr<Input>> *inputs,
 void CreateComponents(std::vector<std::unique_ptr<Component>> *comps,
                       std::vector<std::unique_ptr<mgos::hap::Accessory>> *accs,
                       HAPAccessoryServerRef *svr) {
+  if (mgos_sys_config_get_shelly_mode() == (int) Mode::kGarageDoor) {
+    // Same as Shelly1 with an add-on.
+    hap::CreateHAPGDO(1, FindInput(1), FindInput(2), FindOutput(1),
+                      FindOutput(1), mgos_sys_config_get_gdo1(), comps, accs,
+                      svr, true /* to_pri_acc */);
+    return;
+  }
+
   CreateHAPSwitch(1, mgos_sys_config_get_sw1(), mgos_sys_config_get_in1(),
                   comps, accs, svr, false /* to_pri_acc */,
                   nullptr /* led_out */);

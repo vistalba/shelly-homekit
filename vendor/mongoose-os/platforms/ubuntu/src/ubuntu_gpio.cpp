@@ -17,7 +17,7 @@
 
 // "Virtual" pins, created as needed and retain output values.
 // TODO: Proper input support, including inpterrupts.
-//       At the moment, all inputs are 0.
+//       Inputs are controlled by ubuntu_gpio_set_input().
 
 #include "mgos_gpio_hal.h"
 
@@ -34,6 +34,7 @@ struct GPIOPinCtx {
   enum mgos_gpio_pull_type pull;
   bool in_value;
   bool out_value;
+  bool int_enabled = false;
 
   GPIOPinCtx(int pin, enum mgos_gpio_mode mode)
       : pin(pin),
@@ -129,20 +130,20 @@ void mgos_gpio_write(int pin, bool level) {
 }
 
 bool mgos_gpio_hal_enable_int(int pin) {
-  char buf[8];
-  LOG(LL_INFO, ("mgos_gpio_hal_enable_int(%s): not implemented",
-                mgos_gpio_str(pin, buf)));
-  (void) buf;
-  (void) pin;
+  GPIOPinCtx *ctx = GetPinCtx(pin);
+  if (ctx == nullptr) return false;
+  ctx->int_enabled = true;
   return true;
 }
 
-bool mgos_gpio_hal_disable_int(int pin) {
-  char buf[8];
-  LOG(LL_INFO, ("mgos_gpio_hal_disable_int(%s): not implemented",
-                mgos_gpio_str(pin, buf)));
-  (void) buf;
+void mgos_gpio_hal_clear_int(int pin) {
   (void) pin;
+}
+
+bool mgos_gpio_hal_disable_int(int pin) {
+  GPIOPinCtx *ctx = GetPinCtx(pin);
+  if (ctx == nullptr) return false;
+  ctx->int_enabled = false;
   return true;
 }
 
@@ -153,6 +154,16 @@ bool mgos_gpio_hal_set_int_mode(int pin, enum mgos_gpio_int_mode mode) {
   (void) buf;
   (void) pin;
   (void) mode;
+  return true;
+}
+
+/* Simulate a change of the input, including the interrupt (on any edge). */
+bool ubuntu_gpio_set_input(int pin, bool level) {
+  GPIOPinCtx *ctx = GetPinCtx(pin);
+  if (ctx == nullptr || ctx->mode != MGOS_GPIO_MODE_INPUT) return false;
+  if (ctx->in_value == level) return true;
+  ctx->in_value = level;
+  if (ctx->int_enabled) mgos_gpio_hal_int_cb(pin);
   return true;
 }
 

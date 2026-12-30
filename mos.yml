@@ -1796,6 +1796,9 @@ conds:
         - ["in2", "in", {title: "Input 2 settings"}]
         - ["in2.ssw.name", "ShellyU SSW2"]
         - ["in2.sensor.name", "ShellyU S2"]
+        - ["gdo1", "gdo", {title: "GDO1 settings"}]
+        - ["gdo1.name", "Garage Door"]
+        - ["gdo1.open_sensor_mode", 2]
 
   - when: build_vars.MODEL == "ShellyUDuo"
     apply:

@@ -76,6 +76,9 @@ bool mgos_http_header_is(const struct mg_http_message *hm, const char *name,
 /* Classic hex dump of the buffer. */
 void mg_hexdumpf(FILE *fp, const void *buf, int len);
 
+/* File access for mg_http_serve_opts.fs. Read only, no directories. */
+extern struct mg_fs mgos_mg_fs;
+
 #ifdef __cplusplus
 }
 #endif

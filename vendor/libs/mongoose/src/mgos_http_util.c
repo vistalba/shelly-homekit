@@ -293,3 +293,62 @@ void mg_hexdumpf(FILE *fp, const void *buf, int len) {
     fputc('\n', fp);
   }
 }
+
+static int fs_stat(const char *path, size_t *size, time_t *mtime) {
+  struct stat st;
+  if (stat(path, &st) != 0 || S_ISDIR(st.st_mode)) return 0;
+  if (size != NULL) *size = (size_t) st.st_size;
+  if (mtime != NULL) *mtime = st.st_mtime;
+  return MG_FS_READ;
+}
+
+static void fs_list(const char *path, void (*fn)(const char *, void *),
+                    void *arg) {
+  (void) path;
+  (void) fn;
+  (void) arg;
+}
+
+static void *fs_open(const char *path, int flags) {
+  if (flags & MG_FS_WRITE) return NULL;
+  return (void *) fopen(path, "rb");
+}
+
+static void fs_close(void *fp) {
+  fclose((FILE *) fp);
+}
+
+static size_t fs_read(void *fp, void *buf, size_t len) {
+  return fread(buf, 1, len, (FILE *) fp);
+}
+
+static size_t fs_write(void *fp, const void *buf, size_t len) {
+  (void) fp;
+  (void) buf;
+  (void) len;
+  return 0;
+}
+
+static size_t fs_seek(void *fp, size_t offset) {
+  if (fseek((FILE *) fp, (long) offset, SEEK_SET) != 0) return 0;
+  return (size_t) ftell((FILE *) fp);
+}
+
+static bool fs_rename(const char *from, const char *to) {
+  (void) from;
+  (void) to;
+  return false;
+}
+
+static bool fs_remove(const char *path) {
+  (void) path;
+  return false;
+}
+
+static bool fs_mkdir(const char *path) {
+  (void) path;
+  return false;
+}
+
+struct mg_fs mgos_mg_fs = {fs_stat, fs_list, fs_open,   fs_close,  fs_read,
+                           fs_write, fs_seek, fs_rename, fs_remove, fs_mkdir};

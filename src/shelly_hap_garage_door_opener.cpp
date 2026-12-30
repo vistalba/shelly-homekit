@@ -233,7 +233,7 @@ void GarageDoorOpener::SetCurState(State new_state) {
   LOG(LL_INFO,
       ("GDO %d: Cur State: %s -> %s (%d -> %d)", id(), StateStr(cur_state_),
        StateStr(new_state), (int) cur_state_, (int) new_state));
-  bool obst_notify;
+  bool obst_notify = false;
   if (cur_state_ == State::kStopped) {
     // Leaving Stopepd state - reset the "obstruction detected" flag.
     obstruction_detected_ = false;

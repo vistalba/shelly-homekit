@@ -64,8 +64,12 @@ static void sock_ev_handler(struct mg_connection *nc, int ev, void *ev_data) {
       struct mdns_interface *mi = NULL;
       SLIST_FOREACH(mi, &s_mdns_interfaces, next) {
         if (mi->local_ip4.sin_addr.s_addr == local_ip4) break;
+#if CS_PLATFORM == CS_P_UNIX
+        /* Not known, there is only one. */
+        if (local_ip4 == 0) break;
+#endif
       }
-      if (local_ip4 == 0 || mi == NULL) {
+      if (mi == NULL || mi->local_ip4.sin_addr.s_addr == 0) {
         LOG(LL_DEBUG, ("Interface not inited! addr %#x", (int) local_ip4));
         nc->recv.len = 0;
         break;
@@ -98,12 +102,12 @@ static void get_mcast_addr(struct mg_addr *a) {
   a->port = mg_htons(MDNS_PORT);
 }
 
-static void mdns_join_group(void) {
+static void mdns_join_group(struct mg_connection *lc) {
   if (mgos_sys_config_get_dns_sd_adv_only()) return;
   LOG(LL_DEBUG, ("Joining %s", MDNS_MCAST_GROUP));
   struct mg_addr group;
   get_mcast_addr(&group);
-  if (!mgos_mongoose_join_group(group.addr.ip4)) {
+  if (!mgos_mongoose_join_group(lc, group.addr.ip4)) {
     LOG(LL_ERROR, ("Failed to join %s", MDNS_MCAST_GROUP));
   }
 }
@@ -136,7 +140,7 @@ static struct mg_connection *get_listener(void) {
     LOG(LL_ERROR, ("Failed to listen"));
     return NULL;
   }
-  mdns_join_group();
+  mdns_join_group(lc);
   s_mdns_listener = lc;
   return lc;
 }

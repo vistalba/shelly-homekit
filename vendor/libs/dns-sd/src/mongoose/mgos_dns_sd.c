@@ -118,10 +118,12 @@ static void add_a_record(struct mbuf *reply, struct mg_str name,
                          uint32_t addr, bool naive_client, int ttl,
                          struct mbuf *rdata) {
   if (addr == 0) return;
+  const struct in_addr ina = {.s_addr = addr};
   mgos_dns_add_answer(reply, name, MGOS_DNS_TYPE_A, get_rclass(naive_client),
                       ttl, &addr, sizeof(addr));
   LOG(LL_DEBUG, ("    %d: %.*s A %d %s", mgos_dns_get_num_answers(reply),
-                 (int) name.len, name.p, ttl, inet_ntoa(addr)));
+                 (int) name.len, name.p, ttl, inet_ntoa(ina)));
+  (void) ina;
   (void) rdata;
 }
 

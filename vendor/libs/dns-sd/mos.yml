@@ -20,19 +20,13 @@ init_after:
   - ethernet
   - wifi
 
+sources:
+  - src/mongoose
+
+cdefs:
+  MGOS_DNS_SD_HIDE_ADDITIONAL_INFO: 0
+
 conds:
-  - when: mos.platform != "ubuntu"
-    apply:
-      sources:
-        - src/mongoose
-      cdefs:
-        MGOS_DNS_SD_HIDE_ADDITIONAL_INFO: 0
-
-  - when: mos.platform == "ubuntu"
-    apply:
-      sources:
-        - src/avahi
-
   - when: mos.platform == "esp32"
     apply:
       config_schema:

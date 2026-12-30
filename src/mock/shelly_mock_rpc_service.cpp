@@ -19,10 +19,13 @@
 
 #include <cmath>
 
+#include "mgos_gpio.h"
 #include "mgos_rpc.h"
 
 #include "shelly_mock_pm.hpp"
 #include "shelly_mock_temp_sensor.hpp"
+
+extern "C" bool ubuntu_gpio_set_input(int pin, bool level);
 
 namespace shelly {
 
@@ -66,7 +69,24 @@ static void MockSetPM(struct mg_rpc_request_info *ri, void *cb_arg,
   (void) cb_arg;
 }
 
+static void MockGPIO(struct mg_rpc_request_info *ri, void *cb_arg,
+                     struct mg_rpc_frame_info *fi, struct mg_str args) {
+  int pin = -1;
+  int8_t level = -1;
+  json_scanf(args.p, args.len, ri->args_fmt, &pin, &level);
+  if (level >= 0 && !ubuntu_gpio_set_input(pin, level)) {
+    mg_rpc_send_errorf(ri, 400, "invalid %s", "pin");
+    return;
+  }
+  mg_rpc_send_responsef(ri, "{in: %B, out: %B}", mgos_gpio_read(pin),
+                        mgos_gpio_read_out(pin));
+  (void) fi;
+  (void) cb_arg;
+}
+
 void MockRPCInit() {
+  mg_rpc_add_handler(mgos_rpc_get_global(), "Shelly.Mock.GPIO",
+                     "{pin: %d, level: %B}", MockGPIO, nullptr);
   mg_rpc_add_handler(mgos_rpc_get_global(), "Shelly.Mock.SetSysTemp",
                      "{temp: %f}", MockSetSysTempHandler, nullptr);
   mg_rpc_add_handler(mgos_rpc_get_global(), "Shelly.Mock.SetPM",

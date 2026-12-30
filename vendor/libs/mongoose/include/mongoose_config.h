@@ -34,7 +34,7 @@
 #endif
 
 #define MG_ENABLE_TCPIP 0
-/* Files are not served by the library. */
+/* We have our own: mgos_mg_fs in mgos_http_util.h. */
 #define MG_ENABLE_POSIX_FS 0
 #define MG_ENABLE_DIRLIST 0
 #define MG_ENABLE_IPV6 0
