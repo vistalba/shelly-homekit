@@ -148,7 +148,7 @@ bool DetectAddon(int pin_in, int pin_out) {
 
   // Try to pull low via addon
   mgos_gpio_setup_output(pin_out, 0 /* LOW */);
-#if CS_PLATFORM == CS_P_ESP32 || CS_PLATFORM == CS_P_ESP32C3
+#if CS_PLATFORM == CS_P_ESP32
   // Input is the TX pin of the UART. Without an addon nothing is connected to
   // it and it keeps the last level, which is random if a log message is being
   // sent. So make it high first, only an addon can pull it low then.
