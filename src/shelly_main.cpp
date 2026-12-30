@@ -203,8 +203,8 @@ void CreateHAPSensors(std::vector<std::unique_ptr<TempSensor>> *sensors,
 #endif
   };
   size_t j = 0;
-  for (size_t i = 0; i < std::min((size_t) sizeof(ts_cfgs), sensors->size());
-       i++) {
+  const size_t num_cfgs = sizeof(ts_cfgs) / sizeof(ts_cfgs[0]);
+  for (size_t i = 0; i < std::min(num_cfgs, sensors->size()); i++) {
     auto *ts_cfg = ts_cfgs[i];
     TempSensor *ts = ((*sensors)[i].get());
     shelly::hap::CreateHAPTemperatureSensor(j++, ts, ts_cfg, comps, accs, svr);
@@ -212,6 +212,7 @@ void CreateHAPSensors(std::vector<std::unique_ptr<TempSensor>> *sensors,
     if (ts->getType() == TS_HUM) {  // can only be one shares config, as same
                                     // update interval but no unit settable
       i++;
+      if (i >= num_cfgs) break;
       ts_cfg = ts_cfgs[i];
       shelly::hap::CreateHAPHumiditySensor(j++, (HumidityTempSensor *) ts,
                                            ts_cfg, comps, accs, svr);

@@ -69,6 +69,7 @@ void CreateComponents(std::vector<std::unique_ptr<Component>> *comps,
                   comps, accs, svr, false /* to_pri_acc */,
                   nullptr /* led_out */);
 
+  sensors.clear();  // Called again when the HAP server is restarted.
   for (int i = 0; i < 2; i++) {
     std::unique_ptr<TempSensor> temp(new MockTempSensor(25.125 + i));
     sensors.push_back(std::move(temp));

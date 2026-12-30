@@ -14,6 +14,7 @@ import sys
 import time
 
 import requests
+import srp_fix  # noqa: F401
 from aiohomekit import Controller
 from zeroconf.asyncio import AsyncServiceBrowser, AsyncZeroconf
 
