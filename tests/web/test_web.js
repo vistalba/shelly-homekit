@@ -1,22 +1,23 @@
 // Tests of the web UI in a browser with a simulated device.
-// Usage: node test_web.js <index.html.gz>
+// Usage: node test_web.js <index.html.gz> [directory for screenshots]
 const fs = require("fs"), http = require("http");
 const {chromium} = require("playwright");
 
-const page = fs.readFileSync(process.argv[2]);
+const page = fs.readFileSync(process.argv[2]), shots = process.argv[3];
 const realm = "shelly1-A1B2C3";
 const sha256 = (s) => require("crypto").createHash("sha256").update(s).digest("hex");
 const ha1 = sha256(`admin:${realm}:secret`);
 
 let password = false, polls = [], uploads = [], failsafe = false, sent = [];
-let components = [], wifi = {};
+let components = [], more = {}, calls = [], fail = null, missing = 0, online = true;
 
 function info() {
   if (failsafe) return {name: "test", model: "Shelly1", device_id: realm, version: "2.18.1", fw_build: "x", failsafe_mode: true};
   return {
     name: "test", model: "Shelly1", stock_fw_model: "SHSW-1", device_id: realm, version: "2.18.1", fw_build: "x",
     uptime: 1, failsafe_mode: false, auth_en: password, wifi_conn_rssi: 0, sys_mode: 0, wc_avail: false,
-    gdo_avail: false, debug_en: false, components: components, ...wifi,
+    gdo_avail: false, debug_en: false, components: components, ota_progress: -1, wifi_ssid: "home",
+    wifi_conn_ssid: "home", wifi_status: "connected", wifi_ap_ssid: realm, wifi_sta_ps_mode: 1, ...more,
   };
 }
 
@@ -30,8 +31,65 @@ function rpc(ws, msg) {
   }
   if (req.method.startsWith("Shelly.GetInfo")) polls.push(Date.now());
   if (req.method == "Shelly.SetWifiConfig") sent.push(req.params);
-  ws.send(JSON.stringify({id: req.id, result: req.method.startsWith("Shelly.GetInfo") ? info() : {}}));
+  let result = {}, error = null;
+  if (req.method.startsWith("Shelly.GetInfo")) {
+    result = info();
+  } else {
+    calls.push([req.method, req.params]);
+    if (fail) error = fail;
+    if (req.method == "Shelly.SetConfig") error = error || setConfig(req.params);
+    if (req.method == "HAP.Setup") result = {code: req.params.code, id: req.params.id, url: "X-HM://0023ISYWYTEST"};
+  }
+  ws.send(JSON.stringify(error ? {id: req.id, error: {code: 400, message: error}} : {id: req.id, result: result}));
 }
+
+// Does the same as the device: stores what it knows, anything else is a mistake in the UI.
+let unknown = [];
+function setConfig(p) {
+  if (p.id === undefined) return void Object.assign(more, p.config);
+  if (missing > 0 && missing--) return "component not found";
+  let c = components.find((c) => c.id == p.id && c.type == p.type);
+  if (!c) return "component not found";
+  for (let k in p.config) {
+    let n = (k == "initial_state" ? "initial" : k);
+    if (!(n in c) || typeof c[n] != typeof p.config[k]) unknown.push([c.type, k, p.config[k]]);
+    c[n] = p.config[k];
+  }
+}
+
+// Every type of component with everything the device tells about it.
+const sw = {
+  svc_type: 0, hk_state_inverted: false, valve_type: -1, in_mode: 0, homekit_button: false, lock_doorbell: false,
+  in_inverted: false, initial: 0, state: false, auto_off: false, auto_off_delay: 5, state_led_en: 0,
+  out_inverted: false, hdim: true, apower: 12.34, aenergy: 1500,
+};
+const light = {
+  svc_hidden: false, state: true, brightness: 60, hue: 28, saturation: 80, in_inverted: false, initial: 0, in_mode: 0,
+  auto_off: false, auto_off_delay: 5, transition_time: 500, color_temperature: 200, hap_optional: 1,
+};
+const sensor = {inverted: false, in_mode: 0, idle_time: 60, state: true, last_ev_age: 65};
+const all = () => JSON.parse(JSON.stringify([
+  {id: 1, type: 0, name: "Lamp", ...sw}, {id: 2, type: 1, name: "Outlet", ...sw, svc_type: 1},
+  {id: 3, type: 2, name: "Lock", ...sw, svc_type: 2, homekit_button: true},
+  {id: 1, type: 3, name: "Button", inverted: false, in_mode: 0, last_ev: 1, last_ev_age: 5},
+  {
+    id: 1, type: 4, name: "Blind", in_mode: 0, swap_inputs: false, swap_outputs: false, cal_done: true, man_cal: false,
+    move_time_ms: 20000, move_power: 80, state: 0, state_str: "idle", cur_pos: 40, tgt_pos: 40, display_type: 0,
+    slat_en: true, slat_open_time_ms: 1500, slat_close_time_ms: 1500, slat_step: 20, slat_retain: false,
+    slat_precise: false, cur_slat: 50, tgt_slat: 50, apower: 0, aenergy: 10,
+  },
+  {
+    id: 1, type: 5, name: "Garage", cur_state: 1, cur_state_str: "closed", move_time: 15, pulse_time_ms: 500,
+    close_sensor_mode: 0, open_sensor_mode: 2, out_mode: 0, sensor_swap: false, open_stop: true, close_stop: false,
+  },
+  {id: 9, type: 6, inverted: false},
+  ...[7, 8, 9, 13, 14, 15, 16].map((type) => ({id: type, type, name: `Sensor ${type}`, ...sensor})),
+  {id: 2, type: 10, name: "Doorbell", inverted: false, in_mode: 0, last_ev: -1, last_ev_age: 0},
+  {id: 1, type: 11, name: "White", bulb_type: 0, ...light}, {id: 2, type: 11, name: "Warm", bulb_type: 1, ...light},
+  {id: 3, type: 11, name: "Colour", bulb_type: 2, ...light},
+  {id: 1, type: 12, name: "Temperature", unit: 0, update_interval: 10, offset: 50, value: 21.5},
+  {id: 2, type: 12, name: "Humidity", unit: 2, update_interval: 10, offset: 0, value: 45.3},
+]));
 
 const device = http.createServer((q, r) => {
   let size = 0;
@@ -68,6 +126,12 @@ const site = http.createServer((q, r) => {
 });
 let dev, web;
 
+let updates = [];
+
+async function shot(p, name) {
+  if (shots) await p.screenshot({path: `${shots}/${name}.png`, fullPage: true});
+}
+
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let failed = 0;
 function check(what, ok, details) {
@@ -87,18 +151,35 @@ async function until(f) {
   web = `http://localhost:${site.address().port}`;
   const browser = await chromium.launch({args: ["--no-proxy-server"]});
 
-  async function open(url, accept) {
+  async function open(url, accept, options) {
     uploads = [];
     polls = [];
-    let ctx = await browser.newContext(), p = await ctx.newPage();
+    calls = [];
+    let ctx = await browser.newContext(options), p = await ctx.newPage();
     p.dialogs = [];
     p.errors = [];
     p.on("pageerror", (e) => p.errors.push(`${e}`));
-    p.on("dialog", (d) => {
-      p.dialogs.push(d.message());
-      return accept ? d.accept() : d.dismiss();
+    // Dialogs are part of the page.
+    p.accept = accept;
+    p.on("dialog", (d) => p.errors.push(d.message()) && d.dismiss());
+    await p.exposeFunction("onAsk", (text) => {
+      p.dialogs.push(text);
+      return p.accept;
     });
-    await p.routeWebSocket(/\/rpc$/, (ws) => ws.onMessage((m) => rpc(ws, m)));
+    await p.addInitScript(() => {
+      let show = HTMLDialogElement.prototype.showModal;
+      HTMLDialogElement.prototype.showModal = function() {
+        show.call(this);
+        onAsk(this.innerText).then((ok) => document.getElementById(ok ? "dlg_yes" : "dlg_no").click());
+      };
+    });
+    await p.route(/githubusercontent/, (r) => online ? r.fulfill({json: updates}) : r.abort());
+    p.sockets = [];
+    await p.routeWebSocket(/\/rpc$/, (ws) => {
+      p.sockets.push(ws);
+      if (!online) return ws.close();
+      ws.onMessage((m) => rpc(ws, m));
+    });
     await p.goto(url).catch(() => {});
     return p;
   }
@@ -160,7 +241,7 @@ async function until(f) {
   p = await open(`${dev}/`, true);
   await p.waitForSelector("#auth_pass", {state: "visible"});
   await p.evaluate(() => {
-    uploadFW(new Blob(["PK"]), el("fw_spinner"), el("update_status"));
+    uploadFW(new Blob(["PK"]));
   });
   await wait(1500);
   check("upload without log in is not repeated", uploads.length == 1, uploads.length);
@@ -172,7 +253,7 @@ async function until(f) {
   polls = [];
   await wait(11000);
   check("few requests if nothing happens", polls.length >= 2 && polls.length <= 3, polls.length);
-  await p.click("#gs_container", {position: {x: 2, y: 2}});
+  await p.click("header", {position: {x: 2, y: 2}});
   polls = [];
   await wait(5000);
   check("every second after an action", polls.length >= 4, polls.length);
@@ -195,25 +276,424 @@ async function until(f) {
   check("no errors", p.errors.length == 0, p.errors);
   await p.context().close();
 
-  components = [];
-  wifi = {wifi_en: true, wifi_ap_en: false, wifi_ap_ssid: realm, wifi_ap_pass: "**************", wifi_ap_def_pass: true};
+  // Every setting has to get to the device and back.
+  more = {wc_avail: true, gdo_avail: true, wifi_en: true, wifi_ap_en: false, wifi_pass: "***", auth_en: false, hap_running: true, hap_paired: true,
+    hap_ip_conns_active: 1, hap_ip_conns_max: 8, hap_ip_conns_limit: 16, hap_ip_conns_pending: 0, allowed_hosts: "",
+    wifi1_en: false, wifi1_ssid: "", wifi_ip: "", wifi_conn_ip: "192.168.1.5", mac_address: "A1B2C3", sys_temp: 45, overheat_on: false};
+  components = all();
   p = await open(`${dev}/`, true);
-  await p.waitForSelector("#notify_ap_pass", {state: "visible"});
-  await p.click("#notify_ap_pass");
-  check("hint opens settings of the hotspot", await p.isVisible("#wifi_ap_pass") && await p.isVisible("#wifi_ap_def_pass_container"));
-  sent = [];
-  await p.click("#wifi_save_btn");
-  await until(() => sent.length);
-  check("password is not sent if not changed", sent.length == 1 && sent[0].ap.pass === undefined && sent[0].ap.ssid == realm, sent);
-  sent = [];
-  await p.fill("#wifi_ap_pass", "my own password");
-  await p.click("#wifi_save_btn");
-  await until(() => sent.length);
-  check("new password is sent", sent.length == 1 && sent[0].ap.pass == "my own password", sent);
-  wifi.wifi_ap_def_pass = false;
-  await p.waitForSelector("#notify_ap_pass", {state: "hidden"});
-  check("no hint with own password", !await p.isVisible("#wifi_ap_def_pass_container"));
+  await p.waitForSelector(".tile");
+  check("tile for every component", (await p.$$(".tile")).length == components.length - 1);
+  await p.click("#tab_devices");
+  await p.waitForSelector("#p-devices");
+  check("settings for every component", (await p.$$("#p-devices section")).length == components.length + 1);
+  // Those that depend on another one appear only later.
+  let done = {}, count = 0;
+  for (let round = 0; round < 2; round++) {
+    for (let key; (key = await p.evaluate((done) => {
+           document.querySelectorAll("details").forEach((d) => d.open = true);
+           let e = [...document.querySelectorAll("[data-k]")].find((e) => !done.includes(e.dataset.k));
+           return e && e.dataset.k;
+         }, Object.keys(done)));) {
+      done[key] = true;
+      // Type of inputs and mode of the device are tested below, others would be gone.
+      if (/\.(type|sys_mode)$/.test(key) || key == "g.name") continue;
+      await p.evaluate(([key, round]) => {
+        let e = document.querySelector(`[data-k="${key}"]`);
+        if (e.type == "checkbox") return e.click();
+        if (e.nodeName == "SELECT") {
+          // Most depends on the first options.
+          let o = [...e.options].map((o) => o.value).filter((v) => v != e.value);
+          e.value = (/display_type|in_mode|svc_type/.test(key) && !round ? e.value : o[o.length - 1]);
+        } else if (e.type == "number") {
+          e.value = Number(e.value) + (/slat_step/.test(key) ? 5 : 1);
+        } else {
+          e.value = "New \u00fc <b>\"&";
+        }
+        e.dispatchEvent(new Event("input", {bubbles: true}));
+      }, [key, round]);
+    }
+    let expected = await p.evaluate(() => {
+      validate();
+      draw();
+      return Object.fromEntries(Object.keys(edits).map((k) => [k, edits[k]]));
+    });
+    check("no error messages", !await p.$(".err"), await p.$$eval(".err", (e) => e.map((e) => e.parentNode.innerText)));
+    count += Object.keys(expected).length;
+    if (!round) {
+      check("changes are counted", (await p.innerText("#save_count")) == `${Object.keys(expected).length} changes`);
+      missing = 2;
+    }
+    calls = [];
+    await p.click("#save_btn");
+    await p.waitForSelector("#save_bar", {state: "hidden", timeout: 20000});
+    await wait(1500);
+    let got = await p.evaluate((expected) => Object.keys(expected).filter((k) => {
+      let f = fields[k];
+      return f && String(deviceValue(k, f.scale)) != String(expected[k]);
+    }), expected);
+    check(`${Object.keys(expected).length} settings arrive`, got.length == 0 && unknown.length == 0, [got, unknown]);
+    done = {};
+  }
+  check("many settings have been tested", count > 150, count);
+  check("each component once", new Set(calls.map((c) => JSON.stringify(c))).size == calls.length);
+  check("names are shown as text", await p.evaluate(() => !document.querySelector("h3 b")));
+  await p.selectOption("[data-k='6-9.type']", "10");
+  await p.selectOption("[data-k='g.sys_mode']", "2");
+  await p.fill("[data-k='g.name']", "not allowed!");
+  await p.click("#save_btn");
+  check("wrong name is not sent", await p.isVisible(".err") && await p.evaluate(() => document.activeElement.dataset.k == "g.name"));
+  await p.fill("[data-k='g.name']", "new-name");
+  calls = [];
+  await p.press("[data-k='g.name']", "Enter");
+  await p.waitForSelector("#save_bar", {state: "hidden", timeout: 20000});
+  check("type, mode and name", JSON.stringify(calls) == JSON.stringify([
+    ["Shelly.SetConfig", {id: 9, type: 6, config: {type: 10}}],
+    ["Shelly.SetConfig", {config: {name: "new-name", sys_mode: 2}}],
+  ]), calls);
+  for (let [key, value] of [["4-1.slat_open_time_ms", "31"], ["0-1.auto_off_delay", ""], ["5-1.move_time", "9"]]) {
+    let e = await p.$(`[data-k='${key}']`);
+    if (!e) {
+      components = all();
+      components[0].auto_off = true;
+      await p.waitForSelector(`[data-k='${key}']`, {timeout: 10000});
+    }
+    await p.fill(`[data-k='${key}']`, value);
+    calls = [];
+    await p.click("#save_btn");
+    await wait(100);
+    check(`${key} is checked`, calls.length == 0 && await p.isVisible(".err"));
+    await p.click("#discard_btn");
+  }
+  check("discarded", !await p.isVisible("#save_bar") && !await p.$(".err"));
+  fail = "invalid something";
+  await p.fill("[data-k='0-1.name']", "Other");
+  await p.click("#save_btn");
+  await until(() => calls.length);
+  await wait(500);
+  check("error of the device is shown, change is kept", (await p.innerText("#toast")).includes(fail) && await p.isVisible("#save_bar"));
+  fail = null;
+  await wait(6000);
+  check("change is kept while info is updated", (await p.inputValue("[data-k='0-1.name']")) == "Other");
+  await p.click("#discard_btn");
   check("no errors", p.errors.length == 0, p.errors);
+
+  // Control.
+  components = all();
+  await p.click("#tab_control");
+  await wait(1500);
+  let state = async (what, action, want) => {
+    calls = [];
+    await action();
+    await until(() => calls.length);
+    let c = calls[0];
+    check(what, calls.length == 1 && c[0] == "Shelly.SetState" && JSON.stringify([c[1].type, c[1].id, c[1].state]) == JSON.stringify(want), calls);
+    await wait(200);
+  };
+  await state("switch", () => p.click("#switch-0-1"), [0, 1, {state: true}]);
+  check("shown at once", (await p.getAttribute("#switch-0-1", "aria-pressed")) == "true");
+  await state("garage door", () => p.click("#door-5-1"), [5, 1, {toggle: true}]);
+  await state("open cover", () => p.click("#open-4-1"), [4, 1, {tgt_pos: 100}]);
+  await state("close cover", () => p.click("#close-4-1"), [4, 1, {tgt_pos: 0}]);
+  components[4].state = 21;
+  components[4].tgt_pos = 0;
+  await p.waitForSelector("#stop-4-1:enabled");
+  await state("stop cover", () => p.click("#stop-4-1"), [4, 1, {tgt_pos: -1}]);
+  components[4].state = 0;
+  let slide = (id, v) => p.evaluate(([id, v]) => {
+    let e = document.getElementById(id);
+    e.value = v;
+    for (let ev of ["input", "change"]) e.dispatchEvent(new Event(ev, {bubbles: true}));
+  }, [id, v]);
+  await state("position", () => slide("r-4-1-tgt_pos", 70), [4, 1, {tgt_pos: 70}]);
+  await state("slats", () => slide("r-4-1-tgt_slat", 25), [4, 1, {tgt_slat: 25}]);
+  await state("light", () => p.click("#switch-11-3 + i", {force: true}), [11, 3, {state: false}]);
+  await state("brightness turns on", () => slide("r-11-3-brightness", 30), [11, 3, {state: true, brightness: 30}]);
+  await state("colour", () => p.click("#t-11-3 [aria-label=Blue]"), [11, 3, {state: true, hue: 205, saturation: 100}]);
+  await state("colour temperature", () => slide("r-11-2-color_temperature", 300), [11, 2, {state: true, color_temperature: 300}]);
+  components[0].state = true;
+  await wait(4500);
+  check("state of the device is shown", (await p.innerText("#t-0-1 .state")) == "On" && (await p.inputValue("#r-4-1-tgt_pos")) == "0");
+  // A slider that ends up where it was.
+  let box = await (await p.$("#r-11-1-brightness")).boundingBox();
+  await p.mouse.move(box.x + box.width * 0.6, box.y + box.height / 2);
+  await p.mouse.down();
+  await p.mouse.move(box.x + box.width * 0.8, box.y + box.height / 2);
+  await p.mouse.up();
+  components[15].brightness = 10;
+  await wait(4500);
+  check("slider follows the device again", (await p.inputValue("#r-11-1-brightness")) == "10");
+  fail = "failed";
+  calls = [];
+  await p.click("#switch-1-2");
+  await wait(500);
+  check("failure is shown", (await p.getAttribute("#switch-1-2", "aria-pressed")) == "false" && (await p.innerText("#toast")) == "failed");
+  fail = null;
+  components[4].cal_done = false;
+  await p.waitForSelector("#t-4-1 [data-go]");
+  await p.click("#t-4-1 [data-go]");
+  await state("calibrate", () => p.click("#cal-4-1"), [4, 1, {state: 10}]);
+  check("confirmed", p.dialogs.pop().includes("Calibrate"));
+
+  // HomeKit.
+  let call = async (what, action, want) => {
+    calls = [];
+    await action();
+    await until(() => calls.length);
+    await wait(300);
+    check(what, JSON.stringify(calls) == JSON.stringify(want), calls);
+  };
+  await p.click("#nav_homekit");
+  await call("remove pairing", () => p.click("#f-unpair"), [["HAP.Reset", {reset_server: true, reset_code: true}]]);
+  check("asks before", p.dialogs.pop().includes("pairing"));
+  more.hap_paired = false;
+  await p.waitForSelector("#f-code");
+  let seed = sha256(`${realm}home`.replace(/[^a-z0-9]/gi, "")), code = "";
+  for (let i = 0; i < 8; i++) code += seed.charCodeAt(i) % 10 + (i == 2 || i == 4 ? "-" : "");
+  await p.click("#f-code");
+  await p.waitForSelector("#qrcode svg");
+  check("setup code is the same as before", (await p.innerText("#setup_code")) == code && calls.pop()[1].code == code);
+  await p.waitForSelector("#p-homekit");
+  await wait(2500);
+  check("QR code stays", !!await p.$("#qrcode svg"));
+  await p.click("details summary");
+  await p.selectOption("[data-k='g.hap_max_sessions']", "4");
+  await call("number of connections", async () => {
+    await p.click("#save_btn");
+    await until(() => calls.length > 1);
+  }, [["Shelly.SetConfig", {config: {hap_max_sessions: 4}}], ["Sys.Reboot", {delay_ms: 500}]]);
+  await p.waitForSelector("#save_bar", {state: "hidden"});
+
+  // WiFi.
+  const sta = {ip: "", netmask: "", gw: "", nameserver: ""};
+  await p.click("#nav_network");
+  await p.click("#p-network summary >> nth=0");
+  await p.fill("[data-k='g.wifi1_ssid']", "second");
+  await p.fill("[data-k='g.wifi1_pass']", "password2");
+  await p.evaluate(() => document.querySelector("[data-k='g.wifi_ip_en']").click());
+  await p.fill("[data-k='g.wifi_ip']", "192.168.1.5");
+  await p.click("#save_btn");
+  check("addresses are checked", await p.isVisible(".err") && sent.length == 0);
+  await p.fill("[data-k='g.wifi_netmask']", "255.255.255.0");
+  await call("WiFi settings", () => p.click("#save_btn"), [["Shelly.SetWifiConfig", {
+    ap: {enable: false, ssid: realm}, sta_ps_mode: 1,
+    sta: {enable: true, ssid: "home", ...sta, ip: "192.168.1.5", netmask: "255.255.255.0"},
+    sta1: {enable: true, ssid: "second", ...sta, pass: "password2"},
+  }]]);
+  await p.waitForSelector("#save_bar", {state: "hidden"});
+  more.wifi_ap_def_pass = true;
+  more.wifi_ap_pass = "**************";
+  await p.click("#tab_control");
+  await p.click(".note [data-go=network]");
+  check("hint opens settings of the hotspot", (await p.getAttribute("#f-g-wifi_ap_pass", "placeholder")).includes("shelly-homekit"));
+  sent = [];
+  for (let bad of ["short", "shelly-homekit"]) {
+    await p.fill("#f-g-wifi_ap_pass", bad);
+    await p.click("#save_btn");
+    check(`"${bad}" is refused`, await p.isVisible(".err") && sent.length == 0);
+  }
+  await p.fill("#f-g-wifi_ap_pass", "my own password");
+  await p.click("#save_btn");
+  await until(() => sent.length);
+  check("new password is sent, others are not", sent.length == 1 && sent[0].ap.pass == "my own password" && !("pass" in sent[0].sta), sent);
+  more.wifi_ap_def_pass = false;
+  await p.waitForSelector("#save_bar", {state: "hidden"});
+  await p.click("#tab_control");
+  await p.waitForSelector(".note [data-go=network]", {state: "detached"});
+
+  // Security.
+  await p.click(".note [data-go=security]");
+  await p.fill("[data-k='g.allowed_hosts']", "https://Dash.example.com:8443/x, *.home.example.com");
+  await call("allowed hosts", () => p.click("#save_btn"), [["Shelly.SetConfig", {config: {allowed_hosts: "dash.example.com,*.home.example.com"}}]]);
+  await p.waitForSelector("#save_bar", {state: "hidden"});
+  await p.fill("[data-k='g.pass_new']", "secret88");
+  await p.fill("[data-k='g.pass_new2']", "secret89");
+  calls = [];
+  await p.click("#save_btn");
+  check("passwords have to be the same", await p.isVisible(".err") && calls.length == 0);
+  await p.fill("[data-k='g.pass_new2']", "secret88");
+  await call("password", () => p.click("#save_btn"), [["Shelly.SetAuth", {user: "admin", realm, ha1: sha256(`admin:${realm}:secret88`)}]]);
+  more.auth_en = true;
+  await p.waitForSelector("[data-k='g.pass_old']", {timeout: 10000});
+  await p.fill("[data-k='g.pass_new']", "secret99");
+  await p.fill("[data-k='g.pass_new2']", "secret99");
+  calls = [];
+  await p.fill("[data-k='g.pass_old']", "wrong");
+  await p.click("#save_btn");
+  check("old password is checked", await p.isVisible(".err") && calls.length == 0);
+  await p.click("#discard_btn");
+  await p.fill("[data-k='g.pass_old']", "secret88");
+  await p.click("#p-security summary");
+  await call("remove password", () => p.click("#f-nopass"), [["Shelly.SetAuth", {user: "admin", realm, ha1: ""}]]);
+  more.auth_en = false;
+
+  // System.
+  await p.click("#nav_system");
+  await call("restart", () => p.click("#f-reboot"), [["Sys.Reboot", {delay_ms: 500}]]);
+  await call("reset", () => p.click("#f-reset"), [["Shelly.WipeDevice", {}]]);
+  p.dialogs.length = 0;
+  p.accept = false;
+  calls = [];
+  for (let id of ["#f-reboot", "#f-reset"]) {
+    await p.click(id);
+    await wait(300);
+  }
+  check("nothing happens if cancelled", calls.length == 0 && p.dialogs.length == 2, [calls, p.dialogs]);
+  check("log", (await p.getAttribute("#debug_link", "href")) == `${dev}/debug/log?follow=1`);
+  online = false;
+  p.sockets[p.sockets.length - 1].close();
+  await p.waitForSelector(".note.bad");
+  online = true;
+  await p.waitForSelector(".note.bad", {state: "detached", timeout: 10000});
+  check("connects again", true);
+  more.ota_progress = 40;
+  more.ota_version = "9.9.9";
+  await p.waitForSelector(".bar", {timeout: 10000});
+  check("update started elsewhere is shown", (await p.innerText("#update_status")) == "Installing 9.9.9: 40%" && !await p.isVisible("#tabs"));
+  more.ota_progress = -1;
+  await p.waitForSelector(".bar", {state: "detached", timeout: 10000});
+  check("no errors", p.errors.length == 0, p.errors);
+  await p.context().close();
+
+  // Update.
+  more.wifi_conn_rssi = -50;
+  updates = [["^2\\.", {version: "2.19.0", rel_notes: "https://example.com/notes", urls: {Shelly1: `${web}/fw.zip`}}]];
+  p = await open(`${dev}/`, true);
+  await p.click(".note [data-go=system]");
+  check("version is offered", (await p.innerText("#p-system")).includes("Version 2.19.0 is available"));
+  await p.click("#update_btn");
+  await until(() => uploads.length);
+  await wait(500);
+  check("update is installed", uploads.length == 1 && (await p.innerText("#update_status")) == "Update applied", uploads);
+  await p.context().close();
+  updates[0][1].version = "2.18.1";
+  p = await open(`${dev}/#system`, true);
+  await p.waitForSelector("#update_btn");
+  await p.click("#update_btn");
+  await p.waitForSelector("text=Up to date");
+  check("nothing newer", !await p.$("text=is available"));
+  online = false;
+  await p.click("#update_btn");
+  await p.waitForSelector("#update_status a");
+  check("failed check", (await p.innerText("#update_status")).startsWith("Failed"));
+  online = true;
+  await p.click("#p-system summary");
+  let chooser = p.waitForEvent("filechooser");
+  await p.click("#fw_file_btn");
+  await (await chooser).setFiles({name: "fw.zip", mimeType: "application/zip", buffer: Buffer.from("PK\x03\x04 file")});
+  await until(() => uploads.length);
+  check("file is installed", uploads.length == 1 && p.dialogs.pop().includes("fw.zip"), uploads);
+  await p.context().close();
+  // Stock firmware.
+  p = await open(`${dev}/#system`, true);
+  await p.route(/api\.shelly\.cloud/, (r) => r.fulfill({json: {data: {"SHSW-1": {url: `${web}/fw.zip`}}}}));
+  await p.route(/rojer\.me/, (r) => r.fulfill({body: "PK\x03\x04 mirror"}));
+  await p.click("#p-system summary");
+  await p.click("#f-stock");
+  await p.waitForSelector("text=Cannot connect to Shelly");
+  check("unexpected address is not used", uploads.length == 0);
+  await p.click("#f-mirror");
+  await until(() => uploads.length);
+  check("stock firmware from the mirror", uploads.length == 1);
+  check("no errors", p.errors.length == 0, p.errors);
+  await p.context().close();
+
+  // New device.
+  more = {wifi_ssid: "", wifi1_ssid: "", wifi_conn_rssi: 0, wifi_ap_ssid: realm, wifi_ap_def_pass: true, wifi_ap_en: false, wifi_sta_ps_mode: 1};
+  components = all().slice(0, 1);
+  p = await open(`${dev}/`, true, {viewport: {width: 360, height: 700}});
+  await p.waitForSelector("#setup_btn");
+  await shot(p, "setup");
+  calls = [];
+  await p.click("#setup_btn");
+  check("network is needed", await p.isVisible(".err") && calls.length == 0);
+  await p.fill("[data-k='g.wifi_ssid']", "home");
+  await p.fill("[data-k='g.wifi_pass']", "wifi password");
+  await p.fill("[data-k='g.pass_new']", "my password");
+  await p.fill("[data-k='g.name']", "hall");
+  await p.click("#setup_btn");
+  await p.waitForSelector("#setup_done", {timeout: 10000});
+  check("new device is set up", JSON.stringify(calls) == JSON.stringify([
+    ["Shelly.SetConfig", {config: {name: "hall"}}],
+    ["Shelly.SetAuth", {user: "admin", realm, ha1: sha256(`admin:${realm}:my password`)}],
+    ["Shelly.SetWifiConfig", {
+      ap: {enable: false, ssid: realm, pass: "my password"}, sta_ps_mode: 1,
+      sta: {enable: true, ssid: "home", ...sta, pass: "wifi password"}, sta1: {enable: false, ssid: "", ...sta},
+    }],
+  ]), calls);
+  check("new address is shown", (await p.innerText("#setup_done")).includes("http://hall.local"));
+  check("no errors", p.errors.length == 0, p.errors);
+  await p.context().close();
+  p = await open(`${dev}/`, true);
+  await p.click("#setup_skip_btn");
+  check("can be skipped", await p.isVisible(".tile"));
+  await p.context().close();
+
+  // Older or simpler devices tell less.
+  more = {wifi_ap_ssid: undefined, wifi_sta_ps_mode: undefined, name: "<img src=x onerror=alert(1)>"};
+  components = [];
+  p = await open(`${dev}/`, true);
+  for (let id of ["devices", "homekit", "network", "security", "system"]) {
+    await p.goto(`${dev}/#${id}`);
+    await p.waitForSelector(`#p-${id}`);
+  }
+  check("no errors with little information", p.errors.length == 0, p.errors);
+  await p.context().close();
+  failsafe = true;
+  p = await open(`${dev}/`, true);
+  await p.waitForSelector("#fw_file_btn", {state: "visible"});
+  check("firmware can be installed in failsafe mode", !await p.isVisible("#tabs"));
+  await p.context().close();
+  failsafe = false;
+
+  // Log in.
+  password = true;
+  p = await open(`${dev}/`, true);
+  await p.waitForSelector("#auth_pass");
+  await p.fill("#auth_pass", "wrong");
+  await p.click("#auth_log_in_btn");
+  await p.waitForSelector("#forgot_password");
+  await p.fill("#auth_pass", "secret");
+  await p.click("#auth_log_in_btn");
+  await p.waitForSelector("#tab_control");
+  await p.reload();
+  await p.waitForSelector("#tab_control");
+  check("stays logged in", !await p.$("#auth_pass"));
+  await p.goto(`${dev}/#security`);
+  more = {auth_en: true};
+  await p.click("#f-logout");
+  await p.waitForSelector("#auth_pass");
+  check("no errors", p.errors.length == 0, p.errors);
+  await p.context().close();
+  password = false;
+
+  // Layout.
+  more = {wc_avail: true, gdo_avail: true, wifi_ap_def_pass: true, auth_en: false, wifi_en: true, hap_running: true, hap_ip_conns_active: 1, hap_ip_conns_max: 8, hap_ip_conns_limit: 16,
+    wifi_conn_rssi: -55, wifi_conn_ip: "192.168.1.5", allowed_hosts: "", mac_address: "A1B2C3D4E5F6", host: "test.local"};
+  components = all();
+  components[4].man_cal = true;
+  for (let [width, colorScheme] of [[320, "light"], [390, "dark"], [768, "light"], [1280, "light"], [1280, "dark"]]) {
+    p = await open(`${dev}/`, true, {viewport: {width, height: 800}, colorScheme});
+    await p.waitForSelector(".tile");
+    for (let id of ["control", "devices", "homekit", "network", "security", "system"]) {
+      await p.goto(`${dev}/#${id}`);
+      await wait(100);
+      await p.evaluate(() => document.querySelectorAll("details").forEach((d) => d.open = true));
+      if (id == "homekit") {
+        await p.click("#f-code");
+        await p.waitForSelector("#qrcode svg");
+      }
+      await wait(100);
+      let wide = await p.evaluate(() => [...document.querySelectorAll("body *:not(svg *)")].filter((e) => {
+        let r = e.getBoundingClientRect();
+        return r.width && !e.closest(".side") && (r.right > innerWidth + 1 || r.left < -1);
+      }).map((e) => e.id || e.className || e.nodeName));
+      check(`${id} fits into ${width} px`, wide.length == 0, wide);
+      await shot(p, `${id}-${width}-${colorScheme}`);
+    }
+    check("no errors", p.errors.length == 0, p.errors);
+    await p.context().close();
+  }
   await browser.close();
   console.log(failed ? `${failed} failed` : "All good");
   process.exit(failed ? 1 : 0);

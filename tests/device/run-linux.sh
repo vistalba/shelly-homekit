@@ -14,6 +14,7 @@ case $MODEL in
   *) TESTS="http garage_door pairing" ;;
 esac
 URL=http://127.0.0.1:8080
+case $TESTS in *pairing*) "$PYTHON" tests/device/srp_fix.py ;; esac
 TMP=$(mktemp -d)
 trap 'docker rm -f shelly-linux >/dev/null 2>&1; docker run --rm -v "$TMP:/r" --entrypoint rm "$IMAGE" -rf /r/fs /r/app.elf; rm -rf "$TMP"' EXIT
 IMAGE=$(cat vendor/mongoose-os/platforms/ubuntu/sdk.version)

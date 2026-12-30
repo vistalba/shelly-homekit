@@ -95,8 +95,9 @@ Everything is done in the web interface of the device.
 
 #### From an earlier version of Shelly-HomeKit
 
-Open the web interface, choose the file for your device in "Firmware" and upload it. Settings and HomeKit pairing are
-kept. From then on the device finds new versions by itself.
+Open the web interface and choose the file for your device: "Settings" → "System" → "Firmware" → "Advanced" →
+"Install a file" (before 2.19.0: "Firmware" → "Upload"). Settings and HomeKit pairing are kept. From then on the device
+finds new versions by itself.
 
 `http://A.B.C.D/ota?url=<address of the file>` does the same with a file from a web server. Your browser downloads it,
 so the server has to allow that ([CORS](https://developer.mozilla.org/docs/Web/HTTP/Guides/CORS)). You have to log in
@@ -116,23 +117,26 @@ if there is a password, and to confirm the address because other web sites can l
 
 #### Back to stock firmware
 
-Use "Revert to Stock" in the web interface: "From Shelly" installs the latest version, "From mirror" a copy that can be
+"Settings" → "System" → "Firmware" → "Advanced" in the web interface: "From Shelly" installs the latest version, "From mirror" a copy that can be
 older. If the latest one is rejected as "too big" on a Gen 3 device, use the one from the mirror.
 
 ### WiFi setup
 
 A device without WiFi settings opens a hotspot named after its model and ID, e.g. `shelly1-A1B2C3`. The password is
 **`shelly-homekit`**, the web interface is at http://192.168.33.1. Everyone can read this password here, please set your own
-one under "WiFi Settings", "AP". The web interface reminds you until you have done so.
+one: "Settings" → "Network" → "Hotspot". The web interface reminds you until you have done so.
+
+The web interface of a new device asks for your WiFi, a password and a name. The password protects the web interface and
+is used for the hotspot from then on.
 
 The hotspot is turned off 15 minutes after power on, or after it was last used. To turn it on again, disconnect the
-device from power for a moment. If you want to use it all the time, turn on "Enable permanently".
+device from power for a moment. If you want to use it all the time, turn on "Enable permanently" in the same place.
 
 ### Access to the web interface
 
 Set a password in the web interface, without it anyone in your network can control the device.
 
-Requests from other web sites that you have open in the browser are rejected, except for basic information (`Shelly.GetInfo`: name, model, version), which tools use to find devices. Without a password the device can only be accessed by its IP address, a name without dots or a name in a local domain (`.local`, `.lan`, `.home`, `.home.arpa`, `.internal`, `.intra`, `.corp`, `.localdomain`, `.private`, `.fritz.box`). To allow other names of the device, e.g. those of a reverse proxy, or a dashboard on another web site, add them to "Allowed Hosts" in the security settings or use RPC:
+Requests from other web sites that you have open in the browser are rejected, except for basic information (`Shelly.GetInfo`: name, model, version), which tools use to find devices. Without a password the device can only be accessed by its IP address, a name without dots or a name in a local domain (`.local`, `.lan`, `.home`, `.home.arpa`, `.internal`, `.intra`, `.corp`, `.localdomain`, `.private`, `.fritz.box`). To allow other names of the device, e.g. those of a reverse proxy, or a dashboard on another web site, add them to "Allowed hosts" under "Settings" → "Security" or use RPC:
 
 ```
 curl http://192.168.1.10/rpc/Shelly.SetConfig -d '{"config": {"allowed_hosts": "dashboard.example.com,*.home.example.com"}}'

@@ -1,20 +1,3 @@
-/*
- * Copyright (c) Shelly-HomeKit Contributors
- * All rights reserved
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *     http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- */
-
 // Options.
 const maxAuthAge = 24 * 60 * 60;
 const updateCheckInterval = 24 * 60 * 60;
@@ -22,23 +5,46 @@ const updateCheckRetryInterval = 60 * 60;
 // Branch "updates" of the repository, created by the release workflow.
 const updateInfoURL =
     "https://raw.githubusercontent.com/vistalba/shelly-homekit/updates/update.json";
-// Every second while something is going on, see isActive().
+const releasesURL = "https://github.com/vistalba/shelly-homekit/releases";
+const wikiURL = "https://github.com/mongoose-os-apps/shelly-homekit/wiki/";
+// Every second while something is going on, see isRefreshNeeded().
 const uiRefreshInterval = 1;
 const uiIdleRefreshInterval = 5;
 const uiActiveTimeMs = 10000;
 const rpcRequestTimeoutMs = 10000;
+const defaultAPPass = "shelly-homekit";
 
-// Globals.
+// Globals. What is shown depends only on these, see draw().
 let lastInfo = null;
 let infoLevel = 0;
 let host = null;
 let socket = null;
 let isConnected = false;
 
+let route = "control";
+let edits = {};   // Changed settings that are not saved yet, by key.
+let errors = {};  // Messages about them.
+let fields = {};  // Settings that are visible, collected while drawing.
+let opened = {};  // "Advanced" parts that are open.
+let held = {};  // Values that the user has just set, until the device has them.
+let seen = {};  // Pictures that have been drawn before.
+let setupCode = null;
+let setupDone = null;
+let loginNeeded = false;
+let loginFailed = false;
+let loginBusy = false;
+let loginPass = "";  // Only until it has been used.
+let disconnected = false;
+let saving = false;
+let update = {text: "", busy: false};  // State of firmware update.
+let revertText = "";
+
 let pauseAutoRefresh = false;
 let pendingGetInfo = false;
 let updateInProgress = false;
 let lastFwBuild = "";
+let lastComponents = [];
+let lastComponentsTime = 0;
 let lastRefresh = 0;
 let lastUserAction = 0;
 let otaURL = null;  // From /ota?url=, waits for confirmation.
@@ -46,7 +52,6 @@ let otaURL = null;  // From /ota?url=, waits for confirmation.
 let pendingRequests = {};
 
 let nextRequestID = Math.ceil(Math.random() * 10000);
-let authRequired = false;
 
 const authInfoKey = "auth_info";
 const authUser = "admin";
@@ -54,85 +59,1815 @@ let authRealm = null;
 let rpcAuth = null;
 
 // Keep in sync with shelly::Component::Type.
-class Component_Type {
-  static kSwitch = 0;
-  static kOutlet = 1;
-  static kLock = 2;
-  static kStatelessSwitch = 3;
-  static kWindowCovering = 4;
-  static kGarageDoorOpener = 5;
-  static kDisabledInput = 6;
-  static kMotionSensor = 7;
-  static kOccupancySensor = 8;
-  static kContactSensor = 9;
-  static kDoorbell = 10;
-  static kLightBulb = 11;
-  static kTemperatureSensor = 12;
-  static kLeakSensor = 13;
-  static kSmokeSensor = 14;
-  static kCarbonMonoxideSensor = 15;
-  static kCarbonDioxideSensor = 16;
-  static kMax = 17;
-};
+const kSwitch = 0, kOutlet = 1, kLock = 2, kStatelessSwitch = 3,
+      kWindowCovering = 4, kGarageDoorOpener = 5, kDisabledInput = 6,
+      kMotionSensor = 7, kOccupancySensor = 8, kContactSensor = 9,
+      kDoorbell = 10, kLightBulb = 11, kTemperatureSensor = 12,
+      kLeakSensor = 13, kSmokeSensor = 14, kCarbonMonoxideSensor = 15,
+      kCarbonDioxideSensor = 16;
 
 // Keep in sync with shelly::LightBulbController::BulbType.
-class LightBulbController_BulbType {
-  static kWhite = 0;
-  static kCCT = 1;
-  static kRGBW = 2;
-  static kMax = 3;
+const kBulbCCT = 1, kBulbRGBW = 2;
+
+function el(id) {
+  return document.getElementById(id);
+}
+
+// Everything that comes from the device has to be escaped.
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}
+
+function errText(err) {
+  return `${(err && err.message) || err}`;
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+let toastTimer = null;
+function toast(text) {
+  el("toast").textContent = text;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el("toast").textContent = "", 5000);
+}
+
+// Resolves to false if cancelled.
+function ask(title, text, yes) {
+  let d = el("dlg");
+  el("dlg_title").textContent = title;
+  el("dlg_text").textContent = text;
+  el("dlg_yes").textContent = yes;
+  return new Promise((resolve) => {
+    let ok = false;
+    el("dlg_yes").onclick = () => {
+      ok = true;
+      d.close();
+    };
+    el("dlg_no").onclick = () => d.close();
+    d.onclose = () => resolve(ok);
+    d.showModal();
+    el("dlg_no").focus();
+  });
+}
+
+// Changes only what is different, so that focus, selection and movement of
+// pictures are kept although everything is drawn again with every poll.
+function morph(a, b) {
+  let bc = [...b.childNodes];
+  bc.forEach((y, i) => {
+    let x = a.childNodes[i];
+    if (!x) {
+      a.appendChild(y);
+    } else if (
+        x.nodeName != y.nodeName || x.id != y.id ||
+        (x.dataset && x.dataset.d !== y.dataset.d)) {
+      a.replaceChild(y, x);
+    } else if (x.nodeType != 1) {
+      if (x.data !== y.data) x.data = y.data;
+    } else if (!x.dataset || x.dataset.keep === undefined) {
+      for (let at of [...x.attributes]) {
+        // Parts are opened by the user before we are told about it.
+        if (!y.hasAttribute(at.name) && at.name != "open") {
+          x.removeAttribute(at.name);
+        }
+      }
+      for (let at of [...y.attributes]) {
+        if (x.getAttribute(at.name) !== at.value && at.name != "open") {
+          x.setAttribute(at.name, at.value);
+        }
+      }
+      morph(x, y);
+      if (x.type == "checkbox") {
+        x.checked = y.checked;
+      } else if (
+          (x.nodeName == "INPUT" || x.nodeName == "SELECT") &&
+          x.type != "file" && x.value !== y.value &&
+          !(x === document.activeElement && !x.dataset.p &&
+            x.nodeName == "INPUT")) {
+        x.value = y.value;
+      }
+    }
+  });
+  while (a.childNodes.length > bc.length) a.removeChild(a.lastChild);
+}
+
+function setHTML(e, html) {
+  if (e.lastHTML === html && !e.stale) return;
+  e.lastHTML = html;
+  e.stale = false;
+  let t = document.createElement("template");
+  t.innerHTML = html;
+  morph(e, t.content);
+}
+
+/* Settings. Keys are "g.<name>" for the device, "<type>-<id>.<name>" for
+ * components, names are those of Shelly.GetInfoExt where possible. */
+
+function compKey(cd) {
+  return `${cd.type}-${cd.id}`;
+}
+
+function findComp(ck) {
+  return (lastInfo.components || []).find((cd) => compKey(cd) == ck);
+}
+
+// Value that the device has.
+function deviceValue(key, scale) {
+  let i = key.indexOf("."), ck = key.slice(0, i), name = key.slice(i + 1);
+  let v;
+  if (ck != "g") {
+    let cd = findComp(ck);
+    v = cd ? cd[name] : undefined;
+    if (name == "state_led_en") v = (v == 1);
+    if (name == "valve_type" && v < 0) v = 0;
+  } else if (/^(wifi_pass|wifi1_pass|wifi_ap_pass|pass\w*)$/.test(name)) {
+    v = "";  // Never known here.
+  } else if (/^wifi1?_ip_en$/.test(name)) {
+    v = !!lastInfo[name.replace("_en", "")];
+  } else if (name == "hap_max_sessions") {
+    v = lastInfo.hap_ip_conns_max;
+  } else {
+    v = lastInfo[name];
+  }
+  if (v === undefined || v === null) v = "";
+  return scale && v !== "" ? v / scale : v;
+}
+
+function val(key, scale) {
+  return key in edits ? edits[key] : deviceValue(key, scale);
+}
+
+function setEdit(key, value) {
+  let f = fields[key] || {};
+  if (String(deviceValue(key, f.scale)) === String(value)) {
+    delete edits[key];
+  } else {
+    edits[key] = value;
+  }
+  delete errors[key];
+  let m = key.match(/^g\.(wifi1?)_ssid$/);
+  if (m) {
+    // A network that has been entered is meant to be used.
+    let en = `g.${m[1]}_en`;
+    if (value === deviceValue(key)) {
+      delete edits[en];
+    } else if (deviceValue(en) === !!value) {
+      delete edits[en];
+    } else {
+      edits[en] = !!value;
+    }
+  }
+}
+
+const toggle = (key, label, hint) => ({key, label, hint, kind: "toggle"});
+const select = (key, label, options, hint) =>
+    ({key, label, options, hint, kind: "select"});
+const number = (key, label, unit, min, max, more) =>
+    ({key, label, unit, min, max, kind: "number", ...more});
+const text = (key, label, more) => ({key, label, kind: "text", ...more});
+const password = (key, label, more) =>
+    ({key, label, kind: "password", ...more});
+const info = (label, value, id, hint) =>
+    ({label, value, id, hint, kind: "info"});
+const button = (label, name, action, more) =>
+    ({label, name, action, kind: "button", ...more});
+const name = (ck) =>
+    text(`${ck}.name`, "Name", {required: "Please enter a name.", max: 64});
+
+function fieldHTML(f) {
+  if (!f) return "";
+  let id = f.id || `f-${(f.key || f.action).replace(/[^a-z0-9_-]/gi, "-")}`;
+  let hint = f.hint ? `<small id="${id}-h">${esc(f.hint)}</small>` : "";
+  let label = `<label for="${id}">${esc(f.label)}</label>`;
+  if (f.kind == "info") {
+    return `<div class="f info"><span>${esc(f.label)}</span>
+      <span class="val" id="${id}">${f.html || esc(f.value)}</span>${
+        hint}</div>`;
+  }
+  if (f.kind == "button") {
+    return `<div class="f tog"><span>${esc(f.label)}</span>
+      <button id="${id}" data-a="${f.action}" class="${f.cls || ""}" ${
+        f.disabled ? "disabled" : ""}>${esc(f.name)}</button>${hint}</div>`;
+  }
+  fields[f.key] = f;
+  let v = val(f.key, f.scale);
+  let err = errors[f.key];
+  let attrs = `id="${id}" data-k="${f.key}" ${
+      hint ? `aria-describedby="${id}-h"` :
+             ""} ${err ? `aria-invalid="true"` : ""}`;
+  if (err) {
+    hint += `<span class="err" role="alert">${esc(err)}</span>`;
+  }
+  if (f.kind == "toggle") {
+    return `<div class="f tog">${label}<span class="sw">
+      <input type="checkbox" ${attrs} ${v ? "checked" : ""}><i></i></span>
+      ${hint}</div>`;
+  }
+  if (f.kind == "select") {
+    let options = f.options.filter((o) => o);
+    if (!options.some((o) => String(o[0]) == String(v))) {
+      options.unshift([v, `${v}`]);
+    }
+    return `<div class="f">${label}<select ${attrs}>${
+        options
+            .map(
+                (o) => `<option value="${esc(o[0])}" ${
+                    String(o[0]) == String(v) ? "selected" :
+                                                ""}>${esc(o[1])}</option>`)
+            .join("")}</select>${hint}</div>`;
+  }
+  if (f.kind == "number") {
+    return `<div class="f">${label}<span class="num"><input type="number"
+      inputmode="decimal" step="any" ${attrs} value="${esc(v)}">${
+        esc(f.unit)}</span>${hint}</div>`;
+  }
+  let pw = (f.kind == "password");
+  return `<div class="f">${label}<input type="${pw ? "password" : "text"}"
+    autocomplete="${pw ? f.auto || "new-password" : "off"}"
+    autocapitalize="off" spellcheck="false" ${attrs} value="${esc(v)}"
+    placeholder="${esc(f.placeholder || "")}">${hint}</div>`;
+}
+
+function groupHTML(key, title, main, advanced, help) {
+  // Those that are not visible are collected too.
+  let adv = (advanced || []).filter((f) => f).map(fieldHTML).join("");
+  return `<section><div class="head"><h3>${esc(title)}</h3>${
+      help ? `<a href="${wikiURL}${help}" target="_blank">Help</a>` :
+             ""}</div>${main.map(fieldHTML).join("")}${
+      adv ? `<details data-d="${key}" ${opened[key] ? "open" : ""}>
+        <summary>Advanced</summary>${adv}</details>` :
+            ""}</section>`;
+}
+
+const inModes = [
+  [0, "Momentary: every press toggles"],
+  [1, "Toggle: follows the position"],
+  [2, "Edge: every change toggles"],
+  [3, "Detached: does not switch"],
+  [4, "Activation: turns on, restarts auto off"],
+  [5, "Edge (both inputs)"],
+  [6, "Activation (both inputs)"],
+  [7, "Activation once: does not restart auto off"],
+];
+
+const inputTypes = [
+  [kDisabledInput, "Not used"],
+  [kStatelessSwitch, "Button"],
+  [kMotionSensor, "Motion sensor"],
+  [kOccupancySensor, "Occupancy sensor"],
+  [kContactSensor, "Contact sensor"],
+  [kDoorbell, "Doorbell"],
+  [kLeakSensor, "Leak sensor"],
+  [kSmokeSensor, "Smoke sensor"],
+  [kCarbonMonoxideSensor, "Carbon monoxide sensor"],
+  [kCarbonDioxideSensor, "Carbon dioxide sensor"],
+];
+
+function autoOffFields(k) {
+  let secs = parseFloat(val(`${k}.auto_off_delay`)) || 0;
+  return [
+    toggle(`${k}.auto_off`, "Turn off automatically"),
+    val(`${k}.auto_off`) ?
+        number(
+            `${k}.auto_off_delay`, "Turn off after", "seconds", 0.01,
+            2147483.647, {hint: secs >= 120 ? `= ${durationStr(secs)}` : ""}) :
+        null,
+  ];
+}
+
+function inputField(k, cd, extra) {
+  if (!(cd.in_mode >= 0)) return null;
+  return select(
+      `${k}.in_mode`, "Wall switch",
+      inModes.filter((m) => extra || (m[0] != 5 && m[0] != 6)));
+}
+
+const initialField = (k, cd) => select(`${k}.initial`, "After a power cut", [
+  [0, "Off"],
+  [1, "On"],
+  [2, "Last state"],
+  cd.in_mode >= 0 ? [3, "Position of the switch"] : null,
+]);
+
+// Returns title, settings, advanced settings and page of the wiki.
+function compSettings(cd) {
+  let k = compKey(cd), v = (n) => val(`${k}.${n}`);
+  let title = cd.name || compTitle(cd);
+  switch (cd.type) {
+    case kSwitch:
+    case kOutlet:
+    case kLock: {
+      let type = Number(v("svc_type")), mode = Number(v("in_mode"));
+      let hasInput = (cd.in_mode >= 0);
+      // If the input is an accessory of its own, it is inverted there.
+      let separate =
+          (hasInput && (mode == 3 || (mode == 0 && v("homekit_button"))));
+      return [
+        title,
+        [
+          name(k),
+          select(
+              `${k}.svc_type`, "Shown in Home as",
+              [
+                [0, "Switch"],
+                [1, "Outlet"],
+                [2, "Lock"],
+                [3, "Valve"],
+                [-1, "Not at all"],
+              ]),
+          type == 3 ? select(
+                          `${k}.valve_type`, "Kind of valve",
+                          [[0, "Generic valve"], [1, "Irrigation"]]) :
+                      null,
+          inputField(k, cd, cd.hdim),
+          hasInput && mode == 0 ?
+              toggle(
+                  `${k}.homekit_button`, "Also a button in HomeKit",
+                  "A short press toggles the output, double and long presses are for scenes.") :
+              null,
+          separate && type == 2 ?
+              toggle(
+                  `${k}.lock_doorbell`, "Doorbell with lock",
+                  "If the input is a doorbell, the lock is shown in its notifications. The doorbell has to be set up again in Home.") :
+              null,
+          ...autoOffFields(k),
+        ],
+        [
+          initialField(k, cd),
+          hasInput && !separate ?
+              toggle(
+                  `${k}.in_inverted`, "Invert input",
+                  "For a contact that is normally closed.") :
+              null,
+          toggle(
+              `${k}.out_inverted`, "Invert output",
+              "Relay is off when the switch is on."),
+          cd.type != kLock && type != 2 ?
+              toggle(
+                  `${k}.hk_state_inverted`, "Invert state in HomeKit",
+                  "Home shows the opposite, buttons and relay stay the same.") :
+              null,
+          cd.state_led_en >= 0 ?
+              toggle(`${k}.state_led_en`, "LED shows state") :
+              null,
+        ],
+        "Switch-Settings",
+      ];
+    }
+    case kLightBulb:
+      return [
+        title,
+        [
+          name(k),
+          inputField(k, cd, false),
+          number(
+              `${k}.transition_time`, "Fade time", "seconds", 0, 10,
+              {scale: 1000}),
+          ...autoOffFields(k),
+        ],
+        [
+          initialField(k, cd),
+          cd.in_mode >= 0 && v("in_mode") != 3 ?
+              toggle(
+                  `${k}.in_inverted`, "Invert input",
+                  "For a contact that is normally closed.") :
+              null,
+          cd.hap_optional !== 0 ?
+              toggle(`${k}.svc_hidden`, "Hide in the Home app") :
+              null,
+        ],
+        "RGB-Settings",
+      ];
+    case kWindowCovering: {
+      let slats = v("slat_en");
+      return [
+        title,
+        [
+          name(k),
+          select(
+              `${k}.display_type`, "Shown in Home as",
+              [
+                [0, "Roller shutter"],
+                [1, "Window"],
+                lastInfo.gdo_avail || cd.display_type == 2 ?
+                    [2, "Garage door"] :
+                    null,
+              ]),
+          v("man_cal") ?
+              number(`${k}.move_time_ms`, "Movement time", "seconds", 1, 300, {
+                scale: 1000,
+                hint:
+                    "Time to close it completely, from the moment the relay turns on.",
+              }) :
+              button(
+                  cd.cal_done ? `Calibrated: ${cd.move_time_ms / 1000} s, ${
+                                    cd.move_power} W` :
+                                "Not calibrated",
+                  isCalibrating(cd) ? "In progress" : "Calibrate", "calibrate",
+                  {
+                    id: `cal-${k}`,
+                    hint: "It moves up and down completely.",
+                    disabled: isCalibrating(cd) || cd.man_cal,
+                    cls: cd.cal_done ? "" : "pri",
+                  }),
+          toggle(
+              `${k}.man_cal`, "Manual calibration",
+              "If the automatic one does not work, e.g. because the motor needs very little power."),
+          // Only this type of accessory has slats in HomeKit.
+          v("display_type") == 0 ?
+              toggle(`${k}.slat_en`, "Slat control", "For venetian blinds.") :
+              null,
+          ...(v("display_type") == 0 && slats ?
+                  [
+                    number(
+                        `${k}.slat_open_time_ms`, "Open time of slats",
+                        "seconds", 0.5, 30, {scale: 1000}),
+                    number(
+                        `${k}.slat_close_time_ms`, "Close time of slats",
+                        "seconds", 0.5, 30, {scale: 1000}),
+                    toggle(
+                        `${k}.slat_retain`, "Retain slat position",
+                        "After moving to another position, slats turn to where they were before."),
+                  ] :
+                  []),
+        ],
+        [
+          select(
+              `${k}.in_mode`, "Wall switch",
+              [
+                [0, "Separate, momentary"],
+                [1, "Separate, toggle"],
+                [2, "Single"],
+                [3, "Detached: does not move it"],
+              ]),
+          toggle(`${k}.swap_inputs`, "Swap inputs"),
+          toggle(
+              `${k}.swap_outputs`, "Swap outputs",
+              "If it moves in the wrong direction."),
+          ...(v("display_type") == 0 && slats ?
+                  [
+                    number(`${k}.slat_step`, "Slat step", "%", 1, 100, {
+                      int: true,
+                      hint:
+                          "Separate, momentary: a short press turns slats by one step, a long press moves the cover.",
+                    }),
+                    toggle(
+                        `${k}.slat_precise`, "Precise slat position",
+                        "If almost closed, close completely before turning slats. More accurate but slower."),
+                  ] :
+                  []),
+        ],
+        "Roller-Shutter-Settings",
+      ];
+    }
+    case kGarageDoorOpener:
+      return [
+        title,
+        [
+          name(k),
+          number(`${k}.move_time`, "Movement time", "seconds", 10, 300, {
+            int: true,
+            hint:
+                "How long the door needs to open or close completely. A little too long is better than too short.",
+          }),
+          toggle(
+              `${k}.open_stop`, "Stop while opening",
+              "What your opener does if it is triggered while the door opens. On: it stops, the next pulse closes. Off: it closes immediately."),
+          v("out_mode") != 1 ?
+              toggle(
+                  `${k}.close_stop`, "Stop while closing",
+                  "The same while the door closes. On: it stops, the next pulse opens. Off: it opens immediately.") :
+              null,
+        ],
+        [
+          select(
+              `${k}.close_sensor_mode`, "Sensor for closed",
+              [[0, "Normally closed"], [1, "Normally open"]]),
+          cd.open_sensor_mode >= 0 ?
+              select(
+                  `${k}.open_sensor_mode`, "Sensor for open",
+                  [
+                    [2, "None"],
+                    [0, "Normally closed"],
+                    [1, "Normally open"],
+                  ]) :
+              null,
+          toggle(`${k}.sensor_swap`, "Swap inputs", "The two sensors."),
+          cd.out_mode >= 0 ? select(
+                                 `${k}.out_mode`, "Outputs",
+                                 [
+                                   [0, "One (output 1)"],
+                                   [2, "One (output 2)"],
+                                   [1, "Two, one for each direction"],
+                                 ]) :
+                             null,
+          number(
+              `${k}.pulse_time_ms`, "Pulse length", "ms", 20, 10000,
+              {int: true}),
+        ],
+        "Garage-Door-Opener-Settings",
+      ];
+    case kTemperatureSensor:
+      return [
+        title,
+        [
+          name(k),
+          cd.unit == 2 ? null :
+                         select(`${k}.unit`, "Unit", [[0, "°C"], [1, "°F"]]),
+          number(
+              `${k}.offset`, "Correction", cd.unit == 2 ? "%" : "°C", -100, 100,
+              {scale: 100, hint: "Is added to the measured value."}),
+        ],
+        [
+          cd.unit == 2 ? null :
+                         number(
+                             `${k}.update_interval`, "Measure every", "seconds",
+                             1, 1000, {int: true}),
+        ],
+        "Sensor-Settings",
+      ];
+    case kDisabledInput:
+      return [
+        title,
+        [select(`${k}.type`, "Used as", inputTypes)],
+        [],
+        "Input-Switch-Settings",
+      ];
+    case kStatelessSwitch:
+    case kDoorbell:
+      return [
+        title,
+        [
+          name(k),
+          select(`${k}.type`, "Used as", inputTypes),
+          select(
+              `${k}.in_mode`, "Kind of switch",
+              [
+                [0, "Momentary"],
+                [1, "Toggle, on = off = single press"],
+                [2, "Toggle, on = single, off = double"],
+              ]),
+        ],
+        [toggle(
+            `${k}.inverted`, "Invert input",
+            "For a contact that is normally closed.")],
+        "Input-Switch-Settings",
+      ];
+    default:
+      if (!sensorNames[cd.type]) return null;
+      return [
+        title,
+        [
+          name(k),
+          select(`${k}.type`, "Used as", inputTypes),
+          select(
+              `${k}.in_mode`, "Signal",
+              [
+                [0, "Level: as long as the input is on"],
+                [1, "Pulse: for some time after it was on"],
+              ]),
+          v("in_mode") == 1 ? number(
+                                  `${k}.idle_time`, "Idle time", "seconds", 1,
+                                  10000, {int: true}) :
+                              null,
+        ],
+        [toggle(
+            `${k}.inverted`, "Invert input",
+            "For a contact that is normally closed.")],
+        "Input-Switch-Settings",
+      ];
+  }
+}
+
+const sensorNames = {
+  [kMotionSensor]: "Motion",
+  [kOccupancySensor]: "Occupancy",
+  [kContactSensor]: "Contact",
+  [kLeakSensor]: "Leak",
+  [kSmokeSensor]: "Smoke",
+  [kCarbonMonoxideSensor]: "Carbon monoxide",
+  [kCarbonDioxideSensor]: "Carbon dioxide",
 };
 
-function el(container, id) {
-  if (id === undefined) {
-    id = container;
-    container = document;
+function compTitle(cd) {
+  switch (cd.type) {
+    case kWindowCovering:
+      return "Cover";
+    case kGarageDoorOpener:
+      return "Garage door";
+    case kLightBulb:
+      return `Light ${cd.id}`;
+    case kTemperatureSensor:
+      return `Sensor ${cd.id}`;
+    case kSwitch:
+    case kOutlet:
+    case kLock:
+      return `Switch ${cd.id}`;
   }
-  return container.querySelector(`#${id}`);
+  return `Input ${cd.id}`;
 }
 
-function checkName(name) {
-  return !!name.match(/^[a-z0-9\-]{1,63}$/i)
+function modeField() {
+  let m = lastInfo.model, options;
+  if (m.endsWith("RGBW2") || m.endsWith("RGBWPM")) {
+    options = [
+      m.endsWith("RGBW2") ? null : [0, "Switch"],
+      [3, "RGB"],
+      [4, "RGBW"],
+      [5, "RGB + white"],
+      [6, "White with colour temperature"],
+      [7, "White"],
+    ];
+  } else {
+    options = [[0, "Switch"]];
+  }
+  if (lastInfo.wc_avail) options.push([1, "Roller shutter"]);
+  if (lastInfo.gdo_avail) options.push([2, "Garage door"]);
+  if (options.length < 2) return null;
+  return select(
+      "g.sys_mode", "Used as", options,
+      "The device restarts its accessories. They may have to be sorted into rooms again in the Home app.");
 }
 
-el("sys_save_btn").onclick = function() {
-  if (!checkName(el("sys_name").value)) {
-    alert(
-        "Name must be between 1 and 63 characters " +
-        "and consist of letters, numbers or dashes ('-')");
+const deviceNameField = () => text("g.name", "Name", {
+  check: (v) => /^[a-z0-9\-]{1,63}$/i.test(v) ?
+      "" :
+      "1 to 63 letters, numbers or dashes.",
+  hint: `Also its address: http://${val("g.name")}.local`,
+});
+
+const ssidField = (n, label, more) => text(`g.${n}_ssid`, label, {
+  check: (v) => new Blob([v]).size > 32 ? "At most 32 characters." : "",
+  ...more,
+});
+
+function wifiPassField(n, label) {
+  let changed = `g.${n}_ssid` in edits;
+  return password(`g.${n}_pass`, label, {
+    placeholder: !changed && lastInfo[`${n}_pass`] ? "Unchanged" : "None",
+    hint: changed ? "Of the new network. Empty if it has none." : "",
+    check: (v) =>
+        v && (v.length < 8 || v.length > 63) ? "8 to 63 characters." : "",
+  });
+}
+
+const isIP = (v) =>
+    /^(\d{1,3}\.){3}\d{1,3}$/.test(v) && v.split(".").every((n) => n < 256);
+const ipField = (key, label, optional) => text(`g.${key}`, label, {
+  check: (v) => isIP(v) || (optional && !v) ?
+      "" :
+      "Please enter an address such as 192.168.1.1.",
+  placeholder: optional ? "From the router" : "",
+});
+
+function ipFields(n, label) {
+  return [
+    toggle(`g.${n}_ip_en`, label),
+    ...(val(`g.${n}_ip_en`) ?
+            [
+              ipField(`${n}_ip`, "IP address"),
+              ipField(`${n}_netmask`, "Netmask"),
+              ipField(`${n}_gw`, "Gateway", true),
+            ] :
+            []),
+    ipField(`${n}_nameserver`, "DNS server", true),
+  ];
+}
+
+const newPassCheck = (v) => v && v.length < 8 ?
+    "At least 8 characters." :
+    /[^\x20-\x7e]/.test(v) ?
+    "Only letters without accents, numbers and symbols." :
+    "";
+
+function apPassCheck(v) {
+  if (!v) return "";
+  if (v.length < 8 || v.length > 63) return "8 to 63 characters.";
+  if (v == defaultAPPass) {
+    return "Please choose another one, everyone knows this password.";
+  }
+  return "";
+}
+
+const pages = {
+  devices: () => groupHTML(
+                     "g", "This device", [deviceNameField(), modeField()], [],
+                     "General-Settings") +
+      lastInfo.components
+          .map((cd) => {
+            let s = compSettings(cd);
+            return s ? groupHTML(compKey(cd), s[0], s[1], s[2], s[3]) : "";
+          })
+          .join(""),
+
+  homekit: () => {
+    let conns = lastInfo.hap_running ?
+        `${lastInfo.hap_ip_conns_active} of ${lastInfo.hap_ip_conns_max}${
+            lastInfo.hap_ip_conns_pending ?
+                `, ${lastInfo.hap_ip_conns_pending} pending` :
+                ""}` :
+        "Server is not running";
+    let max = [];
+    for (let n = 2; n <= (lastInfo.hap_ip_conns_limit || 0); n++) {
+      max.push([n, n]);
+    }
+    let paired = lastInfo.hap_paired;
+    let code = "";
+    if (!paired && setupCode) {
+      code = `<div class="code"><div class="qr" id="qrcode" data-keep></div>
+        <div><small>Setup code</small><br><b id="setup_code">${
+          esc(setupCode.code)}</b></div></div>
+        <p class="dim pad">Open the Home app, choose “Add Accessory” and scan
+        the code.</p>`;
+    }
+    return groupHTML(
+               "hk", "Home app",
+               [
+                 info("Paired", paired ? "Yes" : "No", "hap_paired"),
+                 info("Connections", conns, "hap_conns"),
+                 paired        ? button("Remove pairing", "Remove", "unpair", {
+                   cls: "bad",
+                   hint:
+                       "Removes the device from the Home app. Rooms and automations of it are lost.",
+                        }) :
+                     setupCode ? null :
+                                 button(
+                                     "Add to the Home app", "Show setup code",
+                                     "code", {cls: "pri"}),
+               ],
+               [max.length ?
+                    select(
+                        "g.hap_max_sessions", "Maximum number of connections",
+                        max,
+                        "Each hub and each phone or computer at home uses one. Fewer need less memory. The device restarts.") :
+                    null],
+               "HomeKit-settings") +
+        (code ? `<section>${code}</section>` : "");
+  },
+
+  network: () => {
+    let i = lastInfo, second = !!val("g.wifi1_ssid");
+    let def = i.wifi_ap_def_pass;
+    let ssid =
+        (i.wifi_conn_ssid && i.wifi_conn_ssid != i.wifi_ssid ?
+             `, ${i.wifi_conn_ssid}` :
+             "");
+    return groupHTML(
+               "wifi", "WiFi",
+               [
+                 ssidField("wifi", "Network"),
+                 wifiPassField("wifi", "Password"),
+                 info("Status", (i.wifi_status || "-") + ssid, "wifi_status"),
+                 i.wifi_conn_ip ?
+                     info("IP address", i.wifi_conn_ip, "wifi_conn_ip") :
+                     null,
+                 i.wifi_conn_rssi ? info(
+                                        "Signal",
+                                        `${signalText(i.wifi_conn_rssi)} (${
+                                            i.wifi_conn_rssi} dBm)`,
+                                        "wifi_conn_rssi") :
+                                    null,
+               ],
+               [
+                 val("g.wifi_ssid") ? toggle("g.wifi_en", "Use this network") :
+                                      null,
+                 ...ipFields("wifi", "Fixed IP address"),
+                 ssidField("wifi1", "Second network", {
+                   placeholder: "None",
+                   hint: "Used if the first one is not available.",
+                 }),
+                 ...(second ?
+                         [
+                           wifiPassField(
+                               "wifi1", "Password of the second network"),
+                           toggle("g.wifi1_en", "Use the second network"),
+                           ...ipFields(
+                               "wifi1",
+                               "Fixed IP address in the second network"),
+                         ] :
+                         []),
+                 select(
+                     "g.wifi_sta_ps_mode", "Power saving",
+                     [[0, "Off"], [1, "A little"], [2, "Maximum"]],
+                     "Can delay the reaction of the device."),
+                 info("MAC address", i.mac_address || "-", "mac_address"),
+               ],
+               "WiFi-Settings") +
+        groupHTML(
+               "ap", "Hotspot",
+               [
+                 password("g.wifi_ap_pass", "Password", {
+                   check: apPassCheck,
+                   placeholder: def ? `Default: ${defaultAPPass}` :
+                       i.wifi_ap_pass ? "Unchanged" :
+                                        "None",
+                   hint: def ?
+                       "Everyone knows the default password. Please set your own one with 8 to 63 characters and write it down." :
+                       "8 to 63 characters.",
+                 }),
+                 toggle(
+                     "g.wifi_ap_en", "Enable permanently",
+                     "Off: only while WiFi is not configured, for 15 minutes after power on or the last use."),
+               ],
+               [ssidField("wifi_ap", "Name", {
+                 required: "Please enter a name.",
+               })]);
+  },
+
+  security: () =>
+      groupHTML(
+          "sec", "Password",
+          [
+            info(
+                "Status",
+                lastInfo.auth_en ? "Password is set" : "Not protected",
+                "auth_status",
+                lastInfo.auth_en ?
+                    "" :
+                    "Everyone in your network can operate and change this device."),
+            lastInfo.auth_en ? password(
+                                   "g.pass_old", "Current password",
+                                   {auto: "current-password"}) :
+                               null,
+            password("g.pass_new", "New password", {check: newPassCheck}),
+            password("g.pass_new2", "Repeat", {
+              check: (v) => v == val("g.pass_new") ?
+                  "" :
+                  "The passwords are not the same.",
+            }),
+            lastInfo.auth_en ? button("On this browser", "Log out", "logout") :
+                               null,
+          ],
+          [
+            lastInfo.auth_en ? button("Remove password", "Remove", "nopass", {
+              cls: "bad",
+              hint: "Enter the current password above first.",
+            }) :
+                               null,
+          ],
+          "Security-Settings") +
+      (lastInfo.allowed_hosts === undefined ?
+           "" :
+           groupHTML(
+               "hosts", "Access by other web sites",
+               [text("g.allowed_hosts", "Allowed hosts", {
+                 placeholder: "None",
+                 check: (v) => {
+                   let h = parseAllowedHosts(v);
+                   return h === null || h.length > 256 ?
+                       "Enter names or IP addresses separated by commas, e.g. dashboard.example.com or *.example.com." :
+                       "";
+                 },
+                 hint: "Other web sites that get full access to this device, separated by commas. Only for dashboards or a reverse proxy.",
+               })])),
+
+  system: () => {
+    let i = lastInfo, online = (i.wifi_conn_rssi && !i.failsafe_mode);
+    let device = [
+      info("Model", i.model, "model"),
+      info("Device ID", i.device_id, "device_id"),
+      i.host ? info("Host", i.host, "host") : null,
+      i.sys_temp !== undefined ?
+          info("Temperature", `${i.sys_temp} °C`, "sys_temp") :
+          null,
+      i.uptime !== undefined ?
+          info("Running for", durationStr(i.uptime), "uptime") :
+          null,
+      {
+        label: "Debug log",
+        kind: "info",
+        id: "debug_log",
+        html: `<a target="_blank" id="debug_link" href="http://${
+            esc(host)}/debug/log?follow=1">Open</a>`,
+      },
+      button("Restart", "Restart", "reboot"),
+      button("Factory settings", "Reset", "reset", {
+        cls: "bad",
+        hint: "Deletes all settings, also WiFi. The device opens its hotspot.",
+      }),
+    ];
+    return firmwareHTML(online) +
+        (updateInProgress ?
+             "" :
+             groupHTML("sys", "Device", device, [], "System-Settings"));
+  },
+};
+
+function firmwareHTML(online) {
+  let i = lastInfo, found = getVar("update_info");
+  let available =
+      (online && getVar("update_available") && found &&
+       isNewer(found.version, i.version));
+  let status = `<p id="update_status" class="dim pad" role="status">${
+      update.html || esc(update.text)}</p>`;
+  if (updateInProgress) {
+    return `<section><div class="head"><h3>Installing firmware</h3></div>
+      <div class="bar"><i style="width:${
+        update.busy ? update.percent || 3 : 100}%"></i></div>${status}
+      <p class="pad">${
+        update.busy ? "Do not disconnect the device from power." :
+                      "<button data-a=\"reload\">Back</button>"}</p></section>`;
+  }
+  let main = [
+    info("Installed", i.version, "version"),
+    available ?
+        button(`Version ${found.version} is available`, "Install", "update", {
+          cls: "pri",
+          hint: "Settings and pairing are kept.",
+          id: "update_btn"
+        }) :
+        online ? button(
+                     "Update", update.busy ? "Checking" : "Check", "check",
+                     {id: "update_btn", disabled: update.busy}) :
+                 null,
+  ];
+  let adv = [
+    info("Build", i.fw_build, "fw_build"),
+    button("Install a file", "Choose file", "file", {
+      hint: `ZIP for ${i.model}, do not unpack it.`,
+      id: "fw_file_btn",
+    }),
+    online ? button("Revert to stock firmware", "From Shelly", "stock", {
+      cls: "bad",
+      hint: `HomeKit does not work any more after that. ${revertText}`,
+    }) :
+             null,
+    online ? button("Older copy of stock firmware", "From mirror", "mirror", {
+      cls: "bad",
+      hint: "If Shelly cannot be reached.",
+    }) :
+             null,
+  ];
+  // In failsafe mode this is all there is.
+  if (i.failsafe_mode) opened.fw = true;
+  let notes =
+      (available ? `<p class="pad"><a href="${
+                       esc(found.notes)}" target="_blank">What is new in ${
+                       esc(found.version)}</a></p>` :
+                   "");
+  return groupHTML("fw", "Firmware", main, adv, "Firmware") +
+      (notes || update.text || update.html ?
+           `<section class="padtop">${notes}${status}</section>` :
+           "");
+}
+
+function signalText(rssi) {
+  return rssi > -60 ? "Very good" :
+      rssi > -70    ? "Good" :
+      rssi > -80    ? "Weak" :
+                      "Very weak";
+}
+
+function durationStr(d) {
+  let days = Math.floor(d / 86400), h = Math.floor(d / 3600) % 24;
+  let m = Math.floor(d / 60) % 60, s = Math.floor(d % 60);
+  let u = (n, w) => n ? `${n} ${w}${n == 1 ? "" : "s"}` : "";
+  let parts = [u(days, "day"), u(h, "hour"), u(m, "minute"), u(s, "second")];
+  return parts.filter((p) => p).slice(0, 2).join(", ") || "0 seconds";
+}
+
+/* Control */
+
+const powerIcon =
+    `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 3v8M6.3 6.8a8 8 0 1 0 11.4 0"/></svg>`;
+
+// Current state, or what the user has just set.
+function live(cd, name) {
+  let h = held[`${compKey(cd)}.${name}`];
+  return h && (h.pressed || Date.now() < h.until) ? h.value : cd[name];
+}
+
+function hold(key, value, pressed) {
+  held[key] = {value, pressed, until: Date.now() + 3000};
+}
+
+function isCalibrating(cd) {
+  return cd.state >= 10 && cd.state < 20;
+}
+
+function agoText(cd) {
+  return cd.last_ev_age > 0 ? `${durationStr(cd.last_ev_age)} ago` : "";
+}
+
+function powerText(cd) {
+  if (cd.apower === undefined || cd.apower === null) return "";
+  let e = cd.aenergy || 0;
+  e = (e < 1000 ? `${e.toFixed(1)} Wh` : `${(e / 1000).toFixed(2)} kWh`);
+  return `<span class="dim power_stats">${cd.apower.toFixed(1)} W, ${
+      e} in total</span>`;
+}
+
+// Door is moved to position "pos" (0 - closed) within "secs".
+function doorPicture(key, label, pos, secs) {
+  let lines =
+      [0, 1, 2, 3]
+          .map(
+              (y) => `<path d="M62 ${
+                  84 + y * 24}h196v3H62z" fill="#aab3c2"/><path d="M62 ${
+                  87 + y * 24}h196v2H62z" fill="#fff"/>`)
+          .join("");
+  return `<svg class="pic" viewBox="0 0 320 210" role="img" aria-label="${
+      esc(label)}"><rect width="320" height="210" fill="#b9dcf7"/><path d="M0 178h320v32H0z" fill="#8d949e"/><path d="M20 62 160 14l140 48z" fill="#8c3b2e"/><path d="M36 62h248v118H36z" fill="#f4efe6"/><path d="M36 62h248v9H36z" fill="#d8cfbf"/><path d="M62 84h196v96H62z" fill="#22262f"/><path d="M96 180v-28q2-6 10-7l14-19q4-5 12-5h56q8 0 12 5l14 19q8 1 10 7v28z" fill="#0a78ec"/><path d="M124 144l9-14q2-3 6-3h42q4 0 6 3l9 14z" fill="#cfe8ff"/><path d="M102 173h22v7h-22zM196 173h22v7h-22z" fill="#0b0d12"/><circle cx="110" cy="156" r="5" fill="#fff3c4"/><circle cx="210" cy="156" r="5" fill="#fff3c4"/><path d="M96 168h128v5H96z" fill="#0650a3"/><clipPath id="clip-${
+      key}"><path d="M62 84h196v96H62z"/></clipPath><g clip-path="url(#clip-${
+      key})"><g class="mv" style="transform:translateY(${
+      - pos * 0.9}px);transition-duration:${
+      secs}s"><path d="M62 84h196v96H62z" fill="#dfe4ec"/>${
+      lines}<path d="M150 166h20v4h-20z" fill="#5a6373"/></g><path d="M62 84h196v5H62z" fill="#0003"/></g></svg>`;
+}
+
+function coverPicture(key, label, pos, slat) {
+  let n = 12, p = 136 / n, s = "", t = (slat === null ? 0 : slat / 100);
+  for (let i = 0; i < n; i++) {
+    s += `<rect x="70" y="${
+        (32 + i * p + p * t * 0.42).toFixed(1)}" width="180" height="${
+        (p * (1 - t * 0.84) + 0.3).toFixed(1)}" fill="${
+        i % 2 ? "#c9cfda" : "#dde1e9"}"/>`;
+  }
+  return `<svg class="pic" viewBox="0 0 320 210" role="img" aria-label="${
+      esc(label)}"><rect width="320" height="210" fill="#e9e2d6"/><path d="M60 22h200v156H60z" fill="#fff"/><path d="M70 32h180v136H70z" fill="#a9d6f8"/><path d="M70 136q45-34 92-12t88-14v58H70z" fill="#4f9a5c"/><circle cx="214" cy="62" r="14" fill="#ffe08a"/><path d="M157 32h6v136h-6z" fill="#fff"/><clipPath id="clip-${
+      key}"><path d="M70 32h180v136H70z"/></clipPath><g clip-path="url(#clip-${
+      key})"><g class="mv" style="transform:translateY(${
+      (-pos * 1.36).toFixed(1)}px);transition-duration:1s">${
+      s}</g></g><path d="M60 14h200v18H60z" fill="#7b8494"/><path d="M52 178h216v10H52z" fill="#cfc5b4"/></svg>`;
+}
+
+function shelfPicture(label, color, light) {
+  return `<svg class="pic" viewBox="0 0 320 210" role="img" aria-label="${
+      esc(label)}"><rect width="320" height="210" fill="#23262f"/><g fill="${
+      color}" opacity="${
+      light}"><path d="M40 66h240v44H40zM40 138h240v42H40z" opacity=".55"/><path d="M40 66h240v8H40zM40 138h240v8H40z"/></g><path d="M30 56h260v10H30zM30 128h260v10H30zM30 180h260v10H30z" fill="#a8764b"/><path d="M58 84h12v44H58zM74 78h10v50H74zM88 90h14v38H88z" fill="#e6e8ee"/><path d="M106 86h10v42h-10z" fill="#0a78ec"/><path d="M214 104h34l-5 24h-24z" fill="#d9d3c7"/><path d="M231 104q-20-6-18-24 16 2 18 24 0-24 18-28 4 20-18 28z" fill="#4f9a5c"/><circle cx="76" cy="164" r="16" fill="#d9d3c7"/><path d="M180 150h58v30h-58z" fill="#e6e8ee"/></svg>`;
+}
+
+function slider(cd, name, label, min, max, step, suffix) {
+  let k = compKey(cd), v = live(cd, name);
+  return `<label for="r-${k}-${name}">${label}: ${v}${
+      suffix}<input type="range" id="r-${k}-${name}" data-c="${k}" data-p="${
+      name}" min="${min}" max="${max}" step="${step}" value="${v}"></label>`;
+}
+
+function tileHTML(cd) {
+  let k = compKey(cd), title = `<h3>${esc(cd.name || compTitle(cd))}</h3>`;
+  let act = (label, action, cls, disabled) =>
+      `<button id="${action}-${k}" data-a="${action}" data-c="${k}" class="${
+          cls || ""}" ${disabled ? "disabled" : ""}>${label}</button>`;
+  switch (cd.type) {
+    case kSwitch:
+    case kOutlet:
+    case kLock: {
+      let on = live(cd, "state");
+      return `<div class="tile" id="t-${k}">${title}<div class="row">
+        <div><div class="state">${on ? "On" : "Off"}</div>${powerText(cd)}</div>
+        <button class="power" id="switch-${k}" data-a="switch" data-c="${
+          k}" aria-pressed="${!!on}" aria-label="${
+          esc(cd.name || compTitle(cd))}">${powerIcon}</button></div></div>`;
+    }
+    case kLightBulb:
+      return lightHTML(cd, k, title);
+    case kGarageDoorOpener: {
+      let st = cd.cur_state;
+      let label = ["Open", "Closed", "Opening", "Closing", "Stopped"][st] ||
+          cd.cur_state_str;
+      // Pulse that the opener gets always is the same.
+      let next = "Move";
+      if (st == 0) next = "Close";
+      if (st == 1) next = "Open";
+      if (st == 2) next = cd.open_stop ? "Stop" : "Close";
+      if (st == 3) next = cd.close_stop && cd.out_mode != 1 ? "Stop" : "Open";
+      let moving = (st == 2 || st == 3);
+      let pos = [100, 0, 100, 0, 50][st], secs = moving ? cd.move_time : 0.5;
+      // Movement can only be shown from where the door has been.
+      if (!seen[k] && moving) pos = 50;
+      seen[k] = true;
+      return `<div class="tile big" id="t-${k}">${
+          doorPicture(k, `Garage door, ${label}`, pos, secs)}<div class="col">${
+          title}<div class="state">${esc(label)}</div><div class="btns">${
+          act(next, "door", "pri")}</div></div></div>`;
+    }
+    case kWindowCovering: {
+      let ready = (cd.cal_done || cd.man_cal), cur = cd.cur_pos, label;
+      let moving = (cd.state >= 20 && cd.state <= 25);
+      let slats = (cd.slat_en && cd.display_type == 0 && ready);
+      if (isCalibrating(cd)) {
+        label = "Calibrating";
+      } else if (cd.state == 100) {
+        label = "Error";
+      } else if (!ready) {
+        label = "Not calibrated";
+      } else if (moving && cd.tgt_pos != cur) {
+        label = (cd.tgt_pos > cur ? "Opening" : "Closing");
+      } else {
+        label = (cur == 0 ? "Closed" : cur == 100 ? "Open" : `${cur}% open`);
+      }
+      let pic =
+          (cd.display_type == 2 ?
+               doorPicture(k, label, cur, 1) :
+               coverPicture(
+                   k, label, cur, slats ? live(cd, "tgt_slat") : null));
+      return `<div class="tile big" id="t-${k}">${pic}<div class="col">${
+          title}<div><div class="state">${label}</div>${powerText(cd)}</div>${
+          ready ?
+              `<div class="btns">${act("Open", "open")}${
+                  act("Stop", "stop", "",
+                      !moving && !isCalibrating(cd))}${act("Close", "close")}
+              </div>${slider(cd, "tgt_pos", "Position", 0, 100, 1, "%")}${
+                  slats ? slider(cd, "tgt_slat", "Slats", 0, 100, 5, "%") :
+                          ""}` :
+              isCalibrating(cd) ?
+              act("Stop", "stop") :
+              `<button data-go="devices">Settings</button>`}</div></div>`;
+    }
+    case kTemperatureSensor: {
+      let v = cd.value, unit = ["°C", "°F", "%"][cd.unit] || "";
+      if (v !== undefined && cd.unit == 1) v = cel2far(v);
+      return `<div class="tile" id="t-${k}">${title}<div class="state">${
+          v === undefined ? "No value" : `${esc(v)} ${unit}`}</div></div>`;
+    }
+    case kStatelessSwitch:
+    case kDoorbell: {
+      let ev = ["Pressed once", "Pressed twice", "Long press"][cd.last_ev];
+      let ago = agoText(cd);
+      return `<div class="tile" id="t-${k}">${title}<div>
+        <div class="state">${ago ? esc(ev || cd.last_ev) : "Not used yet"}</div>
+        <span class="dim">${ago}</span></div></div>`;
+    }
+  }
+  if (!sensorNames[cd.type]) return "";
+  return `<div class="tile" id="t-${k}">${title}<div><div class="state">${
+      cd.state ?
+          "Detected" :
+          "Nothing detected"}</div><span class="dim">${sensorNames[cd.type]}${
+      agoText(cd) ? `, last ${agoText(cd)}` : ""}</span></div></div>`;
+}
+
+function lightHTML(cd, k, title) {
+  let on = live(cd, "state"), b = live(cd, "brightness");
+  let rgb = [255, 214, 140];
+  if (cd.bulb_type == kBulbCCT) {
+    rgb = colortemp2rgb(live(cd, "color_temperature"));
+  } else if (cd.bulb_type == kBulbRGBW) {
+    rgb = hsv2rgb(live(cd, "hue") / 360, live(cd, "saturation") / 100);
+  }
+  let color = `rgb(${rgb.map(Math.round).join(",")})`;
+  let label = (on ? `${b}%` : "Off"), controls = "";
+  controls += slider(cd, "brightness", "Brightness", 0, 100, 1, "%");
+  if (cd.bulb_type == kBulbCCT) {
+    controls += slider(
+        cd, "color_temperature", "Colour temperature", 50, 400, 1, " mired");
+  } else if (cd.bulb_type == kBulbRGBW) {
+    let chips = [
+      [28, "Warm"], [52, "Yellow"], [130, "Green"], [205, "Blue"], [330, "Pink"]
+    ];
+    controls +=
+        slider(cd, "hue", "Hue", 0, 360, 1, "°") +
+        slider(cd, "saturation", "Saturation", 0, 100, 1, "%") +
+        `<div class="chips">${
+            chips
+                .map(
+                    (c) => `<button data-a="hue" data-c="${k}" data-v="${
+                        c[0]}" aria-label="${c[1]}" aria-pressed="${
+                        live(cd, "hue") == c[0]}" style="background:hsl(${
+                        c[0]} 90% 58%)"></button>`)
+                .join("")}</div>`;
+  }
+  let sw = `<div class="row"><div><div class="state">${
+      cd.bulb_type ? `<i class="swatch" style="background:${color}"></i>` :
+                     ""}${label}</div>${powerText(cd)}</div><span class="sw">
+    <input type="checkbox" id="switch-${k}" data-a="switch" data-c="${
+      k}" aria-label="${esc(cd.name || compTitle(cd))}" ${
+      on ? "checked" : ""}><i></i></span></div>`;
+  // Several white channels do not need a picture each.
+  if (!cd.bulb_type) {
+    return `<div class="tile" id="t-${k}">${title}${sw}${controls}</div>`;
+  }
+  return `<div class="tile big" id="t-${k}">${
+      shelfPicture(
+          `Light, ${label}`, color,
+          on ? (0.12 + b / 125).toFixed(2) :
+               0)}<div class="col">${title}${sw}${controls}</div></div>`;
+}
+
+/* Page */
+
+const pageNames = {
+  devices: "Devices",
+  homekit: "HomeKit",
+  network: "Network",
+  security: "Security",
+  system: "System",
+};
+
+// What needs attention: text, name of button, page, "bad" if urgent.
+function getNotes() {
+  let i = lastInfo, n = [];
+  if (i.failsafe_mode) {
+    n.push(
+        ["Failsafe mode: the device does not work.", "Firmware", "system", 1]);
+    return n;
+  }
+  if (i.overheat_on) {
+    n.push(["The device is too hot, outputs are off.", "Details", "system", 1]);
+  }
+  let found = getVar("update_info");
+  if (i.wifi_conn_rssi && getVar("update_available") && found &&
+      isNewer(found.version, i.version)) {
+    n.push([`Version ${found.version} is available.`, "Update", "system"]);
+  }
+  if (!i.auth_en) {
+    n.push([
+      "No password: everyone in your network can operate this device.",
+      "Set password", "security"
+    ]);
+  }
+  if (i.wifi_ap_def_pass) {
+    n.push(
+        ["The hotspot still uses the default password.", "Change", "network"]);
+  }
+  if (!i.hap_paired) n.push(["Not in the Home app yet.", "Add", "homekit"]);
+  return n;
+}
+
+// A device without any network has just been unpacked or reset.
+function isNew() {
+  let i = lastInfo;
+  return !i.failsafe_mode && i.wifi_ssid === "" && !i.wifi1_ssid &&
+      !i.wifi_conn_rssi && !getVar("setup_skipped") && !updateInProgress;
+}
+
+function setupHTML() {
+  if (setupDone) {
+    return `<section class="login" id="setup_done"><h3>Done</h3>
+      <p class="pad">The device now connects to “${esc(setupDone.ssid)}”.
+      Connect to this network too, then open
+      <a href="http://${esc(setupDone.name)}.local/">http://${
+        esc(setupDone.name)}.local</a> to add it to the Home app.</p>
+      <p class="pad dim">Not there after a minute? The hotspot is still
+      available if the password of the WiFi was wrong. It turns off 15 minutes
+      after its last use.</p></section>`;
+  }
+  let sec = (title, html) => `<section><h3>${title}</h3>${html}</section>`;
+  return `<div class="page setup"><p>You are connected to the hotspot of a new
+    device. Three things, then it is ready.</p>${
+      sec("1. Connect to your WiFi",
+          fieldHTML(ssidField(
+              "wifi", "Network",
+              {required: "Please enter the name of your network."})) +
+              fieldHTML(password("g.wifi_pass", "Password", {
+                check: (v) => v && (v.length < 8 || v.length > 63) ?
+                    "8 to 63 characters." :
+                    "",
+              })))}${
+      sec("2. Protect it", fieldHTML(password("g.pass_new", "Password", {
+            check: (v) => newPassCheck(v) || apPassCheck(v),
+            hint:
+                "For this web interface (user: admin), and for the hotspot from now on. Write it down. Without it everyone in your network can operate the device.",
+          })))}${
+      sec("3. Name it", fieldHTML(deviceNameField()) + fieldHTML(modeField()))}
+    <div class="btns"><button class="pri" id="setup_btn" data-a="setup" ${
+      saving ? "disabled" : ""}>${
+      saving ? "Saving" : "Finish"}</button><button id="setup_skip_btn"
+      data-a="skip">Set up later</button></div></div>`;
+}
+
+function loginHTML() {
+  return `<section class="login" id="auth_container"><h3>Log in</h3>
+    <div class="f wide"><label for="auth_pass">Password</label>
+    <input type="password" id="auth_pass" autocomplete="current-password" value="">
+    ${
+      loginFailed ?
+          `<span class="err" role="alert">Wrong password.</span>
+        <a id="forgot_password" target="_blank" href="${
+              wikiURL}Security-Settings#password-recovery">Forgot password?</a>` :
+          ""}</div>
+    <p class="pad"><button class="pri" id="auth_log_in_btn" data-a="login" ${
+      loginBusy ? "disabled" : ""}>Log in</button></p></section>`;
+}
+
+function draw() {
+  let i = lastInfo, main = el("main"), html, isSetup = false;
+  let page = (updateInProgress || (i && i.failsafe_mode) ? "system" : route);
+  fields = {};
+  if (loginNeeded) {
+    html = loginHTML();
+  } else if (!i) {
+    html =
+        (disconnected ? noteHTML(["No connection to the device.", "", "", 1]) :
+                        "");
+  } else if (isNew()) {
+    isSetup = true;
+    html = setupHTML();
+  } else {
+    let notes = (updateInProgress ? [] : getNotes());
+    if (page == "control") {
+      let tiles = i.components.map(tileHTML).join("");
+      html = `<div class="notes">${notes.map(noteHTML).join("")}</div>
+        <div class="tiles">${tiles}</div>`;
+    } else {
+      let nav =
+          Object.keys(pageNames)
+              .filter((p) => !i.failsafe_mode || p == "system")
+              .map((p) => {
+                let n = notes.filter((n) => n[2] == p).length;
+                return `<a href="#${p}" id="nav_${p}" ${
+                    p == page ? `aria-current="page"` : ""}>${pageNames[p]}${
+                    n ? `<b aria-label="needs attention">${n}</b>` : ""}</a>`;
+              })
+              .join("");
+      html = `<div class="set"><nav class="side" aria-label="Settings">${
+          nav}</nav><div class="page" id="p-${page}">${
+          pages[page]()}</div></div>`;
+    }
+    if (disconnected && !updateInProgress) {
+      html = `<div class="notes">${
+          noteHTML(["No connection to the device.", "", "", 1])}</div>${html}`;
+    }
+  }
+  main.className = `wrap ${page == "control" && !isSetup ? "control" : ""}`;
+  setHTML(main, html);
+  let pwd = !loginNeeded && i;
+  el("device_name").textContent =
+      (isSetup ? `Set up ${i.model}` :
+           i           ? i.name :
+           loginNeeded ? location.host :
+                         "Loading...");
+  if (i) document.title = i.name;
+  el("device_sub").textContent =
+      (!i || isSetup       ? (i ? i.device_id : "") :
+           i.failsafe_mode ? i.model :
+                             `${i.model}, ${
+                                 i.hap_paired ? "in the Home app" :
+                                                "not in the Home app"}`);
+  let tabs = "";
+  if (pwd && !isSetup && !updateInProgress && !i.failsafe_mode) {
+    tabs = [["control", "Control"], ["devices", "Settings"]]
+               .map(
+                   ([p, t], n) => `<a href="#${p}" id="tab_${p}" ${
+                       (page == "control") == !n ? `aria-current="page"` :
+                                                   ""}>${t}${
+                       n && getNotes().length ? `<i aria-hidden="true"></i>` :
+                                                ""}</a>`)
+               .join("");
+  }
+  el("tabs").hidden = !tabs;
+  setHTML(el("tabs"), tabs);
+  if (setupCode && el("qrcode") && !el("qrcode").hasChildNodes()) {
+    new QRCode(el("qrcode"), {
+      text: setupCode.url,
+      width: 160,
+      height: 160,
+      colorDark: "black",
+      colorLight: "white",
+      correctLevel: QRCode.CorrectLevel.Q,
+    });
+  }
+  let n = Object.keys(edits).length;
+  let dirty = !!(n && pwd && !isSetup && !updateInProgress);
+  el("save_bar").hidden = !dirty;
+  document.body.classList.toggle("dirty", dirty);
+  el("save_count").textContent = (n == 1 ? "1 change" : `${n} changes`);
+  el("save_btn").disabled = el("discard_btn").disabled = saving;
+  el("save_btn").textContent = (saving ? "Saving" : "Save");
+}
+
+function noteHTML([text, name, page, bad]) {
+  return `<div class="note ${bad ? "bad" : ""}"><span>${esc(text)}</span>${
+      name ? `<button data-go="${page}">${name}</button>` : ""}</div>`;
+}
+
+function setRoute() {
+  let h = location.hash.slice(1);
+  route = (pageNames[h] ? h : "control");
+  if (setupCode && route != "homekit") setupCode = null;
+  window.scrollTo(0, 0);
+  draw();
+  let a = document.querySelector(".side [aria-current]");
+  if (a) {
+    a.parentNode.scrollLeft = a.offsetLeft - a.parentNode.offsetLeft - 60;
+  }
+}
+
+/* Saving */
+
+// Returns true if all changes are valid, otherwise shows the first problem.
+function validate() {
+  let i = lastInfo, bad = null;
+  errors = {};
+  let checkPage = (p) => {
+    for (let key in fields) {
+      let f = fields[key], v = val(key, f.scale), e = "";
+      // Current values have been accepted by the device before.
+      let isNeeded = (key in edits || (isNew() && f.required));
+      if (f.kind == "number") {
+        // Used by other settings that have just been turned on.
+        isNeeded = isNeeded || f.scale || key.endsWith("auto_off_delay");
+      }
+      if (/^g\.wifi1?_(ip|netmask|gw)$/.test(key)) {
+        isNeeded = isNeeded || key.replace(/_\w+$/, "_ip_en") in edits;
+      }
+      if (key == "g.pass_new2") isNeeded = isNeeded || "g.pass_new" in edits;
+      if (!isNeeded) continue;
+      if (f.kind == "number") {
+        let n = (v === "" ? NaN : Number(v));
+        if (!(n >= f.min && n <= f.max)) {
+          e = `Please enter a number from ${f.min} to ${f.max}.`;
+        }
+      } else if (f.kind == "text" || f.kind == "password") {
+        if (f.required && !v.trim()) e = f.required;
+        if (!e && f.max && new Blob([v]).size > f.max) e = "This is too long.";
+        if (!e && f.check) e = f.check(v);
+      }
+      if (e) {
+        errors[key] = e;
+        bad = bad || [p, key];
+      }
+    }
+  };
+  if (isNew()) {
+    checkPage(null);
+  } else {
+    let known = {};
+    for (let p in pages) {
+      fields = {};
+      pages[p]();
+      checkPage(p);
+      Object.assign(known, fields);
+    }
+    // Those of an option that has been turned off again.
+    for (let key in edits) {
+      if (!known[key]) delete edits[key];
+    }
+    if ("g.pass_new" in edits && i.auth_en) {
+      let e = checkOldPass();
+      if (e) {
+        errors["g.pass_old"] = e;
+        bad = bad || ["security", "g.pass_old"];
+      }
+    }
+  }
+  if (!bad) return true;
+  let show = () => {
+    draw();
+    let e = document.querySelector("[aria-invalid]");
+    if (!e) return;
+    let d = e.closest("details");
+    if (d) {
+      opened[d.dataset.d] = true;
+      d.open = true;
+    }
+    e.focus();
+    e.scrollIntoView({block: "center"});
+  };
+  if (bad[0] && bad[0] != route) {
+    location.hash = bad[0];
+    route = bad[0];
+  }
+  show();
+  return false;
+}
+
+function checkOldPass() {
+  let ai = getVar(authInfoKey);
+  let ha1 = calcHA1(authUser, ai ? ai.realm : authRealm, val("g.pass_old"));
+  return ai && ha1 === ai.ha1 ? "" : "This is not the current password.";
+}
+
+// While components are created again they cannot be found for a moment.
+async function setConfig(params) {
+  for (let i = 0;; i++) {
+    try {
+      return await callDevice("Shelly.SetConfig", params);
+    } catch (err) {
+      if (i >= 10 || !errText(err).includes("component not found")) throw err;
+      await sleep(500);
+    }
+  }
+}
+
+// Settings of a component the way SetConfig expects them.
+function compConfig(cd) {
+  let k = compKey(cd), cfg = {};
+  let names = [];
+  switch (cd.type) {
+    case kSwitch:
+    case kOutlet:
+    case kLock:
+      names = [
+        "name", "svc_type", "valve_type", "hk_state_inverted", "initial",
+        "auto_off", "auto_off_delay", "in_inverted", "out_inverted",
+        "homekit_button", "lock_doorbell", "state_led_en", "in_mode"
+      ];
+      break;
+    case kLightBulb:
+      names = [
+        "name", "svc_hidden", "initial", "auto_off", "auto_off_delay",
+        "in_inverted", "transition_time", "in_mode"
+      ];
+      break;
+    case kWindowCovering:
+      names = [
+        "name", "display_type", "in_mode", "swap_inputs", "swap_outputs",
+        "man_cal", "move_time_ms", "slat_en", "slat_open_time_ms",
+        "slat_close_time_ms", "slat_step", "slat_retain", "slat_precise"
+      ];
+      break;
+    case kGarageDoorOpener:
+      names = [
+        "name", "move_time", "pulse_time_ms", "close_sensor_mode",
+        "open_sensor_mode", "sensor_swap", "out_mode", "open_stop", "close_stop"
+      ];
+      break;
+    case kTemperatureSensor:
+      names = ["name", "unit", "update_interval", "offset"];
+      break;
+    case kDisabledInput:
+      names = ["type"];
+      break;
+    case kStatelessSwitch:
+    case kDoorbell:
+      names = ["name", "type", "inverted", "in_mode"];
+      break;
+    default:
+      names = ["name", "type", "inverted", "in_mode", "idle_time"];
+  }
+  for (let n of names) {
+    let key = `${k}.${n}`, f = fields[key];
+    let v = (f ? val(key, f.scale) : val(key));
+    if (f && (f.kind == "number" || f.kind == "select")) {
+      v = Number(v);
+      if (f.scale) v = Math.round(v * f.scale);
+      if (f.int) v = Math.round(v);
+    }
+    if (v === "" && n != "name") continue;
+    cfg[n] = v;
+  }
+  if ("initial" in cfg) {
+    cfg.initial_state = cfg.initial;
+    delete cfg.initial;
+  }
+  if (!cfg.auto_off) delete cfg.auto_off_delay;
+  for (let n of ["in_mode", "open_sensor_mode", "out_mode"]) {
+    if (cfg[n] < 0) delete cfg[n];
+  }
+  if ("svc_type" in cfg) {
+    if (cd.state_led_en >= 0) {
+      cfg.state_led_en = (cfg.state_led_en ? 1 : 0);
+    } else {
+      delete cfg.state_led_en;
+    }
+    if (cfg.svc_type != 3) cfg.valve_type = -1;
+  }
+  if (cd.type == kWindowCovering && !cfg.man_cal) delete cfg.move_time_ms;
+  return cfg;
+}
+
+function wifiConfig(isSetup) {
+  let v = (n) => val(`g.${n}`);
+  let data = {
+    ap: {enable: !!v("wifi_ap_en"), ssid: v("wifi_ap_ssid")},
+    sta_ps_mode: Number(v("wifi_sta_ps_mode")),
+  };
+  for (let [n, sec] of [["wifi", "sta"], ["wifi1", "sta1"]]) {
+    let fixed = v(`${n}_ip_en`), d = {
+      enable: !!v(`${n}_en`),
+      ssid: v(`${n}_ssid`),
+      ip: fixed ? v(`${n}_ip`) : "",
+      netmask: fixed ? v(`${n}_netmask`) : "",
+      gw: fixed ? v(`${n}_gw`) : "",
+      nameserver: v(`${n}_nameserver`),
+    };
+    // It belongs to the network.
+    if (v(`${n}_pass`) || `g.${n}_ssid` in edits) d.pass = v(`${n}_pass`);
+    data[sec] = d;
+  }
+  let apPass = v(isSetup ? "pass_new" : "wifi_ap_pass");
+  if (apPass) data.ap.pass = apPass;
+  return data;
+}
+
+async function setAuth(pass) {
+  let realm = lastInfo.device_id, ha1 = "";
+  if (pass) {
+    ha1 = calcHA1(authUser, realm, pass);
+    if (!ha1) throw new Error("Password contains characters that do not work");
+  }
+  await callDevice("Shelly.SetAuth", {user: authUser, realm, ha1});
+  // Stay logged in.
+  rpcAuth = null;
+  authRealm = (pass ? realm : null);
+  setVar(authInfoKey, pass ? {realm, ha1} : undefined, maxAuthAge);
+}
+
+function dropEdits(match) {
+  for (let key in edits) {
+    if (match(key)) delete edits[key];
+  }
+}
+
+async function save() {
+  if (saving || !validate()) return;
+  let isSetup = isNew(), i = lastInfo;
+  let reboot = ("g.hap_max_sessions" in edits);
+  if (reboot &&
+      !await ask(
+          "Save and restart?",
+          `Another number of connections needs a restart. It takes about 20 seconds, relays may switch.`,
+          "Save")) {
     return;
   }
-  let data = {
-    config: {
-      name: el("sys_name").value,
-      sys_mode: parseInt(el("sys_mode").value),
-    },
-  };
-  el("sys_save_spinner").className = "spin";
-  pauseAutoRefresh = true;
-  callDevice("Shelly.SetConfig", data)
-      .then(function() {
-        setTimeout(() => {
-          el("sys_save_spinner").className = "";
-          pauseAutoRefresh = false;
-          resetLastSetValue();
-          refreshUI();
-        }, 1300);
-      })
-      .catch(function(err) {
-        el("sys_save_spinner").className = "";
-        if (err.message) err = err.message;
-        pauseAutoRefresh = false;
-        alert(err);
+  saving = pauseAutoRefresh = true;
+  if (document.activeElement) document.activeElement.blur();
+  // Collects definitions of all settings for compConfig().
+  let all = {};
+  if (!isSetup) {
+    for (let p in pages) {
+      fields = {};
+      pages[p]();
+      Object.assign(all, fields);
+    }
+  }
+  fields = all;
+  let comps = (isSetup ? [] : i.components)
+                  .filter(
+                      (cd) => Object.keys(edits).some(
+                          (key) => key.startsWith(`${compKey(cd)}.`)))
+                  .map((cd) => ({
+                         k: compKey(cd),
+                         params: {
+                           id: cd.id,
+                           type: cd.type,
+                           config: compConfig(cd),
+                         },
+                       }));
+  let has = (re) => Object.keys(edits).some((key) => re.test(key));
+  let isWifi = isSetup || has(/^g\.wifi/), wifi = wifiConfig(isSetup);
+  let moves = has(/^g\.wifi1?_/), cfg = {}, done = "Saved";
+  if ("g.name" in edits) cfg.name = val("g.name");
+  if ("g.sys_mode" in edits) cfg.sys_mode = Number(val("g.sys_mode"));
+  if (reboot) cfg.hap_max_sessions = Number(val("g.hap_max_sessions"));
+  if ("g.allowed_hosts" in edits) {
+    cfg.allowed_hosts = parseAllowedHosts(val("g.allowed_hosts"));
+  }
+  draw();
+  try {
+    for (let c of comps) {
+      await setConfig(c.params);
+      dropEdits((key) => key.startsWith(`${c.k}.`));
+    }
+    if (Object.keys(cfg).length) {
+      await setConfig({config: cfg});
+      dropEdits(
+          (key) =>
+              /^g\.(name|sys_mode|hap_max_sessions|allowed_hosts)$/.test(key));
+    }
+    let pass = val("g.pass_new");
+    if (pass) await setAuth(pass);
+    // This is the last one, connection may be lost.
+    if (isWifi) {
+      await callDevice("Shelly.SetWifiConfig", wifi);
+      if (moves) done = "Saved. The device connects again.";
+    }
+    if (isSetup) {
+      setupDone = {ssid: wifi.sta.ssid, name: cfg.name || i.name};
+    }
+    dropEdits(() => true);
+    if (reboot) {
+      await callDevice("Sys.Reboot", {delay_ms: 500});
+      done = "Saved. The device restarts.";
+    }
+    if (comps.length || Object.keys(cfg).length) await sleep(1300);
+    if (!isSetup) toast(done);
+  } catch (err) {
+    toast(`Not saved: ${errText(err)}`);
+  }
+  saving = false;
+  pauseAutoRefresh = !!setupDone;
+  draw();
+  refreshUI();
+}
+
+/* Actions */
+
+function setState(cd, state) {
+  for (let n in state) hold(`${compKey(cd)}.${n}`, state[n]);
+  draw();
+  return callDevice("Shelly.SetState", {id: cd.id, type: cd.type, state})
+      .then(() => refreshUI())
+      .catch((err) => {
+        for (let n in state) delete held[`${compKey(cd)}.${n}`];
+        toast(errText(err));
+        draw();
       });
+}
+
+const actions = {
+  switch: (cd) => setState(cd, {state: !live(cd, "state")}),
+  door: (cd) => setState(cd, {toggle: true}),
+  open: (cd) => setState(cd, {tgt_pos: 100}),
+  close: (cd) => setState(cd, {tgt_pos: 0}),
+  stop: (cd) => {
+    delete held[`${compKey(cd)}.tgt_pos`];
+    return callDevice(
+               "Shelly.SetState",
+               {id: cd.id, type: cd.type, state: {tgt_pos: -1}})
+        .then(() => refreshUI())
+        .catch((err) => toast(errText(err)));
+  },
+  hue: (cd, v) => setState(cd, {state: true, hue: Number(v), saturation: 100}),
+  login: () => doLogin(),
+  logout: () => {
+    setVar(authInfoKey, undefined);
+    reloadPage();
+  },
+  reload: () => reloadPage(),
+  setup: () => save(),
+  skip: () => {
+    // All new devices have the same address.
+    setVar("setup_skipped", true, 60 * 60);
+    edits = {};
+    errors = {};
+    draw();
+  },
+  check: () => checkUpdate(),
+  update: () => downloadUpdate(getVar("update_info").url),
+  file: () => {
+    let e = document.createElement("input");
+    e.type = "file";
+    e.accept = ".zip";
+    e.id = "fw_select_file";
+    e.onchange = async () => {
+      let file = e.files[0];
+      e.remove();
+      if (file &&
+          await ask(
+              `Install ${file.name}?`,
+              `It has to be made for ${lastInfo.model}.`, "Install")) {
+        uploadFW(file);
+      }
+    };
+    document.body.appendChild(e);
+    e.click();
+  },
+  stock: () => revertToStock(),
+  mirror: () => revertFromMirror(),
+  calibrate: async (cd) => {
+    if (await ask(
+            "Calibrate?",
+            "It moves up and down completely. Make sure that nothing is in the way.",
+            "Calibrate")) {
+      return setState(cd, {state: 10});
+    }
+  },
+  code: () => createSetupCode(),
+  unpair: async () => {
+    if (!await ask(
+            "Remove pairing?",
+            "The device disappears from the Home app. Its rooms and automations are lost.",
+            "Remove")) {
+      return;
+    }
+    setupCode = null;
+    await callDevice("HAP.Reset", {"reset_server": true, "reset_code": true});
+    refreshUI();
+  },
+  nopass: async () => {
+    let e = checkOldPass();
+    if (e) {
+      errors["g.pass_old"] = e;
+      draw();
+      el("f-g-pass_old").focus();
+      return;
+    }
+    if (!await ask(
+            "Remove password?",
+            "Everyone in your network can operate and change this device then.",
+            "Remove")) {
+      return;
+    }
+    await setAuth("");
+    dropEdits((key) => key.startsWith("g.pass"));
+    refreshUI();
+  },
+  reboot: async () => {
+    if (await ask(
+            "Restart the device?",
+            "It does not react for about 20 seconds. Relays may switch.",
+            "Restart")) {
+      await callDevice("Sys.Reboot", {delay_ms: 500});
+      toast("Restarting, this page connects again when it is ready.");
+    }
+  },
+  reset: async () => {
+    if (await ask(
+            "Delete all settings?",
+            "The device has to be set up again with its hotspot.", "Reset")) {
+      await callDevice("Shelly.WipeDevice", {});
+      toast("Settings have been deleted, the device opens its hotspot.");
+    }
+  },
 };
 
-el("notify_ap_pass").onclick = function() {
-  el("three").checked = true;
-};
-
-el("hap_setup_btn").onclick = function() {
-  el("hap_setup_spinner").className = "spin";
+async function createSetupCode() {
   // Generate a code from device ID, wifi network name and password.
   // This way it remains stable but cannot be easily guessed from device ID
   // alone.
@@ -151,1176 +1886,98 @@ el("hap_setup_btn").onclick = function() {
     let si = (seed.charCodeAt(10 + i) + seed.charCodeAt(20 + i)) % 36;
     id += "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ".charAt(si);
   }
-  console.log(input, seed, code, id);
-  callDevice("HAP.Setup", {"code": code, "id": id})
-      .then(function(info) {
-        console.log(info);
-        if (!info) return;
-        el("qrcode_text_1").textContent =
-            info.code.replace(/-/g, "").substring(0, 4);
-        el("qrcode_text_2").textContent =
-            info.code.replace(/-/g, "").substring(4);
-        el("qrcode").innerText = "";
-        new QRCode(el("qrcode"), {
-          text: info.url,
-          width: 160,
-          height: 160,
-          colorDark: "black",
-          colorLight: "white",
-          correctLevel: QRCode.CorrectLevel.Q,
-        });
-        el("hap_setup_info").style.display = "block";
-        resetLastSetValue();
-        refreshUI();
-      })
-      .catch(function(err) {
-        if (err.message) err = err.message;
-        alert(err);
-      })
-      .finally(function() {
-        el("hap_setup_spinner").className = "";
-      });
-};
+  setupCode = await callDevice("HAP.Setup", {"code": code, "id": id});
+  draw();
+  refreshUI();
+}
 
-el("hap_reset_btn").onclick = function() {
-  if (!confirm(
-          "This will erase all pairings and clear setup code. " +
-          "Are you sure?")) {
+// Accepts what is likely to be copied from the address bar too.
+// Returns null if the list is not valid.
+function parseAllowedHosts(s) {
+  let hosts = s.split(/[\s,]+/)
+                  .map(
+                      (h) => h.replace(/^[a-z-]+:\/\//i, "")
+                                 .replace(/[\/?#].*$/, "")
+                                 .replace(/:\d+$/, "")
+                                 .toLowerCase())
+                  .filter((h) => h);
+  if (hosts.some((h) => !h.match(/^(\*\.)?[a-z0-9_-]+(\.[a-z0-9_-]+)*$/))) {
+    return null;
+  }
+  return hosts.join(",");
+}
+
+async function onClick(ev) {
+  let e = ev.target.closest("[data-a],[data-go]");
+  // The log needs a log in, see openLog().
+  let log = ev.target.closest("#debug_link");
+  if (log && openLog()) ev.preventDefault();
+  if (!e || e.disabled) return;
+  if (e.dataset.go) {
+    location.hash = e.dataset.go;
     return;
   }
-
-  el("hap_reset_spinner").className = "spin";
-  el("hap_setup_info").style.display = "none";
-  callDevice("HAP.Reset", {"reset_server": true, "reset_code": true})
-      .then(function() {
-        el("hap_reset_spinner").className = "";
-        resetLastSetValue();
-        refreshUI();
-      })
-      .catch(function(err) {
-        if (err.message) err = err.message;
-        alert(err);
-      });
-};
-
-el("fw_upload_btn").onclick = function() {
-  let ff = el("fw_select_file").files;
-  if (ff.length == 0) {
-    alert("No files selected");
-    return false;
-  }
-  uploadFW(ff[0], el("fw_spinner"), el("update_status"));
-  return false;
-};
-
-el("wifi_save_btn").onclick = function() {
-  el("wifi_spinner").className = "spin";
-  let sta_static = el("wifi_ip_en").checked;
-  let sta1_static = el("wifi1_ip_en").checked;
-  let data = {
-    sta: {
-      enable: el("wifi_en").checked,
-      ssid: el("wifi_ssid").value,
-      ip: (sta_static ? el("wifi_ip").value : ""),
-      netmask: (sta_static ? el("wifi_netmask").value : ""),
-      gw: (sta_static ? el("wifi_gw").value : ""),
-      nameserver: el("wifi_nameserver").value,
-    },
-    sta1: {
-      enable: el("wifi1_en").checked,
-      ssid: el("wifi1_ssid").value,
-      ip: (sta1_static ? el("wifi1_ip").value : ""),
-      netmask: (sta1_static ? el("wifi1_netmask").value : ""),
-      gw: (sta1_static ? el("wifi1_gw").value : ""),
-      nameserver: el("wifi1_nameserver").value,
-    },
-    ap: {
-      enable: el("wifi_ap_en").checked,
-      ssid: el("wifi_ap_ssid").value,
-    },
-  };
-  if (el("wifi_pass").value != lastInfo.wifi_pass) {
-    data.sta.pass = el("wifi_pass").value;
-  }
-  if (el("wifi1_pass").value != lastInfo.wifi1_pass) {
-    data.sta1.pass = el("wifi1_pass").value;
-  }
-  if (el("wifi_ap_pass").value != lastInfo.wifi_ap_pass) {
-    data.ap.pass = el("wifi_ap_pass").value;
-  }
-  data.sta_ps_mode = parseInt(el("wifi_sta_ps_mode").value);
-  callDevice("Shelly.SetWifiConfig", data)
-      .then(function(q) {
-        el("wifi_conn_rssi_container").style.display = "none";
-        el("wifi_conn_ip_container").style.display = "none";
-        resetLastSetValue();
-        refreshUI();
-      })
-      .catch(function(err) {
-        el("wifi_spinner").className = "";
-        if (err.message) err = err.message;
-        alert(err);
-        console.log(err);
-      });
-};
-
-function setComponentConfig(c, cfg, spinner) {
-  if (spinner) spinner.className = "spin";
-  let data = {
-    id: c.data.id,
-    type: c.data.type,
-    config: cfg,
-  };
-  pauseAutoRefresh = true;
-  callDevice("Shelly.SetConfig", data)
-      .then(function() {
-        setTimeout(() => {
-          if (spinner) spinner.className = "";
-          pauseAutoRefresh = false;
-          resetLastSetValue();
-          refreshUI();
-        }, 1300);
-      })
-      .catch(function(err) {
-        if (spinner) spinner.className = "";
-        if (err.message) err = err.message;
-        alert(err);
-        pauseAutoRefresh = false;
-      });
-}
-
-function setComponentState(c, state, spinner) {
-  if (spinner) spinner.className = "spin";
-  let data = {
-    id: c.data.id,
-    type: c.data.type,
-    state: state,
-  };
-  callDevice("Shelly.SetState", data)
-      .then(function() {
-        if (spinner) spinner.className = "";
-        resetLastSetValue();
-        refreshUI();
-      })
-      .catch(function(err) {
-        if (spinner) spinner.className = "";
-        if (err.message) err = err.message;
-        alert(err);
-      });
-}
-
-function autoOffDelayValid(value) {
-  parsedValue = dateStringToSeconds(value);
-  return (parsedValue >= 0.010) && (parsedValue <= 2147483.647);
-}
-
-function dateStringToSeconds(dateString) {
-  if (dateString == "") return 0;
-
-  let {days, hours, minutes, seconds, milliseconds} =
-      dateString
-          .match(
-              /^(?<days>\d+)\:(?<hours>\d{2})\:(?<minutes>\d{2})\:(?<seconds>\d{2})\.(?<milliseconds>\d{3})/)
-          .groups;
-
-  return parseInt(days) * 24 * 3600 + parseInt(hours) * 3600 +
-      parseInt(minutes) * 60 + parseInt(seconds) +
-      parseFloat(milliseconds / 1000);
-}
-
-function secondsToDateString(seconds) {
-  if (seconds == 0) return "";
-  let date = new Date(1970, 0, 1);
-  date.setMilliseconds(seconds * 1000);
-  let dateString = Math.floor(seconds / 3600 / 24) + ":" +
-      nDigitString(date.getHours(), 2) + ":" +
-      nDigitString(date.getMinutes(), 2) + ":" +
-      nDigitString(date.getSeconds(), 2) + "." +
-      nDigitString(date.getMilliseconds(), 3);
-  return dateString;
-}
-
-function nDigitString(num, digits) {
-  return num.toString().padStart(digits, "0");
-}
-
-function rgbSetConfig(c) {
-  let name = el(c, "name").value;
-  let initialState = el(c, "initial").value;
-  let svcHidden = el(c, "svc_hidden").checked;
-  let autoOff = el(c, "auto_off").checked;
-  let autoOffDelay = el(c, "auto_off_delay").value;
-  let spinner = el(c, "save_spinner");
-
-  if (name == "") {
-    alert("Name must not be empty");
-    return;
-  }
-
-  if (autoOff && autoOffDelay && !autoOffDelayValid(autoOffDelay)) {
-    alert(
-        "Auto off delay must follow 24 hour format D:HH:MM:SS.sss with a value between 10ms and 24 days.");
-    return;
-  }
-
-  let cfg = {
-    name: name,
-    svc_hidden: svcHidden,
-    initial_state: parseInt(el(c, "initial").value),
-    auto_off: autoOff,
-    in_inverted: el(c, "in_inverted").checked,
-    transition_time: parseInt(el(c, "transition_time").value)
-  };
-  if (autoOff) {
-    cfg.auto_off_delay = dateStringToSeconds(autoOffDelay);
-  }
-  if (c.data.in_mode >= 0) {
-    cfg.in_mode = parseInt(el(c, "in_mode").value);
-  }
-  setComponentConfig(c, cfg, spinner);
-}
-
-function swSetConfig(c) {
-  let name = el(c, "name").value;
-  let svcType = el(c, "svc_type").value;
-  let charType = el(c, "valve_type").value;
-  let initialState = el(c, "initial").value;
-  let autoOff = el(c, "auto_off").checked;
-  let autoOffDelay = el(c, "auto_off_delay").value;
-  let spinner = el(c, "save_spinner");
-
-  if (name == "") {
-    alert("Name must not be empty");
-    return;
-  }
-
-  if (autoOff && autoOffDelay && !autoOffDelayValid(autoOffDelay)) {
-    alert(
-        "Auto off delay must follow 24 hour format D:HH:MM:SS.sss with a value between 10ms and 24 days.");
-    return;
-  }
-
-  let cfg = {
-    name: name,
-    svc_type: parseInt(el(c, "svc_type").value),
-    hk_state_inverted: el(c, "hk_state_inverted").checked,
-    initial_state: parseInt(el(c, "initial").value),
-    auto_off: autoOff,
-    in_inverted: el(c, "in_inverted").checked,
-    out_inverted: el(c, "out_inverted").checked,
-    homekit_button: el(c, "homekit_button").checked,
-    lock_doorbell: el(c, "lock_doorbell").checked,
-  };
-  if (autoOff) {
-    cfg.auto_off_delay = dateStringToSeconds(autoOffDelay);
-  }
-  if (c.data.state_led_en >= 0) {
-    cfg.state_led_en = el(c, "state_led_en").checked ? 1 : 0;
-  }
-  if (c.data.in_mode >= 0) {
-    cfg.in_mode = parseInt(el(c, "in_mode").value);
-  }
-  cfg.valve_type = (svcType == 3) ? parseInt(el(c, "valve_type").value) : -1;
-  setComponentConfig(c, cfg, spinner);
-}
-
-function sswSetConfig(c) {
-  let name = el(c, "name").value;
-  if (name == "") {
-    alert("Name must not be empty");
-    return;
-  }
-  let cfg = {
-    name: name,
-    type: parseInt(el(c, "type").value),
-    inverted: el(c, "inverted").checked,
-    in_mode: parseInt(el(c, "in_mode").value),
-  };
-  setComponentConfig(c, cfg, el(c, "save_spinner"));
-}
-
-function diSetConfig(c) {
-  let cfg = {
-    type: parseInt(el(c, "type").value),
-  };
-  setComponentConfig(c, cfg, el(c, "save_spinner"));
-}
-
-function tsSetConfig(c) {
-  let name = el(c, "name").value;
-  if (name == "") {
-    alert("Name must not be empty");
-    return;
-  }
-  let cfg = {
-    name: name,
-    unit: parseInt(el(c, "unit").value),
-    update_interval: parseInt(el(c, "update_interval").value),
-    offset: Math.round(parseFloat(el(c, "offset").value) * 100),
-  };
-  setComponentConfig(c, cfg, el(c, "save_spinner"));
-}
-
-function mosSetConfig(c) {
-  let name = el(c, "name").value;
-  if (name == "") {
-    alert("Name must not be empty");
-    return;
-  }
-  let cfg = {
-    name: name,
-    type: parseInt(el(c, "type").value),
-    inverted: el(c, "inverted").checked,
-    in_mode: parseInt(el(c, "in_mode").value),
-    idle_time: parseInt(el(c, "idle_time").value),
-  };
-  setComponentConfig(c, cfg, el(c, "save_spinner"));
-}
-
-function wcSetConfig(c, cfg, spinner) {
-  if (!cfg) {
-    let name = el(c, "name").value;
-    if (name == "") {
-      alert("Name must not be empty");
-      return;
-    }
-    let ms = (id) => Math.round(parseFloat(el(c, id).value) * 1000);
-    let manCal = el(c, "man_cal").checked, moveTime = ms("move_time");
-    if (manCal && !(moveTime >= 1000 && moveTime <= 300000)) {
-      alert("Movement time must be between 1 and 300 seconds");
-      return;
-    }
-    cfg = {
-      name: name,
-      display_type: parseInt(el(c, "display_type").value),
-      in_mode: parseInt(el(c, "in_mode").value),
-      swap_inputs: el(c, "swap_inputs").checked,
-      swap_outputs: el(c, "swap_outputs").checked,
-      man_cal: manCal,
-      slat_en: el(c, "slat_en").checked,
-    };
-    if (manCal) cfg.move_time_ms = moveTime;
-    if (cfg.slat_en) {
-      cfg.slat_open_time_ms = ms("slat_open_time");
-      cfg.slat_close_time_ms = ms("slat_close_time");
-      cfg.slat_step = parseInt(el(c, "slat_step").value);
-      cfg.slat_retain = el(c, "slat_retain").checked;
-      cfg.slat_precise = el(c, "slat_precise").checked;
-      let ok = (v) => (v >= 500 && v <= 30000);
-      if (!ok(cfg.slat_open_time_ms) || !ok(cfg.slat_close_time_ms)) {
-        alert("Slat open and close time must be between 0.5 and 30 seconds");
-        return;
-      }
-      if (!(cfg.slat_step >= 1 && cfg.slat_step <= 100)) {
-        alert("Slat step must be between 1 and 100%");
-        return;
-      }
-    }
-  }
-  setComponentConfig(c, cfg, spinner);
-}
-
-function wcShowSettings(c) {
-  let show = (id, on) => el(c, id).style.display = (on ? "" : "none");
-  let manCal = el(c, "man_cal").checked;
-  show("move_time_container", manCal);
-  show("cal_btn", !manCal);
-  // Only this type of accessory has slats in HomeKit.
-  show("slat_container", el(c, "display_type").value == 0);
-  show("slat_settings", el(c, "slat_en").checked);
-}
-
-function gdoSetConfig(c, cfg, spinner) {
-  if (!cfg) {
-    let name = el(c, "name").value;
-    if (name == "") {
-      alert("Name must not be empty");
-      return;
-    }
-    let moveTime = parseInt(el(c, "move_time").value);
-    if (isNaN(moveTime) || moveTime < 10) {
-      alert(`Invalid movement time ${moveTime}`);
-      return;
-    }
-    let pulseTimeMs = parseInt(el(c, "pulse_time_ms").value);
-    if (isNaN(pulseTimeMs) || pulseTimeMs < 20) {
-      alert(`Invalid pulse time ${pulseTimeMs}`);
-      return;
-    }
-    cfg = {
-      name: name,
-      move_time: moveTime,
-      pulse_time_ms: pulseTimeMs,
-      close_sensor_mode: parseInt(el(c, "close_sensor_mode").value),
-      sensor_swap: el(c, "sensor_swap").checked,
-      open_stop: el(c, "open_stop").checked,
-      close_stop: el(c, "close_stop").checked,
-    };
-    if (c.data.open_sensor_mode >= 0) {
-      cfg.open_sensor_mode = parseInt(el(c, "open_sensor_mode").value);
-    }
-    if (c.data.out_mode >= 0) {
-      cfg.out_mode = parseInt(el(c, "out_mode").value);
-    }
-  }
-  setComponentConfig(c, cfg, spinner);
-}
-
-el("hap_max_sessions").onchange = function(ev) {
-  let e = ev.target;
-  if (!confirm(
-          `Limit HomeKit to ${e.value} connections? The device reboots.`)) {
-    e.value = lastInfo.hap_ip_conns_max;
-    return;
-  }
-  // Until the device is back, it reports the old value.
-  e.dataset.changed = "true";
-  callDevice(
-      "Shelly.SetConfig", {config: {hap_max_sessions: parseInt(e.value)}})
-      .then(() => callDevice("Sys.Reboot", {delay_ms: 500}))
-      .then(() => setTimeout(() => e.dataset.changed = "false", 10000))
-      .catch((err) => {
-        e.dataset.changed = "false";
-        e.value = lastInfo.hap_ip_conns_max;
-        alert(err.message || err);
-      });
-};
-
-el("reboot_btn").onclick = function() {
-  if (!confirm("Reboot the device?")) return;
-
-  callDevice("Sys.Reboot", {delay_ms: 500}).then(function() {
-    alert("System is rebooting and will reconnect when ready.");
-  });
-};
-
-el("reset_btn").onclick = function() {
-  if (!confirm(
-          "Device configuration will be wiped and return to AP mode. " +
-          "Are you sure?")) {
-    return;
-  }
-
-  callDevice("Shelly.WipeDevice", {}).then(function() {
-    alert("Device configuration has been reset, it will reboot in AP mode.");
-  });
-};
-
-function findOrAddContainer(cd) {
-  let elId = `c${cd.type}-${cd.id}`;
-  let c = el(elId);
-  if (c) return c;
-  switch (cd.type) {
-    case Component_Type.kSwitch:
-    case Component_Type.kOutlet:
-    case Component_Type.kLock:
-      c = el("sw_template").cloneNode(true);
-      c.id = elId;
-      el(c, "state").onchange = function(ev) {
-        setComponentState(c, {state: !c.data.state}, el(c, "set_spinner"));
-        markInputChanged(ev);
-      };
-      if (cd.type == Component_Type.kSwitch ||
-          cd.type == Component_Type.kOutlet) {
-        el(c, "hk_state_inverted_container").style.display = "block";
-      }
-      el(c, "save_btn").onclick = function() {
-        swSetConfig(c);
-      };
-      el(c, "auto_off").onchange = function(ev) {
-        el(c, "auto_off_delay_container").style.display =
-            this.checked ? "block" : "none";
-        markInputChanged(ev);
-      };
-      break;
-    case Component_Type.kStatelessSwitch:  // aka input in detached mode
-    case Component_Type.kDoorbell:
-      c = el("ssw_template").cloneNode(true);
-      c.id = elId;
-      el(c, "save_btn").onclick = function() {
-        sswSetConfig(c);
-      };
-      break;
-    case Component_Type.kWindowCovering:
-      c = el("wc_template").cloneNode(true);
-      c.id = elId;
-      el(c, "open_btn").onclick = function() {
-        setComponentState(c, {tgt_pos: 100}, el(c, "open_spinner"));
-      };
-      el(c, "close_btn").onclick = function() {
-        setComponentState(c, {tgt_pos: 0}, el(c, "close_spinner"));
-      };
-      el(c, "save_btn").onclick = function() {
-        wcSetConfig(c, null, el(c, "save_spinner"))
-      };
-      el(c, "cal_btn").onclick = function() {
-        setComponentState(c, {state: 10}, null);
-        el(c, "cal_spinner").className = "spin";
-      };
-      el(c, "tgt_slat").oninput = markInputChanged;
-      el(c, "tgt_slat").onchange = function(ev) {
-        ev.target.dataset.changed = "false";
-        setComponentState(c, {tgt_slat: parseInt(ev.target.value)}, null);
-      };
-      for (let id of ["man_cal", "slat_en", "display_type"]) {
-        el(c, id).onchange = function(ev) {
-          markInputChanged(ev);
-          wcShowSettings(c);
-        };
-      }
-      break;
-    case Component_Type.kGarageDoorOpener:
-      c = el("gdo_template").cloneNode(true);
-      c.id = elId;
-      el(c, "save_btn").onclick = function() {
-        gdoSetConfig(c, null, el(c, "save_spinner"));
-      };
-      el(c, "toggle_btn").onclick = function() {
-        setComponentState(c, {toggle: true}, el(c, "toggle_spinner"));
-      };
-      break;
-    case Component_Type.kDisabledInput:
-      c = el("di_template").cloneNode(true);
-      c.id = elId;
-      el(c, "save_btn").onclick = function() {
-        diSetConfig(c);
-      };
-      break;
-    case Component_Type.kMotionSensor:
-    case Component_Type.kOccupancySensor:
-    case Component_Type.kContactSensor:
-    case Component_Type.kLeakSensor:
-    case Component_Type.kSmokeSensor:
-    case Component_Type.kCarbonMonoxideSensor:
-    case Component_Type.kCarbonDioxideSensor:
-      c = el("sensor_template").cloneNode(true);
-      c.id = elId;
-      el(c, "save_btn").onclick = function() {
-        mosSetConfig(c);
-      };
-      break;
-    case Component_Type.kLightBulb:
-      c = el("rgb_template").cloneNode(true);
-      c.id = elId;
-
-      let value = cd.bulb_type;
-      let showct = (value == LightBulbController_BulbType.kCCT)
-      let showcolor = (value == LightBulbController_BulbType.kRGBW)
-      el(c, "hue_container").style.display = showcolor ? "block" : "none";
-      el(c, "saturation_container").style.display =
-          showcolor ? "block" : "none";
-      el(c, "color_temperature_container").style.display =
-          showct ? "block" : "none";
-      el(c, "color_container").style.display =
-          showct || showcolor ? "block" : "none";
-
-      el(c, "state").onchange = function(ev) {
-        setComponentState(c, rgbState(c, !c.data.state), el(c, "set_spinner"));
-        markInputChanged(ev);
-      };
-      el(c, "save_btn").onclick = function() {
-        rgbSetConfig(c);
-      };
-      el(c, "hue").onchange = el(c, "saturation").onchange =
-          el(c, "color_temperature").onchange =
-              el(c, "brightness").onchange = function(ev) {
-                setComponentState(
-                    c, rgbState(c, c.data.state), el(c, "toggle_spinner"));
-                setPreviewColor(c, cd.bulb_type);
-                markInputChanged(ev);
-              };
-      el(c, "auto_off").onchange = function(ev) {
-        el(c, "auto_off_delay_container").style.display =
-            this.checked ? "block" : "none";
-        markInputChanged(ev);
-      };
-      break;
-    case Component_Type.kTemperatureSensor:
-      c = el("ts_template").cloneNode(true);
-      c.id = elId;
-      el(c, "save_btn").onclick = function() {
-        tsSetConfig(c);
-      };
-      break;
-    default:
-      console.log(`Unhandled component type: ${cd.type}`);
-  }
-  if (c) {
-    c.style.display = "block";
-    el("components").appendChild(c);
-  }
-  return c;
-}
-
-function rgbState(c, newState) {
-  return {
-    state: newState, hue: el(c, "hue").value,
-        saturation: el(c, "saturation").value,
-        brightness: el(c, "brightness").value,
-        color_temperature: el(c, "color_temperature").value
+  let cd = null, ck = e.dataset.c || (e.id.match(/^cal-(.*)/) || [])[1];
+  if (ck && !(cd = findComp(ck))) return;
+  try {
+    await actions[e.dataset.a](cd, e.dataset.v);
+  } catch (err) {
+    toast(errText(err));
   }
 }
 
-function updateComponent(cd) {
-  let c = findOrAddContainer(cd);
-  let whatSensor;
-  if (!c) return;
-  switch (cd.type) {
-    case Component_Type.kSwitch:
-    case Component_Type.kOutlet:
-    case Component_Type.kLock:
-    case Component_Type.kLightBulb: {
-      let headText = `Switch ${cd.id}`;
-      if (cd.name) headText += ` (${cd.name})`;
-      updateInnerText(el(c, "head"), headText);
-      setValueIfNotModified(el(c, "name"), cd.name);
-      el(c, "state").checked = cd.state;
-      updatePowerStats(c, cd);
-      if (cd.type == Component_Type.kSwitch ||
-          cd.type == Component_Type.kOutlet) {
-        el(c, "hk_state_inverted_container").style.display = "block";
-        checkIfNotModified(el(c, "hk_state_inverted"), cd.hk_state_inverted);
-      }
-      if (cd.type == Component_Type.kLightBulb) {
-        checkIfNotModified(el(c, "svc_hidden"), cd.svc_hidden);
-        if (cd.hap_optional !== undefined && cd.hap_optional == 0) {
-          el(c, "svc_hidden_container").style.display = "none";
-        }
-      }
-      if (cd.svc_type !== undefined) {
-        selectIfNotModified(el(c, "svc_type"), cd.svc_type);
-        if (cd.svc_type == 3) {
-          selectIfNotModified(el(c, "valve_type"), cd.valve_type);
-          el(c, "valve_type_container").style.display = "block";
-          updateInnerText(el(c, "valve_type_label"), "Valve Type:");
-        } else {
-          el(c, "valve_type_container").style.display = "none";
-        }
-      }
-      selectIfNotModified(el(c, "initial"), cd.initial);
-      if (cd.in_mode >= 0) {
-        selectIfNotModified(el(c, "in_mode"), cd.in_mode);
-        // If the input is an accessory of its own, it is inverted there.
-        let separateInput =
-            (cd.in_mode == 3 || (cd.in_mode == 0 && cd.homekit_button));
-        checkIfNotModified(el(c, "in_inverted"), cd.in_inverted);
-        el(c, "in_inverted_container").style.display =
-            (separateInput ? "none" : "block");
-        // Lights do not have these.
-        if (cd.homekit_button !== undefined) {
-          checkIfNotModified(el(c, "homekit_button"), cd.homekit_button);
-          el(c, "homekit_button_container").style.display =
-              (el(c, "in_mode").value == 0 ? "block" : "none");
-          checkIfNotModified(el(c, "lock_doorbell"), cd.lock_doorbell);
-          el(c, "lock_doorbell_container").style.display =
-              (separateInput && cd.svc_type == 2 ? "block" : "none");
-        }
-        if (!cd.hdim) {
-          if (el(c, "in_mode_5")) el(c, "in_mode_5").remove();
-          if (el(c, "in_mode_6")) el(c, "in_mode_6").remove();
-        }
-      } else {
-        el(c, "in_mode_container").style.display = "none";
-        el(c, "in_inverted_container").style.display = "none";
-        if (el(c, "initial_3")) el(c, "initial_3").remove();
-      }
-      if (cd.out_inverted !== undefined) {
-        checkIfNotModified(el(c, "out_inverted"), cd.out_inverted);
-      }
-      checkIfNotModified(el(c, "auto_off"), cd.auto_off);
-      el(c, "auto_off_delay_container").style.display =
-          el(c, "auto_off").checked ? "block" : "none";
-      setValueIfNotModified(
-          el(c, "auto_off_delay"), secondsToDateString(cd.auto_off_delay));
-      if (cd.state_led_en !== undefined) {
-        if (cd.state_led_en == -1) {
-          el(c, "state_led_en_container").style.display = "none";
-        } else {
-          el(c, "state_led_en_container").style.display = "block";
-          checkIfNotModified(el(c, "state_led_en"), cd.state_led_en == 1);
-        }
-      }
-
-      if (cd.type == Component_Type.kLightBulb) {
-        if (cd.bulb_type == LightBulbController_BulbType.kCCT) {
-          headText = "CCT";
-          if (lastInfo.model == "ShellyRGBW2" ||
-              lastInfo.model == "ShellyPlusRGBWPM") {
-            if (cd.id == 1) {
-              headText += " R/G";
-            } else {
-              headText += " B/W";
-            }
-          }
-        } else if (cd.bulb_type == LightBulbController_BulbType.kRGBW) {
-          if (lastInfo.sys_mode == 4) {
-            headText = "RGBW";
-          } else {
-            headText = "RGB";
-          }
-        } else {
-          headText = "Light";
-        }
-        if (cd.name) headText += ` (${cd.name})`;
-        updateInnerText(el(c, "head"), headText);
-        setValueIfNotModified(el(c, "name"), cd.name);
-        el(c, "state").checked = cd.state;
-        updatePowerStats(c, cd);
-        slideIfNotModified(el(c, "color_temperature"), cd.color_temperature);
-        slideIfNotModified(el(c, "hue"), cd.hue);
-        slideIfNotModified(el(c, "saturation"), cd.saturation);
-        slideIfNotModified(el(c, "brightness"), cd.brightness);
-        setValueIfNotModified(el(c, "transition_time"), cd.transition_time);
-        setPreviewColor(c, cd.bulb_type);
-      }
-      break;
-    }
-    case Component_Type.kTemperatureSensor: {
-      let headText = `Sensor ${cd.id}`;
-      if (cd.name) headText += ` (${cd.name})`;
-      setValueIfNotModified(el(c, "name"), cd.name);
-      updateInnerText(el(c, "head"), headText);
-      let v;
-      if (cd.value !== undefined) {
-        v = (cd.unit == 1 ? cel2far(cd.value) : cd.value);
-        el(c, "unit").style.display = "inline";
-      } else {
-        v = cd.error;
-        el(c, "unit").style.display = "none";
-      }
-      updateInnerText(el(c, "value"), v);
-      selectIfNotModified(el(c, "unit"), cd.unit);
-      el(c, "update_interval_container").style.display =
-          (cd.unit == 2) ? "none" : "block";
-      setValueIfNotModified(el(c, "update_interval"), cd.update_interval);
-      setValueIfNotModified(el(c, "offset"), cd.offset / 100.0);
-      break;
-    }
-    case Component_Type.kStatelessSwitch:
-    case Component_Type.kDoorbell: {
-      let headText = `Input ${cd.id}`;
-      if (cd.name) headText += ` (${cd.name})`;
-      updateInnerText(el(c, "head"), headText);
-      setValueIfNotModified(el(c, "name"), cd.name);
-      selectIfNotModified(el(c, "in_mode"), cd.in_mode);
-      selectIfNotModified(el(c, "type"), cd.type);
-      checkIfNotModified(el(c, "inverted"), cd.inverted);
-      let lastEvText = "n/a";
-      if (cd.last_ev_age > 0) {
-        let lastEv = cd.last_ev;
-        switch (cd.last_ev) {
-          case 0:
-            lastEv = "single";
-            break;
-          case 1:
-            lastEv = "double";
-            break;
-          case 2:
-            lastEv = "long";
-            break;
-          default:
-            lastEv = cd.last_ev;
-        }
-        lastEvText = `${lastEv} (${secondsToDateString(cd.last_ev_age)} ago)`;
-      }
-      updateInnerText(el(c, "last_event"), lastEvText);
-      break;
-    }
-    case Component_Type.kWindowCovering: {
-      updateInnerText(el(c, "head"), cd.name);
-      setValueIfNotModified(el(c, "name"), cd.name);
-      selectIfNotModified(el(c, "display_type"), cd.display_type);
-      updateInnerText(el(c, "state"), cd.state_str);
-      selectIfNotModified(el(c, "in_mode"), cd.in_mode);
-      checkIfNotModified(el(c, "swap_inputs"), cd.swap_inputs);
-      checkIfNotModified(el(c, "swap_outputs"), cd.swap_outputs);
-      checkIfNotModified(el(c, "man_cal"), cd.man_cal);
-      setValueIfNotModified(el(c, "move_time"), cd.move_time_ms / 1000);
-      checkIfNotModified(el(c, "slat_en"), cd.slat_en);
-      setValueIfNotModified(
-          el(c, "slat_open_time"), cd.slat_open_time_ms / 1000);
-      setValueIfNotModified(
-          el(c, "slat_close_time"), cd.slat_close_time_ms / 1000);
-      setValueIfNotModified(el(c, "slat_step"), cd.slat_step);
-      checkIfNotModified(el(c, "slat_retain"), cd.slat_retain);
-      checkIfNotModified(el(c, "slat_precise"), cd.slat_precise);
-      wcShowSettings(c);
-      updatePowerStats(c, cd);
-      let slats =
-          cd.slat_en && cd.display_type == 0 && (cd.cal_done || cd.man_cal);
-      updateInnerText(
-          el(c, "slat_pos"), slats ? `, slats ${cd.cur_slat}%` : "");
-      el(c, "slat_ctl").style.display = (slats ? "" : "none");
-      if (slats) slideIfNotModified(el(c, "tgt_slat"), cd.tgt_slat);
-      let posText, calText;
-      if (cd.cal_done || cd.man_cal) {
-        if (cd.cur_pos != cd.tgt_pos) {
-          posText = `${cd.cur_pos} -> ${cd.tgt_pos}`;
-        } else {
-          posText = cd.cur_pos;
-        }
-        calText = `movement time: ${cd.move_time_ms / 1000} s`;
-        if (!cd.man_cal) calText += `, avg power: ${cd.move_power} W`;
-        el(c, "pos_ctl").style.display = "block";
-      } else {
-        posText = "n/a";
-        calText = "not calibrated";
-        el(c, "pos_ctl").style.display = "none";
-      }
-      if (cd.state >= 10 && cd.state < 20) {  // Calibration is ongoing.
-        calText = "in progress";
-        el(c, "cal_spinner").className = "spin";
-      } else if (!(cd.state >= 20 && cd.state <= 25)) {
-        el(c, "cal_spinner").className = "";
-        el(c, "open_spinner").className = "";
-        el(c, "close_spinner").className = "";
-      }
-      updateInnerText(el(c, "pos"), posText);
-      updateInnerText(el(c, "cal"), calText);
-      break;
-    }
-    case Component_Type.kGarageDoorOpener: {
-      updateInnerText(el(c, "head"), cd.name);
-      setValueIfNotModified(el(c, "name"), cd.name);
-      updateInnerText(el(c, "state"), cd.cur_state_str);
-      selectIfNotModified(el(c, "close_sensor_mode"), cd.close_sensor_mode);
-      setValueIfNotModified(el(c, "move_time"), cd.move_time);
-      setValueIfNotModified(el(c, "pulse_time_ms"), cd.pulse_time_ms);
-      checkIfNotModified(el(c, "sensor_swap"), cd.sensor_swap);
-      checkIfNotModified(el(c, "open_stop"), cd.open_stop);
-      checkIfNotModified(el(c, "close_stop"), cd.close_stop);
-      el(c, "close_stop_container").style.display =
-          (cd.out_mode == 1 ? "none" : "");
-      if (cd.open_sensor_mode >= 0) {
-        selectIfNotModified(el(c, "open_sensor_mode"), cd.open_sensor_mode);
-      } else {
-        el(c, "open_sensor_mode_container").style.display = "none";
-      }
-      if (cd.out_mode >= 0) {
-        selectIfNotModified(el(c, "out_mode"), cd.out_mode);
-      } else {
-        el(c, "out_mode_container").style.display = "none";
-      }
-      break;
-    }
-    case Component_Type.kDisabledInput: {
-      updateInnerText(el(c, "head"), `Input ${cd.id}`);
-      selectIfNotModified(el(c, "type"), cd.type);
-      break;
-    }
-    case Component_Type.kMotionSensor:
-      whatSensor = whatSensor || "motion";
-    case Component_Type.kOccupancySensor:
-      whatSensor = whatSensor || "occupancy";
-    case Component_Type.kContactSensor:
-      whatSensor = whatSensor || "contact";
-    case Component_Type.kLeakSensor:
-      whatSensor = whatSensor || "leak";
-    case Component_Type.kSmokeSensor:
-      whatSensor = whatSensor || "smoke";
-    case Component_Type.kCarbonMonoxideSensor:
-      whatSensor = whatSensor || "carbon monoxide";
-    case Component_Type.kCarbonDioxideSensor: {
-      whatSensor = whatSensor || "carbon dioxide";
-      let headText = `Input ${cd.id}`;
-      if (cd.name) headText += ` (${cd.name})`;
-      updateInnerText(el(c, "head"), headText);
-      setValueIfNotModified(el(c, "name"), cd.name);
-      selectIfNotModified(el(c, "type"), cd.type);
-      checkIfNotModified(el(c, "inverted"), cd.inverted);
-      selectIfNotModified(el(c, "in_mode"), cd.in_mode);
-      setValueIfNotModified(el(c, "idle_time"), cd.idle_time);
-      el(c, "idle_time_container").style.display =
-          (cd.in_mode == 0 ? "none" : "block");
-      let statusText =
-          (cd.state ? `${whatSensor} detected` : `no ${whatSensor} detected`);
-      if (cd.last_ev_age > 0) {
-        statusText += `; last ${secondsToDateString(cd.last_ev_age)} ago`;
-      }
-      updateInnerText(el(c, "status"), statusText);
-      break;
-    }
-    default: {
-      console.log(`Unhandled component type: ${cd.type}`);
-    }
-  }
-  c.data = cd;
-  addInputChangeHandlers(c);
-}
-
-function updateStaticIPVisibility() {
-  el("wifi_ip_container").style.display =
-      (el("wifi_ip_en").checked ? "block" : "none");
-  el("wifi1_ip_container").style.display =
-      (el("wifi1_ip_en").checked ? "block" : "none");
-}
-
-function updateElement(key, value, info) {
-  switch (key) {
-    case "allowed_hosts":
-      el("allowed_hosts_container").style.display = "block";
-      setValueIfNotModified(el("allowed_hosts"), value);
-      break;
-    case "uptime":
-      el("uptime_container").style.display = "block";
-      updateInnerText(el("uptime"), durationStr(value));
-      break;
-    case "model":
-      if (value.endsWith("RGBW2") || value.endsWith("RGBWPM")) {
-        el("sys_mode_container").style.display = "block";
-        if (value.endsWith("RGBW2") && el("sys_mode_0"))
-          el("sys_mode_0").remove();
-      } else {
-        if (el("sys_mode_3")) el("sys_mode_3").remove();
-        if (el("sys_mode_4")) el("sys_mode_4").remove();
-        if (el("sys_mode_5")) el("sys_mode_5").remove();
-        if (el("sys_mode_6")) el("sys_mode_6").remove();
-        if (el("sys_mode_7")) el("sys_mode_7").remove();
-      }
-      updateInnerText(el(key), value);
-      break;
-    case "version":
-    case "fw_build":
-      if (value !== undefined && (value >= 0 && value < 100)) break;
-    // fallthrough;
-    case "device_id":
-      updateInnerText(el(key), value);
-      break;
-    case "name":
-      document.title = value;
-      updateInnerText(el("device_name"), value);
-      setValueIfNotModified(el("sys_name"), value);
-      break;
-    case "wifi_en":
-    case "wifi1_en":
-    case "wifi_ap_en":
-      checkIfNotModified(el(key), value);
-      break;
-    case "wifi_ap_def_pass":
-      el("wifi_ap_def_pass_container").style.display =
-          (value ? "block" : "none");
-      el("notify_ap_pass").style.display = (value ? "inline" : "none");
-      break;
-    case "wifi_ssid":
-    case "wifi1_ssid":
-    case "wifi_ap_ssid":
-    case "wifi_pass":
-    case "wifi1_pass":
-    case "wifi_ap_pass":
-    case "wifi_netmask":
-    case "wifi1_netmask":
-    case "wifi_gw":
-    case "wifi1_gw":
-    case "wifi_nameserver":
-    case "wifi1_nameserver":
-      setValueIfNotModified(el(key), value);
-      break;
-    case "wifi_ip":
-    case "wifi1_ip":
-      setValueIfNotModified(el(key), value);
-      checkIfNotModified(el(`${key}_en`), (value != ""));
-      updateStaticIPVisibility();
-      break;
-    case "host":
-    case "wifi_conn_ip":
-    case "wifi_conn_rssi":
-    case "wifi_conn_ssid":
-    case "wifi_status":
-    case "mac_address":
-      updateInnerText(el(key), value);
-      el(`${key}_container`).style.display = (value ? "block" : "none");
-      if (key == "wifi_conn_rssi" && value != 0) {
-        // These only make sense if we are connected to WiFi.
-        el("update_container").style.display = "block";
-        el("revert_to_stock_container").style.display =
-            (!updateInProgress ? "block" : "none");
-        // We set external image URL to prevent loading it when not on
-        // WiFi, as it slows things down.
-        // if (el("donate_form_submit").src == "") {
-        //  el("donate_form_submit").src =
-        //      "https://www.paypalobjects.com/en_US/i/btn/btn_donateCC_LG.gif";
-        //}
-        // el("donate_form_submit").style.display = "inline";
-        updateInnerText(el("wifi_ip"), value);
-        el("wifi_container").style.display =
-            (!updateInProgress ? "block" : "none");
-      }
-      break;
-    case "wifi_connecting":
-      el("wifi_spinner").className = (value ? "spin" : "");
-      break;
-    case "wifi_sta_ps_mode":
-      selectIfNotModified(el("wifi_sta_ps_mode"), value);
-      break;
-    case "hap_paired":
-      if (value) {
-        updateInnerText(el(key), "yes");
-        el("hap_setup_btn").style.display = "none";
-        el("hap_reset_btn").style.display = "";
-      } else {
-        updateInnerText(el(key), "no");
-        el("hap_setup_btn").style.display = "";
-        el("hap_reset_btn").style.display = "none";
-      }
-      break;
-    case "hap_cn":
-      if (value !== el("components").cn) {
-        el("components").innerHTML = "";
-      }
-      el("components").cn = value;
-      break;
-    case "components":
-      if (!updateInProgress) {
-        // The number of components has changed, delete them all and
-        // start afresh
-        if (lastInfo !== null && lastInfo.components.length !== value.length) {
-          el("components").innerHTML = "";
-        }
-        for (let i in value) updateComponent(value[i]);
-      } else {
-        // Update is in progress, hide all components.
-        el("components").innerHTML = "";
-      }
-      break;
-    case "hap_running":
-      if (!value) {
-        updateInnerText(el("hap_ip_conns_max"), "server not running");
-        el("hap_ip_conns_pending").style.display = "none";
-        el("hap_ip_conns_active").style.display = "none";
-      }
-      break;
-    case "hap_ip_conns_pending":
-    case "hap_ip_conns_active":
-    case "hap_ip_conns_max":
-      if (info.hap_running) {
-        el(key).style.display = "inline";
-        updateInnerText(el(key), `${value} ${key.split("_").slice(-1)[0]}`);
-      }
-      break;
-    case "hap_ip_conns_limit": {
-      let e = el("hap_max_sessions");
-      for (let n = e.options.length + 2; n <= value; n++) {
-        e.add(new Option(n, n));
-      }
-      el("hap_max_sessions_container").style.display = "block";
-      setValueIfNotModified(e, info.hap_ip_conns_max);
-      break;
-    }
-    case "wc_avail":
-      if (value) {
-        el("sys_mode_container").style.display = "block";
-      } else if (el("sys_mode_1")) {
-        el("sys_mode_1").remove();
-      }
-      break;
-    case "gdo_avail":
-      if (value) {
-        el("sys_mode_container").style.display = "block";
-      } else if (el("sys_mode_2")) {
-        el("sys_mode_2").remove();
-      }
-      break;
-    case "sys_mode":
-      selectIfNotModified(el("sys_mode"), value);
-      break;
-    case "sys_temp":
-      if (value !== undefined) {
-        updateInnerText(el("sys_temp"), value);
-        el("sys_temp_container").style.display = "block";
-      } else {
-        el("sys_temp_container").style.display = "none";
-      }
-      break;
-    case "overheat_on":
-      el("notify_overheat").style.display = (value ? "inline" : "none");
-      break;
-    case "ota_progress":
-      if (value !== undefined && (value >= 0 && value < 100)) {
-        updateInnerText(
-            el("version"), `${info.version} -> ${info.ota_version}`);
-        updateInnerText(el("fw_build"), info.ota_build);
-        updateInnerText(el("update_status"), `${value}%`);
-        setTimeout(() => setUpdateInProgress(true), 0);
-      }
-      break;
+function onInput(ev) {
+  let e = ev.target, d = e.dataset;
+  if (d.k) {
+    setEdit(d.k, e.type == "checkbox" ? e.checked : e.value);
+    draw();
+  } else if (d.p) {
+    // Shown at once, sent when released.
+    hold(`${d.c}.${d.p}`, Number(e.value), true);
+    draw();
   }
 }
 
-function updatePowerStats(c, cd) {
-  if (cd.apower === undefined) return;
-
-  let energy = cd.aenergy || 0;
-  energy =
-      (energy < 1000 ? `${energy.toFixed(1)} Wh` :
-                       `${(energy / 1000).toFixed(2)} kWh`);
-  updateInnerText(
-      el(c, "power_stats"), `${cd.apower.toFixed(1)} W, total ${energy}`);
-  el(c, "power_stats_container").style.display = "block";
+function onChange(ev) {
+  let e = ev.target, d = e.dataset, cd;
+  if (!d.p || !(cd = findComp(d.c))) return;
+  let v = Number(e.value);
+  hold(`${d.c}.${d.p}`, v);
+  if (cd.type == kLightBulb) {
+    let on = (d.p == "brightness" ? v > 0 : live(cd, "state"));
+    setState(cd, {state: on, [d.p]: v});
+  } else {
+    setState(cd, {[d.p]: v});
+  }
 }
+
+/* Connection */
 
 function getInfo() {
-  return new Promise(function(resolve, reject) {
+  return new Promise((resolve, reject) => {
     if (pendingGetInfo) {
       reject(new Error("already connecting"));
       return;
     }
     pendingGetInfo = true;
-    let method = (infoLevel == 1 ? "Shelly.GetInfoExt" : "Shelly.GetInfo");
-    callDevice(method)
-        .then(function(info) {
+    // Extended info has more, but is not available in failsafe mode.
+    callDevice(infoLevel == 1 ? "Shelly.GetInfoExt" : "Shelly.GetInfo")
+        .then((info) => {
           pendingGetInfo = false;
-
-          if (!info) {
-            reject();
-            return;
-          }
-
-          // Update the essentials.
-          ["name", "model", "device_id", "version", "fw_build"].forEach(
-              (key) => {
-                updateElement(key, info[key], info);
-              });
-          if (info.failsafe_mode) {
-            el("sys_container").style.display = "block";
-            el("firmware_container").style.display = "block";
-            el("notify_failsafe").style.display = "inline";
-            pauseAutoRefresh = true;
-            startOTA();
-            reject();
-            return;
-          }
-
-          if (infoLevel == 0) {
+          if (!info.failsafe_mode && infoLevel == 0) {
             infoLevel = 1;
-            // Get extended info.
-            getInfo();
-            return;
+            return getInfo().then(resolve, reject);
           }
-
+          if (info.failsafe_mode) infoLevel = 0;
           lastInfo = info;
-
-          el("sec_old_pass_container").style.display =
-              (info.auth_en ? "block" : "none");
-          el("firmware_container").style.display = "block";
-          updateCommonVisibility(!updateInProgress);
-
-          // the system mode changed, clear out old UI components
-          if (lastInfo !== null && lastInfo.sys_mode !== info.sys_mode) {
-            el("components").innerHTML = "";
-          }
-
-          for (let element in info) {
-            updateElement(element, info[element], info);
-          }
-
           resolve(info);
         })
-        .catch(function(err) {
+        .catch((err) => {
           console.log(err);
+          pendingGetInfo = false;
           infoLevel = 0;
           reject(err);
-        })
-        .finally(() => pendingGetInfo = false);
+        });
   });
 }
 
@@ -1328,9 +1985,8 @@ function getVar(key) {
   let vs = window.localStorage.getItem(key);
   if (!vs) return undefined;
   let v = JSON.parse(vs);
-  if (v.exp !== undefined && (new Date()).getTime() > v.exp) {
-    console.log("Expired", key);
-    localStorage.removeItem(key)
+  if (v.exp !== undefined && Date.now() > v.exp) {
+    localStorage.removeItem(key);
     return undefined;
   }
   return v.value;
@@ -1338,85 +1994,77 @@ function getVar(key) {
 
 function setVar(key, value, maxAge) {
   if (value === undefined) {
-    console.log("Delete var", key);
     localStorage.removeItem(key);
     return;
   }
   let v = {value: value};
-  if (maxAge > 0) {
-    v.exp = (new Date()).getTime() + (maxAge * 1000);
-  }
-  console.log("SetVar", key, v, maxAge);
+  if (maxAge > 0) v.exp = Date.now() + maxAge * 1000;
   window.localStorage.setItem(key, JSON.stringify(v));
-  // Clear out cookie storage. Added: 2021/04/24.
-  document.cookie = `${key}=;max-age=1`;
 }
 
 function setupHost() {
   host = (new URLSearchParams(location.search)).get("host") || location.host;
-
   if (!host) {
     host = prompt("Please enter the host of your shelly.");
     if (host !== null) {
       location.href = `${location.host}?host=${host}`;
     }
   }
-
-  el("debug_link").href = `http://${host}/debug/log?follow=1`;
 }
 
 function reloadPage() {
   // If path or query string were set (e.g. '/ota'), reset them.
   let newHREF = `http://${location.host}/`;
-  if (location.href != newHREF && !location.href.startsWith("file://")) {
+  if (location.href.replace(/#.*/, "") != newHREF &&
+      !location.href.startsWith("file://")) {
     location.replace(newHREF);
   } else {
     location.reload();
   }
 }
 
+function setDisconnected(value) {
+  if (disconnected === value) return;
+  disconnected = value;
+  draw();
+}
+
 function connectWebSocket() {
   setupHost();
 
-  return new Promise(function(resolve, reject) {
+  return new Promise((resolve, reject) => {
     let url = `ws://${host}/rpc`;
     console.log(`Connecting to ${url}...`);
-    socket = new WebSocket(url);
+    let s = socket = new WebSocket(url);
 
-    socket.onclose = function(event) {
-      let error = `[close] Connection died (code ${event.code})`;
-      if (isConnected) {
-        console.log(error);
-      }
-      el("notify_disconnected").style.display = "inline";
+    s.onclose = (event) => {
+      // Has been replaced already.
+      if (socket !== s) return;
+      let error = `Connection lost (code ${event.code})`;
+      if (isConnected) console.log(error);
+      socket = null;
+      setDisconnected(true);
       let pr = pendingRequests;
       pendingRequests = {};
       for (let id in pr) {
-        pr[id].reject(error);
+        pr[id].reject(new Error(error));
       }
       reject(error);
-      socket = null;
     };
 
-    socket.onerror = function(error) {
-      console.log(`[error] Connection error`, error);
-      socket.close();
-    };
+    s.onerror = () => s.close();
 
-    socket.onopen = function() {
-      console.log("[open] Connection established");
-      el("notify_disconnected").style.display = "none";
+    s.onopen = () => {
       isConnected = true;
-      resolve(socket);
+      setDisconnected(false);
+      resolve(s);
     };
 
-    socket.onmessage = function(event) {
+    s.onmessage = (event) => {
       let resp = JSON.parse(event.data);
-      let id = resp.id;
-      let ri = pendingRequests[id];
+      let ri = pendingRequests[resp.id];
       if (!ri) return;
-      delete pendingRequests[id];
-      console.log("[<-]", resp);
+      delete pendingRequests[resp.id];
       if (resp.error && resp.error.code == 401) {
         rpcAuth = null;
         let authReq = JSON.parse(resp.error.message);
@@ -1424,33 +2072,30 @@ function connectWebSocket() {
         if (!ri.ar) {
           authRealm = authReq.realm;
           ar = getAuthResp(authReq);
-          console.log(`Auth required for ${ri.method}`, authReq, ar);
         } else {
-          console.log(`Auth failed for ${ri.method}`, authReq);
-          el("forgot_password").style.display = "block";
+          console.log(`Auth failed for ${ri.method}`);
+          loginFailed = ri.ar.typed;
           setVar(authInfoKey, undefined);
         }
         if (ar) {
-          console.log("Retrying with auth...");
           callDeviceAuth(ri.method, ri.params, ar)
               .then((resp) => ri.resolve(resp))
-              .catch((err) => ri.reject(err))
-              .finally(() => el("auth_log_in_spinner").className = "");
+              .catch((err) => ri.reject(err));
+        } else if (lastInfo !== null) {
+          // Locked out, reload UI.
+          reloadPage();
         } else {
-          if (lastInfo !== null) {
-            // Locked out, reload UI.
-            reloadPage();
-          } else {
-            pauseAutoRefresh = true;
-            el("auth_container").style.display = "block";
-            el("auth_pass").focus();
-            ri.reject(new Error("Please log in"));
-          }
+          pauseAutoRefresh = loginNeeded = true;
+          loginBusy = false;
+          draw();
+          el("auth_pass").value = "";
+          el("auth_pass").focus();
+          ri.reject(new Error("Please log in"));
         }
       } else {
         if (ri.ar) {
-          el("auth_container").style.display = "none";
-          pauseAutoRefresh = false;
+          if (loginNeeded) pauseAutoRefresh = loginNeeded = false;
+          loginBusy = loginFailed = false;
           setVar(authInfoKey, ri.ar.ai, maxAuthAge);
           rpcAuth = ri.ar.rpcAuth;
         }
@@ -1476,10 +2121,10 @@ function getAuthResp(req) {
   const uri = req.uri || "dummy_uri";
   const cnonce = "" + Math.ceil(Math.random() * 100000000);
   const qop = "auth";
-  let ha1 = "";
-  if (el("auth_pass").value !== "") {
-    ha1 = calcHA1(authUser, req.realm, el("auth_pass").value);
-    el("auth_pass").value = "";
+  let ha1 = "", typed = (loginPass !== "");
+  if (typed) {
+    ha1 = calcHA1(authUser, req.realm, loginPass);
+    loginPass = "";
   } else {
     let ai = getVar(authInfoKey);
     if (ai && ai.realm == req.realm) {
@@ -1491,6 +2136,7 @@ function getAuthResp(req) {
   const ha2 = sha256(`${method}:${uri}`);
   const resp = sha256(`${ha1}:${req.nonce}:${req.nc}:${cnonce}:${qop}:${ha2}`);
   let authResp = {
+    typed: typed,
     rpcAuth: {
       realm: req.realm,
       nonce: req.nonce,
@@ -1510,8 +2156,8 @@ function getAuthResp(req) {
   };
   if (req.opaque) {
     authResp.rpcAuth.opaque = req.opaque;
-    authResp.http_auth += `, opaque="${req.opaque}"`;
-  };
+    authResp.httpAuth += `, opaque="${req.opaque}"`;
+  }
   return authResp;
 }
 
@@ -1533,42 +2179,26 @@ function authHeaderToReq(method, uri, hdr, nc) {
 
 function callDeviceAuth(method, params, ar) {
   let id = nextRequestID++;
-  return new Promise(function(resolve, reject) {
-    try {
-      let frame = {
-        "id": id,
-        "method": method,
-      };
-      if (params) {
-        frame.params = params;
-      }
-      if (ar) {
-        frame.auth = ar.rpcAuth;
-      } else if (rpcAuth) {
-        frame.auth = rpcAuth;
-      }
-      console.log("[->]", frame);
-      socket.send(JSON.stringify(frame));
-      let pr = {
-        id: id,
-        method: method,
-        params: params,
-        ar: ar,
-        resolve: resolve,
-        reject: reject,
-      };
-      pendingRequests[id] = pr;
-      setTimeout(() => {
-        if (!pendingRequests[id]) return;
-        delete pendingRequests[id];
-        pr.reject(new Error("Request timeout"));
-        if (socket) {
-          socket.close();
-        }
-      }, rpcRequestTimeoutMs);
-    } catch (e) {
-      reject(e);
+  return new Promise((resolve, reject) => {
+    if (!socket || socket.readyState !== 1) {
+      reject(new Error("No connection to the device"));
+      return;
     }
+    let frame = {id, method};
+    if (params) frame.params = params;
+    if (ar) {
+      frame.auth = ar.rpcAuth;
+    } else if (rpcAuth) {
+      frame.auth = rpcAuth;
+    }
+    socket.send(JSON.stringify(frame));
+    pendingRequests[id] = {id, method, params, ar, resolve, reject};
+    setTimeout(() => {
+      if (!pendingRequests[id]) return;
+      delete pendingRequests[id];
+      reject(new Error("Device does not answer"));
+      if (socket) socket.close();
+    }, rpcRequestTimeoutMs);
   });
 }
 
@@ -1577,33 +2207,28 @@ function callDevice(method, params) {
 }
 
 function doLogin() {
-  el("auth_log_in_spinner").className = "spin";
-  getInfo();
+  loginPass = el("auth_pass").value;
+  if (!loginPass || loginBusy) return;
+  loginBusy = true;
+  draw();
+  getInfo().then(onInfo).catch(() => {
+    loginBusy = false;
+    draw();
+  });
 }
-
-el("auth_log_in_btn").onclick = function() {
-  doLogin();
-  return true;
-};
-
-el("auth_pass").onkeyup = function(e) {
-  console.log(e);
-  if (e.code == "Enter") doLogin();
-  return false;
-};
 
 // Browsers do not support SHA-256 digest authentication, if there is a password
 // the log is requested here.
-el("debug_link").onclick = function() {
-  if (!getVar(authInfoKey)) return true;
+function openLog() {
+  if (!getVar(authInfoKey)) return false;
   let w = window.open("", "_blank");
-  if (!w) return true;
+  if (!w) return false;
   let doc = w.document;
   doc.title = "Log";
   streamLog(w, doc.body.appendChild(doc.createElement("pre")))
-      .catch((err) => w.closed || (doc.body.append(`${err.message || err}`)));
-  return false;
-};
+      .catch((err) => w.closed || doc.body.append(errText(err)));
+  return true;
+}
 
 async function streamLog(w, pre, ar) {
   const uri = "/debug/log?follow=1";
@@ -1623,99 +2248,6 @@ async function streamLog(w, pre, ar) {
   }
 }
 
-el("sec_log_out_btn").onclick = function() {
-  setVar(authInfoKey, undefined);
-  reloadPage();
-  return true;
-};
-
-el("sec_new_pass").onkeyup = el("sec_conf_pass").onkeyup = function(e) {
-  el("sec_save_btn").disabled =
-      el("sec_new_pass").value !== el("sec_conf_pass").value;
-};
-
-el("sec_save_btn").onclick = function() {
-  if (authRealm !== null) {
-    let oldHA1 = calcHA1(authUser, authRealm, el("sec_old_pass").value);
-    let goodHA1 = getVar(authInfoKey).ha1;
-    if (oldHA1 !== goodHA1) {
-      alert("Invalid old password!");
-      setVar(authInfoKey, undefined);
-      rpcAuth = null;
-      return;
-    }
-  }
-  let newHA1 = "";
-  let realm = lastInfo.device_id;
-  if (el("sec_new_pass").value !== "") {
-    newHA1 = calcHA1(authUser, realm, el("sec_new_pass").value);
-    if (!newHA1) {
-      alert("No unicode in passwords please");
-      return true;
-    }
-  }
-  pauseAutoRefresh = true;
-  el("sec_save_spinner").className = "spin";
-  callDevice("Shelly.SetAuth", {user: authUser, realm: realm, ha1: newHA1})
-      .then(function() {
-        setVar(authInfoKey, undefined);
-        reloadPage();
-      })
-      .catch(function(err) {
-        if (err.message) err = err.message;
-        alert(err);
-      })
-      .finally(function() {
-        el("sec_save_spinner").className = "";
-        pauseAutoRefresh = false;
-      });
-  return true;
-};
-
-// Accepts what is likely to be copied from the address bar too.
-// Returns null if the list is not valid.
-function parseAllowedHosts(s) {
-  let hosts = s.split(/[\s,]+/)
-                  .map(
-                      (h) => h.replace(/^[a-z-]+:\/\//i, "")
-                                 .replace(/[\/?#].*$/, "")
-                                 .replace(/:\d+$/, "")
-                                 .toLowerCase())
-                  .filter((h) => h);
-  if (hosts.some((h) => !h.match(/^(\*\.)?[a-z0-9_-]+(\.[a-z0-9_-]+)*$/))) {
-    return null;
-  }
-  return hosts.join(",");
-}
-
-el("allowed_hosts_save_btn").onclick = function() {
-  let e = el("allowed_hosts"), spinner = el("allowed_hosts_spinner");
-  let hosts = parseAllowedHosts(e.value);
-  if (hosts === null || hosts.length > 256) {
-    alert(
-        "Enter names or IP addresses separated by commas, " +
-        "e.g. dashboard.example.com or *.example.com");
-    return;
-  }
-  spinner.className = "spin";
-  pauseAutoRefresh = true;
-  callDevice("Shelly.SetConfig", {config: {allowed_hosts: hosts}})
-      .then(function() {
-        e.value = hosts;
-        e.dataset.changed = "false";
-        resetLastSetValue();
-      })
-      .catch(function(err) {
-        if (err.message) err = err.message;
-        alert(err);
-      })
-      .finally(function() {
-        spinner.className = "";
-        pauseAutoRefresh = false;
-      });
-};
-
-// noinspection JSUnusedGlobalSymbols
 function onLoad() {
   if (location.protocol != "file:") {
     if (location.pathname === "/ota") {
@@ -1723,6 +2255,7 @@ function onLoad() {
       if (otaURL === null) return;
     } else if (location.pathname !== "/") {
       reloadPage();
+      return;
     }
   }
   setInterval(() => {
@@ -1732,11 +2265,31 @@ function onLoad() {
     document.addEventListener(ev, () => lastUserAction = Date.now(), true);
   }
   document.addEventListener("visibilitychange", refreshUI);
-  el("wifi_ip_en").onchange = el("wifi1_ip_en").onchange = function(ev) {
-    updateStaticIPVisibility();
-    markInputChanged(ev);
+  document.addEventListener("click", onClick);
+  document.addEventListener("input", onInput);
+  document.addEventListener("change", onChange);
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key != "Enter" || ev.target.nodeName != "INPUT") return;
+    if (ev.target.id == "auth_pass") doLogin();
+    if (ev.target.dataset.k) save();
+  });
+  // There is no change event if a slider ends up where it was.
+  for (let ev of ["pointerup", "pointercancel", "blur"]) {
+    window.addEventListener(ev, () => {
+      for (let key in held) held[key].pressed = false;
+    }, true);
+  }
+  document.addEventListener("toggle", (ev) => {
+    if (ev.target.dataset.d) opened[ev.target.dataset.d] = ev.target.open;
+  }, true);
+  el("save_btn").onclick = save;
+  el("discard_btn").onclick = () => {
+    edits = {};
+    errors = {};
+    draw();
   };
-  addInputChangeHandlers(document);
+  window.addEventListener("hashchange", setRoute);
+  setRoute();
   refreshUI();
 }
 
@@ -1763,26 +2316,22 @@ function getOTAURL() {
 // Called when device info is received, user is logged in at this point.
 function startOTA() {
   let url = otaURL;
-  if (url === null) return false;
+  if (url === null) return;
   otaURL = null;
-  if (!confirm(
-          `Install firmware on ${document.title} (${location.host})?\n\n` +
-          `Source: ${new URL(url).host}\n${url}\n\n` +
-          "Cancel if you did not start this update yourself.")) {
-    reloadPage();
-    return true;
-  }
-  downloadUpdate(url, el("fw_spinner"), el("update_status"));
-  return true;
+  ask(`Install firmware on ${lastInfo.name || host}?`,
+      `Source: ${new URL(url).host}\n${url}\n\n` +
+          "Cancel if you did not start this update yourself.",
+      "Install")
+      .then((ok) => ok ? downloadUpdate(url) : reloadPage());
 }
 
 // Is something moving?
 function isMoving(info) {
   return (info.components || []).some((cd) => {
     switch (cd.type) {
-      case Component_Type.kGarageDoorOpener:
+      case kGarageDoorOpener:
         return cd.cur_state == 2 || cd.cur_state == 3;
-      case Component_Type.kWindowCovering:
+      case kWindowCovering:
         return cd.state >= 10 && cd.state <= 25;
     }
     return false;
@@ -1801,325 +2350,187 @@ function isRefreshNeeded() {
 let connectStarted = 0;
 
 function refreshUI() {
-  // if the socket is open and connected and the page is visible to the user
+  // Only if the page is visible to the user.
   if (document.hidden) return;
   if (!socket) {
-    connectStarted = (new Date()).getTime();
+    connectStarted = Date.now();
     connectWebSocket().then(() => refreshUI()).catch(() => {});
     return;
   }
   if (socket.readyState !== 1) {
-    el("notify_disconnected").style.display = "inline";
-    let now = (new Date()).getTime();
-    if (now - connectStarted >= 3000) {
+    if (Date.now() - connectStarted >= 3000) {
       console.log("Connection timed out");
-      socket.close();
+      let s = socket;
       socket = null;
+      s.close();
+      setDisconnected(true);
     }
     return;
   }
   if (pauseAutoRefresh) return;
   lastRefresh = Date.now();
-  getInfo()
-      .then(function(info) {
-        if (startOTA()) return;
-        if (lastFwBuild && info.fw_build != lastFwBuild) {
-          // Firmware changed, reload.
-          reloadPage();
-          return;
-        } else {
-          lastFwBuild = info.fw_build;
-        }
-        checkUpdateIfNeeded(info);
-      })
-      .catch((err) => {});
+  getInfo().then(onInfo).catch(() => {});
 }
 
-function setValueIfNotModified(e, newValue) {
-  newValue = newValue.toString();
-  // do not update the value of the input field if the field currently has
-  // focus or has changed since changes have been last saved.
-  if (document.activeElement === e || e.dataset.changed == "true" ||
-      e.value === newValue) {
+function onInfo(info) {
+  if (lastFwBuild && info.fw_build != lastFwBuild) {
+    // Firmware changed, reload.
+    reloadPage();
     return;
   }
-  e.value = newValue;
-}
-
-function checkIfNotModified(e, newState) {
-  newState = Boolean(newState);
-  // do not update the checked value if
-  if (newState == e.checked || e.dataset.changed === "true") return;
-  e.checked = newState;
-}
-
-function slideIfNotModified(e, newValue) {
-  newValue = newValue.toString();
-  if (newValue === e.value || e.dataset.changed === "true") return;
-  e.value = newValue;
-}
-
-function selectIfNotModified(e, newSelection) {
-  setValueIfNotModified(e, newSelection);
-}
-
-function markInputChanged(ev) {
-  console.log("CHANGED", ev.target);
-  ev.target.dataset.changed = "true";
-}
-
-function addOnChangeHandlers(els) {
-  for (let i = 0; i < els.length; i++) {
-    let el = els[i];
-    if (el.onchange) continue;
-    el.dataset.changed = "false";
-    el.onchange = markInputChanged;
+  lastFwBuild = info.fw_build;
+  // Components are gone for a moment while the service restarts.
+  if ((info.components || []).length) {
+    lastComponents = info.components;
+    lastComponentsTime = Date.now();
+  } else if (info.components && Date.now() - lastComponentsTime < 10000) {
+    info.components = lastComponents;
   }
-}
-
-function addInputChangeHandlers(el) {
-  addOnChangeHandlers(el.getElementsByTagName("input"));
-  addOnChangeHandlers(el.getElementsByTagName("select"));
-}
-
-function resetLastSetValue() {
-  let inputs = document.getElementsByTagName("input");
-  for (let i = 0; i < inputs.length; i++) {
-    inputs[i].dataset.changed = "false";
+  let p = info.ota_progress;
+  if (p >= 0 && p < 100 && (update.busy || !updateInProgress)) {
+    // Could have been started somewhere else.
+    if (!updateInProgress) update.remote = updateInProgress = true;
+    update.busy = true;
+    update.percent = p;
+    update.html = "";
+    update.text = `Installing ${info.ota_version}: ${p}%`;
+  } else if (update.remote && p < 0) {
+    updateInProgress = false;
+    update = {text: "", busy: false};
   }
+  draw();
+  startOTA();
+  if (!info.failsafe_mode) checkUpdateIfNeeded(info);
 }
 
-function updateInnerText(e, newInnerText) {
-  newInnerText = newInnerText.toString();
-  if (e.innerText === newInnerText) return;
-  e.innerText = newInnerText;
+/* Firmware */
+
+function setUpdate(text, busy, html) {
+  update = {text, busy, html, percent: update.percent};
+  draw();
 }
 
-function updateCommonVisibility(visible) {
-  let d = (visible ? "block" : "none");
-  el("gs_container").style.display = d;
-  el("homekit_container").style.display = d;
-  el("wifi_container").style.display = d;
-  el("sec_container").style.display = d;
-  el("sys_container").style.display = d;
-}
+const failedHTML =
+    `Failed, check <a href="${releasesURL}" target="_blank">GitHub</a>.`;
 
-function setUpdateInProgress(val) {
-  updateInProgress = !!val;
-  if (val) {
-    el("components").innerHTML = "";
-    el("update_btn").style.display = "none";
-    el("revert_to_stock_container").style.display = "none";
-    updateCommonVisibility(false);
-  }
-}
-
-function durationStr(d) {
-  let days = parseInt(d / 86400);
-  d %= 86400;
-  let hours = parseInt(d / 3600);
-  d %= 3600;
-  let mins = parseInt(d / 60);
-  let secs = d % 60;
-  return days + ":" + nDigitString(hours, 2) + ":" + nDigitString(mins, 2) +
-      ":" + nDigitString(secs, 2);
-}
-
-async function downloadUpdate(fwURL, spinner, status) {
-  setUpdateInProgress(true);
-  spinner.className = "spin";
-  status.innerText = "Downloading...";
+function downloadUpdate(fwURL) {
+  updateInProgress = true;
+  setUpdate("Downloading...", true);
   console.log("Downloading", fwURL);
-  fetch(fwURL, {mode: "cors"})
+  return fetch(fwURL, {mode: "cors"})
       .then(async (resp) => {
-        console.log(resp);
         let blob = await resp.blob();
         // Content type is not reliable, check the signature instead.
         let sig = new Uint8Array(await blob.slice(0, 4).arrayBuffer());
         if (!resp.ok || String.fromCharCode(...sig) != "PK\x03\x04") {
-          spinner.className = "";
-          status.innerText = "Failed, try manually.";
+          setUpdate("Failed, try manually.", false);
           return;
         }
-        return uploadFW(blob, spinner, status);
+        return uploadFW(blob);
       })
-      .catch((error) => {
-        spinner.className = "";
-        console.log(error);
-        status.innerText = `Error downloading: ${error}`;
-        // Do not reset updateInProgress to make failure more prominent.
-      });
+      .catch((error) => setUpdate(`Error downloading: ${error}`, false));
 }
 
-async function uploadFW(blob, spinner, status, ar) {
-  setUpdateInProgress(true);
-  spinner.className = "spin";
-  status.innerText = "Uploading...";
+function uploadFW(blob, ar) {
+  updateInProgress = true;
+  setUpdate("Uploading...", true);
   let fd = new FormData();
   fd.append("file", blob);
   let hd = new Headers();
-  if (ar) {
-    hd.append("Authorization", ar.httpAuth);
-  }
-  fetch("/update", {
-    method: "POST",
-    mode: "cors",
-    headers: hd,
-    body: fd,
-    cache: "no-cache",
-  })
+  if (ar) hd.append("Authorization", ar.httpAuth);
+  return fetch("/update", {
+           method: "POST",
+           mode: "cors",
+           headers: hd,
+           body: fd,
+           cache: "no-cache",
+         })
       .then(async (resp) => {
         let respText = await resp.text();
-        if (resp.status == 401 && !ar) {
-          let authHdr = resp.headers.get("www-authenticate");
-          if (authHdr !== null) {
-            let authReq =
-                authHeaderToReq("POST", "/update", authHdr, "00000001");
-            let authResp = getAuthResp(authReq);
-            if (authResp === null) {
-              spinner.className = "";
-              status.innerText = "Please log in";
-              return;
-            }
-            console.log("Retrying with auth...");
-            return uploadFW(blob, spinner, status, authResp);
+        let authHdr = resp.headers.get("www-authenticate");
+        if (resp.status == 401 && !ar && authHdr !== null) {
+          let authResp = getAuthResp(
+              authHeaderToReq("POST", "/update", authHdr, "00000001"));
+          if (authResp === null) {
+            setUpdate("Please log in", false);
+            return;
           }
+          return uploadFW(blob, authResp);
         }
-        spinner.className = "";
-        status.innerText = (respText ? respText : resp.statusText).trim();
-        setVar("update_available", false);
+        if (resp.ok) setVar("update_available", false);
+        setUpdate((respText || resp.statusText).trim(), false);
       })
-      .catch((error) => {
-        console.log("Fetch erorr:", error);
-        status.innerText = `Error uploading: ${error}`;
-        spinner.className = "";
-        // Do not reset updateInProgress to make failure more prominent.
-      });
+      .catch((error) => setUpdate(`Error uploading: ${error}`, false));
 }
 
 // major.minor.patch-variantN
 function parseVersion(versionString) {
-  version =
-      versionString
-          .match(
-              /^(?<major>\d+).(?<minor>\d+).(?<patch>\d+)-?(?<variant>[a-z]*)(?<varSeq>\d*)$/)
-          .groups
-  version.major = parseInt(version.major);
-  version.minor = parseInt(version.minor);
-  version.patch = parseInt(version.patch);
-  version.varSeq = parseInt(version.varSeq) || 0;
-
-  return version;
+  let m = versionString.match(/^(\d+)\.(\d+)\.(\d+)-?([a-z]*)(\d*)$/);
+  if (!m) return null;
+  return {
+    numbers: [Number(m[1]), Number(m[2]), Number(m[3])],
+    variant: m[4],
+    varSeq: Number(m[5]),
+  };
 }
 
 function isNewer(v1, v2) {
   let vi1 = parseVersion(v1), vi2 = parseVersion(v2);
-  if (vi1.major != vi2.major) return (vi1.major > vi2.major);
-  if (vi1.minor != vi2.minor) return (vi1.minor > vi2.minor);
-  if (vi1.patch != vi2.patch) return (vi1.patch > vi2.patch);
+  if (!vi1 || !vi2) return false;
+  for (let i = 0; i < 3; i++) {
+    if (vi1.numbers[i] != vi2.numbers[i]) {
+      return vi1.numbers[i] > vi2.numbers[i];
+    }
+  }
   if (vi1.variant != vi2.variant) return true;
-  if (vi1.varSeq != vi2.varSeq) return (vi1.varSeq > vi2.varSeq);
-  return false;
+  return vi1.varSeq > vi2.varSeq;
 }
 
 function checkUpdateIfNeeded(info) {
   // If device is in AP mode, we most likely don't have internet connectivity
   // anyway.
-  if (info.wifi_conn_rssi == 0) return;
-  let last_update_check = parseInt(getVar("last_update_check"));
-  let now = new Date();
-  let age = undefined;
-  if (!isNaN(last_update_check)) {
-    age = (now.getTime() - last_update_check) / 1000;
-  }
+  if (!info.wifi_conn_rssi || updateInProgress) return;
+  let last = parseInt(getVar("last_update_check"));
+  let age = (Date.now() - last) / 1000;
   // After a failure try again later, not every time device info is received.
   let interval =
       (getVar("update_check_failed") ? updateCheckRetryInterval :
                                        updateCheckInterval);
   // Age is negative if clock was set back.
-  if (isNaN(last_update_check) || age > interval || age < 0) {
-    console.log(`Last update check: ${last_update_check} age ${
-        age}, checking for update`);
-    checkUpdate();
-  }
-  el("notify_update").style.display =
-      (getVar("update_available") ? "inline" : "none");
+  if (isNaN(last) || age > interval || age < 0) checkUpdate();
 }
 
 function checkUpdate() {
-  let model = lastInfo.model;
-  let curVersion = lastInfo.version;
-  let e = el("update_status");
-  let se = el("update_btn_spinner");
-  let errMsg =
-      "Failed, check <a href=\"https://github.com/vistalba/shelly-homekit/releases\" target=\"_blank\">GitHub</a>.";
-  e.innerText = "";
-  se.className = "spin";
-  console.log("Model:", model, "Version:", curVersion);
+  let model = lastInfo.model, curVersion = lastInfo.version;
+  setUpdate("", true);
   // Save these before anything else, so that we remember that we tried
   // no matter what happens.
-  setVar("last_update_check", (new Date()).getTime());
+  setVar("last_update_check", Date.now());
   setVar("update_check_failed", true);
-  fetch(updateInfoURL, {cache: "no-cache"})
+  return fetch(updateInfoURL, {cache: "no-cache"})
       .then((resp) => {
         if (!resp.ok) throw new Error(`HTTP status ${resp.status}`);
         return resp.json();
       })
       .then((resp) => {
         setVar("update_check_failed", false);
-
-        let cfg, latestVersion, updateURL, relNotesURL;
-        for (let i in resp) {
-          let re = new RegExp(resp[i][0]);
-          if (curVersion.match(re)) {
-            cfg = resp[i][1];
-            break;
-          }
-        }
-        if (cfg) {
-          latestVersion = cfg.version;
-          relNotesURL = cfg.rel_notes;
-          if (cfg.urls) updateURL = cfg.urls[model];
-        }
-        console.log("Version:", latestVersion, "URL:", updateURL);
-        if (!latestVersion || !updateURL) {
-          console.log("Update section not found:", model, curVersion, cfg);
+        let found = Object.values(resp).find((e) => curVersion.match(e[0]));
+        let cfg = (found ? found[1] : {}), url = (cfg.urls || {})[model];
+        if (!cfg.version || !url) {
           setVar("update_available", undefined);
-          el("notify_update").style.display = "none";
-          e.innerHTML = errMsg;
-          se.className = "";
-          return;
+          throw new Error(`Nothing found for ${model}`);
         }
-        let updateAvailable = isNewer(latestVersion, curVersion);
-        el("notify_update").style.display =
-            (updateAvailable ? "inline" : "none");
-
-        setVar("update_available", updateAvailable);
-        if (!updateAvailable) {
-          e.innerText = "Up to date";
-          se.className = "";
-          return;
-        }
-        se.className = "";
-        e.innerHTML = `
-        Version ${latestVersion} is available.
-        See <a href="${relNotesURL}" target="_blank">release notes</a>.`
-        el("update_btn_text").innerText = "Install";
-        el("update_btn").onclick = function() {
-          return downloadUpdate(
-              updateURL, el("fw_spinner"), el("update_status"));
-        };
+        let available = isNewer(cfg.version, curVersion);
+        setVar("update_available", available);
+        setVar(
+            "update_info", {version: cfg.version, notes: cfg.rel_notes, url});
+        if (!updateInProgress) setUpdate(available ? "" : "Up to date", false);
       })
       .catch((error) => {
         console.log("Error", error);
-        e.innerHTML = errMsg;
-        se.className = "";
+        if (!updateInProgress) setUpdate("", false, failedHTML);
       });
 }
-
-el("update_btn").onclick = function() {
-  checkUpdate();
-};
 
 // Returns URL of the latest stock firmware for first generation devices.
 async function getStockURL(model) {
@@ -2135,160 +2546,88 @@ async function getStockURL(model) {
 // The device downloads the latest stock firmware from Shelly by itself,
 // browsers do not trust the certificate of Shelly's server for these models.
 async function installStockFW() {
-  // The part with the buttons is hidden during an update.
-  let spinner = el("fw_spinner"), status = el("update_status");
   let installing = false;
-  setUpdateInProgress(true);
-  spinner.className = "spin";
-  status.innerText = "Connecting to Shelly...";
+  updateInProgress = true;
+  setUpdate("Connecting to Shelly...", true);
   try {
     await callDevice("Shelly.InstallStockFW");
     while (true) {
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await sleep(1000);
       let st = await callDevice("Shelly.GetStockFWStatus");
       if (st.state == "error") throw new Error(st.message);
       if (st.state == "installing") {
         installing = true;
-        status.innerText = `Installing ${st.version}: ${st.progress}%`;
+        update.percent = st.progress;
+        setUpdate(`Installing ${st.version}: ${st.progress}%`, true);
       } else if (st.state == "done") {
         break;
       }
     }
-    status.innerText = "Done, rebooting";
+    setUpdate("Done, rebooting", false);
   } catch (error) {
     console.log("Error installing stock firmware", error);
-    let msg = `${error.message || error}`;
-    // Connection is lost when the device reboots.
-    status.innerText = (installing ? msg : "");
     if (!installing) {
-      el("revert_status").innerText = `${msg}. Try the mirror.`;
-      setUpdateInProgress(false);
+      revertText = `${errText(error)}. Try the mirror.`;
+      updateInProgress = false;
     }
+    // Connection is lost when the device reboots.
+    setUpdate(installing ? errText(error) : "", false);
   }
-  spinner.className = "";
 }
 
-el("revert_btn").onclick = async function() {
-  if (!confirm("Revert to stock firmware?")) return;
+const revertHint = "HomeKit does not work any more after that.";
 
-  el("revert_msg").style.display = "block";
-  let model = lastInfo.stock_fw_model;
+async function revertToStock() {
+  if (!await ask("Revert to stock firmware?", revertHint, "Revert")) return;
+  let model = lastInfo.stock_fw_model, stockURL;
   if (!model.startsWith("SH")) return installStockFW();
-  let stockURL;
   try {
     stockURL = await getStockURL(model);
   } catch (error) {
     console.log("Error getting stock version", error);
-    el("revert_status").innerText = "Cannot connect to Shelly. Try the mirror.";
+    revertText = "Cannot connect to Shelly. Try the mirror.";
+    draw();
     return;
   }
-  downloadUpdate(stockURL, el("fw_spinner"), el("update_status"));
-};
+  return downloadUpdate(stockURL);
+}
 
 // A copy made by the original authors of this firmware, it can be older.
-el("revert_mirror_btn").onclick = function() {
-  if (!confirm("Revert to stock firmware from the mirror? It can be older."))
-    return;
-
-  el("revert_msg").style.display = "block";
-  downloadUpdate(
-      `https://rojer.me/files/shelly/stock/latest-nnn/${
-          lastInfo.stock_fw_model}.zip`,
-      el("fw_spinner"), el("update_status"));
-};
-
-function setPreviewColor(c, bulb_type) {
-  let h = el(c, "hue").value / 360;
-  let s = el(c, "saturation").value / 100;
-  let t = el(c, "color_temperature").value;
-  let r, g, b;
-
-  // use fixed 100% for v, because we want to control brightness over pwm
-  // frequency
-  if (bulb_type == LightBulbController_BulbType.kCCT) {
-    [r, g, b] = colortemp2rgb(t, 100);
-  } else {
-    [r, g, b] = hsv2rgb(h, s, 100);
+async function revertFromMirror() {
+  if (await ask(
+          "Revert to stock firmware from the mirror?",
+          `It can be older. ${revertHint}`, "Revert")) {
+    return downloadUpdate(`https://rojer.me/files/shelly/stock/latest-nnn/${
+        lastInfo.stock_fw_model}.zip`);
   }
-
-  r = Math.round(r * 2.55);
-  g = Math.round(g * 2.55);
-  b = Math.round(b * 2.55);
-
-  rgbHex = [r, g, b]
-               .map(x => nDigitString(x.toString(16), 2))
-               .join("")
-               .toUpperCase();
-
-  el(c, "color_preview").style.backgroundColor = `rgb(${r}, ${g}, ${b})`;
-  el(c, "color_name").innerHTML = `#${rgbHex}`;
-  el(c, "hue_value").innerHTML = `${el(c, "hue").value}&#176;`;
-  el(c, "saturation_value").innerHTML = `${el(c, "saturation").value}%`;
-  el(c, "brightness_value").innerHTML = `${el(c, "brightness").value}%`;
-  el(c, "color_temperature_value").innerHTML =
-      `${el(c, "color_temperature").value}mired`;
 }
 
-function clamprgb(val) {
-  let min = 0;
-  let max = 255;
-  return Math.max(min, Math.min(val, max))
-}
+/* Colours, results are 0 - 255 */
 
-function colortemp2rgb(t, v) {
+function colortemp2rgb(mired) {
   // Formula by Tanner Helland
-  var temperature = 1000000.0 / t / 100.0;
-  var scale = 1 / 2.55;
-
+  let t = 10000 / mired;
+  let clamp = (v) => Math.max(0, Math.min(v, 255));
   return [
-    (temperature <= 66 ?
-         255 :
-         clamprgb(
-             329.698727446 * Math.pow(temperature - 60.0, -0.1332047592))) *
-        scale,
-    (temperature <= 66 ?
-         clamprgb(99.4708025861 * Math.log(temperature) - 161.1195681661) :
-         clamprgb(
-             288.1221695283 * Math.pow(temperature - 60.0, -0.0755148492))) *
-        scale,
-    (temperature >= 66 ?
-         255 :
-         (temperature <= 19 ?
-              0 :
-              clamprgb(
-                  138.5177312231 * Math.log(temperature - 10.0) -
-                  305.0447927307))) *
-        scale
-
+    t <= 66 ? 255 : clamp(329.698727446 * Math.pow(t - 60, -0.1332047592)),
+    t <= 66 ? clamp(99.4708025861 * Math.log(t) - 161.1195681661) :
+              clamp(288.1221695283 * Math.pow(t - 60, -0.0755148492)),
+    t >= 66     ? 255 :
+        t <= 19 ? 0 :
+                  clamp(138.5177312231 * Math.log(t - 10) - 305.0447927307),
   ];
 }
 
-function hsv2rgb(h, s, v) {
-  if (s == 0.0) return [v, v, v];
-
-  i = parseInt(h * 6.0);
-  f = (h * 6.0) - i;
-  p = v * (1.0 - s);
-  q = v * (1.0 - s * f);
-  t = v * (1.0 - s * (1.0 - f));
-  i = i % 6;
-
-  switch (i) {
-    case 0:
-      return [v, t, p];
-    case 1:
-      return [q, v, p];
-    case 2:
-      return [p, v, t];
-    case 3:
-      return [p, q, v];
-    case 4:
-      return [t, p, v];
-    case 5:
-      return [v, p, q];
-  }
+// Brightness is not part of the colour.
+function hsv2rgb(h, s) {
+  return [5, 3, 1].map((n) => {
+    let k = (n + h * 6) % 6;
+    return 255 * (1 - s * Math.max(0, Math.min(k, 4 - k, 1)));
+  });
 }
 
 function cel2far(v) {
   return Math.round((v * 1.8 + 32.0) * 10) / 10;
 }
+
+onLoad();
