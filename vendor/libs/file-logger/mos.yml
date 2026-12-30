@@ -1,0 +1,38 @@
+author: mongoose-os
+type: lib
+description: File logger library
+version: 1.0
+
+includes:
+  - include
+
+sources:
+  - src
+
+config_schema:
+  - ["file_logger", "o", {"title": "File logger settings"}]
+  - ["file_logger.enable", "b", false, {"title": "Enable"}]
+  - ["file_logger.dir", "s", "/", {"title": "Directory to store log files into"}]
+  - ["file_logger.prefix", "s", "log_", {"title": "Prefix for the log files"}]
+  - ["file_logger.max_file_size", "i", 4000, {"title": "Max size of each log file"}]
+  - ["file_logger.max_num_files", "i", 10, {"title": "Max number of files. At most 100 files are supported."}]
+  - ["file_logger.timestamps", "b", true, {"title": "Add timestamps to entries (uptime)"}]
+  - ["file_logger.level", "i", 2, {"title": "Maximum log level for messages to get logged"}]
+  - ["file_logger.include", "s", "", {"title": "A comma-separated list of substrings. If set, only messages containing one of these are logged."}]
+  - ["file_logger.syslog_enable", "b", true, {"title": "Capture system log messages"}]
+  - ["file_logger.rpc_service_enable", "b", false, {"title": "Export RPC service for management"}]
+  - ["file_logger.buf_size", "i", 256, {"title": "Buffer size"}]
+  - ["file_logger.buf_line", "b", true, {"title": "Line-buffering (flush after each line)"}]
+
+tags:
+  - c
+  - docs:misc:File logger
+
+manifest_version: 2017-09-29
+
+libs:
+  - location: https://github.com/mongoose-os-libs/core
+
+init_after:
+  - fstab
+  - rpc-common

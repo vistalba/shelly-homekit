@@ -1,0 +1,37 @@
+author: mongoose-os
+description: VFS common bits
+type: lib
+version: 1.0
+
+sources:
+  - src
+  - src/${platform}
+
+includes:
+  - include
+  - include/${platform}
+
+conds:
+  - when: mos.platform == "esp32"
+    apply:
+      sources:
+        - src/esp32xx
+      includes:
+        - include/esp32xx
+  - when: mos.platform == "esp32c3"
+    apply:
+      sources:
+        - src/esp32xx
+      includes:
+        - include/esp32xx
+
+no_implicit_init_deps: true
+init_deps: []
+
+tags:
+  - c
+  - core
+  - fs
+  - docs:drivers:VFS
+
+manifest_version: 2018-06-20
