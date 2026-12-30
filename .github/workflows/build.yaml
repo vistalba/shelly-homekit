@@ -118,12 +118,15 @@ jobs:
       - name: Offer the update to devices
         if: ${{ !contains(github.ref_name, '-') }}
         run: |
-          git fetch origin updates && git worktree add updates origin/updates || \
+          if git fetch --depth 1 origin updates; then
+            git worktree add --detach updates FETCH_HEAD
+          else
             git worktree add --orphan -b updates updates
+          fi
           tools/publish-update.py "$GITHUB_REF_NAME" out updates
           cd updates
           git config user.name github-actions
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
           git add -A
           git commit -m "Version $GITHUB_REF_NAME"
-          git push origin HEAD:updates
+          git push origin HEAD:refs/heads/updates
