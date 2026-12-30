@@ -11,7 +11,14 @@ Reverting to stock firmware is also possible [see here](https://github.com/mongo
 
 ## Supported devices and features
 
-### Built and tested here
+There is firmware for all devices listed here.
+
+* Shelly 1, 2.5, Plus 1 and Plus 2PM are in use on real devices.
+* **All others have not been tried on real devices yet.** They are built from the same source and partly tested in emulators:
+  network, HomeKit, updates and automatic revert on all Plus and Gen 3 models, lights on a simulated RGBW2. What is not emulated:
+  WiFi, relays, inputs and power measurement. Try one that is easy to reach first, and please report how it went.
+
+### Shelly 1, 2.5, Plus 1 and Plus 2PM
 
 | |[Shelly 1][1]|Shelly 2.5|[Shelly Plus 1][+1]|[Shelly Plus 2PM][+2PM]|
 |-|-|-|-|-|
@@ -30,8 +37,8 @@ Reverting to stock firmware is also possible [see here](https://github.com/mongo
 
 ### Other devices
 
-**There is no firmware for these devices here.** The tables show what the code of the original project supports, changes made
-in this fork have not been tested on them.
+[Input modes](docs/input-modes.md) and the options of the [garage door opener](docs/garage-door.md) are the same as above, 2PM G3 has slat control and manual
+calibration in [roller shutter mode](docs/roller-shutter.md) too.
 
 #### Gen 3
 
@@ -115,14 +122,39 @@ Features that are not yet supported:
 This is a maintained fork: see [releases](https://github.com/vistalba/shelly-homekit/releases) for firmware and
 [vendor/README.md](vendor/README.md) for what it is made of.
 
+The file is named after the device, the ending is `.zip`:
+
 | Device | File |
 |---|---|
-| Shelly 1 | `shelly-homekit-Shelly1.zip` |
-| Shelly 2.5 | `shelly-homekit-Shelly25.zip` |
-| Shelly Plus 1 | `shelly-homekit-ShellyPlus1.zip` |
-| Shelly Plus 2PM | `shelly-homekit-ShellyPlus2PM.zip` |
-
-Other models are not covered yet. ESP32-C3 based ones (Gen 3, Plus Mini) do not build currently.
+| Shelly 1 | `shelly-homekit-Shelly1` |
+| Shelly 1L | `shelly-homekit-Shelly1L` |
+| Shelly 1PM | `shelly-homekit-Shelly1PM` |
+| Shelly 2 | `shelly-homekit-Shelly2` |
+| Shelly 2.5 | `shelly-homekit-Shelly25` |
+| Shelly i3 | `shelly-homekit-ShellyI3` |
+| Shelly Plug | `shelly-homekit-ShellyPlug` |
+| Shelly Plug S | `shelly-homekit-ShellyPlugS` |
+| Shelly UNI | `shelly-homekit-ShellyUNI` |
+| Shelly Duo | `shelly-homekit-ShellyDuo` |
+| Shelly Duo RGBW | `shelly-homekit-ShellyColorBulb` |
+| Shelly Vintage | `shelly-homekit-ShellyVintage` |
+| Shelly RGBW2 | `shelly-homekit-ShellyRGBW2` |
+| Shelly Plus 1 | `shelly-homekit-ShellyPlus1` |
+| Shelly Plus 1 Mini | `shelly-homekit-ShellyPlus1Mini` |
+| Shelly Plus 1PM | `shelly-homekit-ShellyPlus1PM` |
+| Shelly Plus 1PM Mini | `shelly-homekit-ShellyPlus1PMMini` |
+| Shelly Plus 2PM | `shelly-homekit-ShellyPlus2PM` |
+| Shelly Plus i4, i4 DC | `shelly-homekit-ShellyPlusI4` |
+| Shelly Plus Plug S | `shelly-homekit-ShellyPlusPlugS` |
+| Shelly Plus RGBW PM | `shelly-homekit-ShellyPlusRGBWPM` |
+| Shelly Plus Uni | `shelly-homekit-ShellyPlusUni` |
+| Shelly 1 Gen3 | `shelly-homekit-Shelly1Gen3` |
+| Shelly 1PM Gen3 | `shelly-homekit-Shelly1PMGen3` |
+| Shelly 2PM Gen3 | `shelly-homekit-Shelly2PMGen3` |
+| Shelly i4 Gen3 | `shelly-homekit-ShellyI4Gen3` |
+| Shelly 1 Mini Gen3 | `shelly-homekit-ShellyMini1Gen3` |
+| Shelly 1PM Mini Gen3 | `shelly-homekit-ShellyMini1PMGen3` |
+| Shelly Plug S Gen3 | `shelly-homekit-ShellyPlugSGen3` |
 
 Everything is done in the web interface of the device.
 
@@ -135,19 +167,18 @@ kept. From then on the device finds new versions by itself.
 
 **Important:** first update to the latest stock firmware.
 
-* Shelly Plus 1 and 2PM: "Settings" → "Firmware" → "Custom upload" (name depends on the version), choose the file.
-* Shelly 1 and 2.5: stock firmware of the first generation does not accept files, only an address, and only one without
+* Plus and Gen 3: "Settings" → "Firmware" → "Custom upload" (name depends on the version), choose the file.
+* First generation: stock firmware does not accept files, only an address, and only one without
   encryption, so not one on GitHub. Serve the file from a computer in the same network:
   1. In the directory with the file, run `python3 -m http.server 8080`.
   2. Open this address in the browser, with the address of the device instead of `A.B.C.D` and the address of the
-     computer instead of `E.F.G.H`:
-     * Shelly 1: `http://A.B.C.D/ota?url=http://E.F.G.H:8080/shelly-homekit-Shelly1.zip`
-     * Shelly 2.5: `http://A.B.C.D/ota?url=http://E.F.G.H:8080/shelly-homekit-Shelly25.zip`
+     computer instead of `E.F.G.H`, for Shelly 1:
+     `http://A.B.C.D/ota?url=http://E.F.G.H:8080/shelly-homekit-Shelly1.zip`
 
 #### Back to stock firmware
 
 Use "Revert to Stock" in the web interface: "From Shelly" installs the latest version, "From mirror" a copy that can be
-older.
+older. If the latest one is rejected as "too big" on a Gen 3 device, use the one from the mirror.
 
 ### Access to the web interface
 

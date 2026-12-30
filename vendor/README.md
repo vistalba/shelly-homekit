@@ -33,6 +33,7 @@ Many of these have been changed since, `git log vendor/<component>` shows how.
 |---|---|---|
 | mongoose-os | https://github.com/markirb/mongoose-os | 0a0bba9651cb606c7c8ba444a91d239c8c126c67 |
 | libs/adc | https://github.com/mongoose-os-libs/adc | 80bd7797e66c9c9568ce11cdc9b639d28c6ae831 |
+| libs/adc/src/esp32c3 | new, API of ESP-IDF 5.5 | |
 | libs/ade7953 | https://github.com/mongoose-os-libs/ade7953 | 03a82d833386325649d2975f8a1e913d803b37d2 |
 | libs/core | https://github.com/markirb/core | 7d865fdb16699cccf235a19123ecec5d6b6c80e0 |
 | libs/dht | https://github.com/mongoose-os-libs/dht | 35a6ffc29152c7944b2552150f2039f44c142cfa |
@@ -43,9 +44,11 @@ Many of these have been changed since, `git log vendor/<component>` shows how.
 | libs/homekit-adk | https://github.com/mongoose-os-libs/homekit-adk | 66d912572b8c893ca6264c4c74bd7bcb6e655bbe |
 | libs/http-server | https://github.com/mongoose-os-libs/http-server | 99b56d05d28e6e939dca3bd92d0a1bfea2d6507f |
 | libs/i2c | https://github.com/mongoose-os-libs/i2c | cd740fa1b33b4b01bacc5a86a51fbe5d27c33f9c |
+| libs/i2c/src/esp32c3 | https://github.com/markirb/i2c | b665d92fa00fe93e4cb59fb6ac673ccda0c94436 |
 | libs/lwip | https://github.com/mongoose-os-libs/lwip | 7dc363628a906f77adf894127a5e273e96673573 |
 | libs/mbedtls (integration) | https://github.com/mongoose-os-libs/mbedtls | 06963a1e31fb77af9bd3a1f09f6fa70f964a75d4 |
 | libs/mongoose (integration, mostly rewritten) | https://github.com/mongoose-os-libs/mongoose | 24f3c520fdfd5d7c33ff2734d4be42aab75107e9 |
+| libs/neopixel | https://github.com/mongoose-os-libs/neopixel | 7f1d279178567ed4351079a3e220282123290234 |
 | libs/onewire | https://github.com/mongoose-os-libs/onewire | e3771b89e5bc3a98d5324a908f485f5fd298f922 |
 | libs/ota-common | https://github.com/mongoose-os-libs/ota-common | 74d0ccabe58ebb30feffa823869f35509c94b6a4 |
 | libs/ota-http-server | https://github.com/mongoose-os-libs/ota-http-server | 6adb6f6bf66390a6adf7defb2f85c1f7d3aaea60 |

@@ -820,9 +820,10 @@ conds:
         NVS_ADDR: 0x14000
         NVS_SIZE: 0xC000
         APP_OFFSET: 0x20000
-        APP_SLOT_SIZE: 0x2B0000
+        APP_SLOT_SIZE: 0x300000
         MGOS_ROOT_FS_TYPE: LFS
-        MGOS_ROOT_FS_SIZE: 0xD0000
+        MGOS_ROOT_FS_SIZE: 0xE0000  # As in stock 2.2.
+        MGOS_ROOT_FS_IMAGE_SIZE: 0xC0000  # Fits all layouts of stock firmware since 1.7.
         ESP_IDF_EXTRA_PARTITION: "scratch,data,0x80,0x7E0000,0x10000,encrypted"
         ESP_IDF_EXTRA_PARTITION_2: "shelly,data,0x88,0x7F0000,64K,encrypted"
         ESP_IDF_SDKCONFIG_OPTS: >
@@ -890,9 +891,10 @@ conds:
         NVS_ADDR: 0x14000
         NVS_SIZE: 0xC000
         APP_OFFSET: 0x20000
-        APP_SLOT_SIZE: 0x280000
+        APP_SLOT_SIZE: 0x300000
         MGOS_ROOT_FS_TYPE: LFS
-        MGOS_ROOT_FS_SIZE: 0x100000
+        MGOS_ROOT_FS_SIZE: 0xE0000  # As in stock 2.2.
+        MGOS_ROOT_FS_IMAGE_SIZE: 0xC0000  # Fits all layouts of stock firmware since 1.7.
         ESP_IDF_EXTRA_PARTITION: "scratch,data,0x80,0x7E0000,0x10000,encrypted"
         ESP_IDF_EXTRA_PARTITION_2: "shelly,data,0x88,0x7F0000,64K,encrypted"
         ESP_IDF_SDKCONFIG_OPTS: >
@@ -960,9 +962,10 @@ conds:
         NVS_ADDR: 0x14000
         NVS_SIZE: 0xC000
         APP_OFFSET: 0x20000
-        APP_SLOT_SIZE: 0x2A0000
+        APP_SLOT_SIZE: 0x300000
         MGOS_ROOT_FS_TYPE: LFS
-        MGOS_ROOT_FS_SIZE: 0xE0000
+        MGOS_ROOT_FS_SIZE: 0xE0000  # As in stock 2.2.
+        MGOS_ROOT_FS_IMAGE_SIZE: 0xC0000  # Fits all layouts of stock firmware since 1.7.
         ESP_IDF_EXTRA_PARTITION: "scratch,data,0x80,0x7E0000,0x10000,encrypted"
         ESP_IDF_EXTRA_PARTITION_2: "shelly,data,0x88,0x7F0000,64K,encrypted"
         ESP_IDF_SDKCONFIG_OPTS: >
@@ -1025,9 +1028,10 @@ conds:
         NVS_ADDR: 0x14000
         NVS_SIZE: 0xC000
         APP_OFFSET: 0x20000
-        APP_SLOT_SIZE: 0x2C0000
+        APP_SLOT_SIZE: 0x300000
         MGOS_ROOT_FS_TYPE: LFS
-        MGOS_ROOT_FS_SIZE: 0xC0000
+        MGOS_ROOT_FS_SIZE: 0xE0000  # As in stock 2.2.
+        MGOS_ROOT_FS_IMAGE_SIZE: 0xC0000  # Fits all layouts of stock firmware since 1.7.
         ESP_IDF_EXTRA_PARTITION: "scratch,data,0x80,0x7E0000,0x10000,encrypted"
         ESP_IDF_EXTRA_PARTITION_2: "shelly,data,0x88,0x7F0000,64K,encrypted"
         ESP_IDF_SDKCONFIG_OPTS: >
@@ -1111,9 +1115,10 @@ conds:
         NVS_ADDR: 0x14000
         NVS_SIZE: 0xC000
         APP_OFFSET: 0x20000
-        APP_SLOT_SIZE: 0x2C0000
+        APP_SLOT_SIZE: 0x300000
         MGOS_ROOT_FS_TYPE: LFS
-        MGOS_ROOT_FS_SIZE: 0xC0000
+        MGOS_ROOT_FS_SIZE: 0xE0000  # As in stock 2.2.
+        MGOS_ROOT_FS_IMAGE_SIZE: 0xC0000  # Fits all layouts of stock firmware since 1.7.
         ESP_IDF_EXTRA_PARTITION: "scratch,data,0x80,0x7E0000,0x10000,encrypted"
         ESP_IDF_EXTRA_PARTITION_2: "shelly,data,0x88,0x7F0000,64K,encrypted"
         ESP_IDF_SDKCONFIG_OPTS: >
@@ -1194,15 +1199,16 @@ conds:
       sources:
         - src/BL0942
       build_vars:
-        #PARTITION_TABLE_OFFSET: 0xF000 correct but problems with upgrade?
+        PARTITION_TABLE_OFFSET: 0xF000
         OTA_DATA_ADDR: 0x11000
         OTA_DATA_SIZE: 0x4000
         NVS_ADDR: 0x14000
         NVS_SIZE: 0xC000
         APP_OFFSET: 0x20000
-        APP_SLOT_SIZE: 0x2A0000
+        APP_SLOT_SIZE: 0x300000
         MGOS_ROOT_FS_TYPE: LFS
-        MGOS_ROOT_FS_SIZE: 0xE0000
+        MGOS_ROOT_FS_SIZE: 0xE0000  # As in stock 2.2.
+        MGOS_ROOT_FS_IMAGE_SIZE: 0xC0000  # Fits all layouts of stock firmware since 1.7.
         ESP_IDF_EXTRA_PARTITION: "scratch,data,0x80,0x7E0000,0x10000,encrypted"
         ESP_IDF_EXTRA_PARTITION_2: "shelly,data,0x88,0x7F0000,64K,encrypted"
         ESP_IDF_SDKCONFIG_OPTS: >
@@ -1210,7 +1216,7 @@ conds:
             CONFIG_FREERTOS_UNICORE=y
             CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
             CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
-        #CONFIG_PARTITION_TABLE_OFFSET=0xF000
+            CONFIG_PARTITION_TABLE_OFFSET=0xF000
       cdefs:
         LED_GPIO: 0
         LED_ON: 0
@@ -1248,15 +1254,16 @@ conds:
       libs:
         - location: https://github.com/mongoose-os-libs/mongoose
       build_vars:
-        #PARTITION_TABLE_OFFSET: 0xF000 correct but problems with upgrade?
+        PARTITION_TABLE_OFFSET: 0xF000
         OTA_DATA_ADDR: 0x11000
         OTA_DATA_SIZE: 0x4000
         NVS_ADDR: 0x14000
         NVS_SIZE: 0xC000
         APP_OFFSET: 0x20000
-        APP_SLOT_SIZE: 0x2A0000
+        APP_SLOT_SIZE: 0x300000
         MGOS_ROOT_FS_TYPE: LFS
-        MGOS_ROOT_FS_SIZE: 0xE0000
+        MGOS_ROOT_FS_SIZE: 0xE0000  # As in stock 2.2.
+        MGOS_ROOT_FS_IMAGE_SIZE: 0xC0000  # Fits all layouts of stock firmware since 1.7.
         ESP_IDF_EXTRA_PARTITION: "scratch,data,0x80,0x7E0000,0x10000,encrypted"
         ESP_IDF_EXTRA_PARTITION_2: "shelly,data,0x88,0x7F0000,64K,encrypted"
         ESP_IDF_SDKCONFIG_OPTS: >
@@ -1264,7 +1271,7 @@ conds:
             CONFIG_FREERTOS_UNICORE=y
             CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
             CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
-        #CONFIG_PARTITION_TABLE_OFFSET=0xF000
+            CONFIG_PARTITION_TABLE_OFFSET=0xF000
       cdefs:
         LED_GPIO: 0
         LED_ON: 0
@@ -1916,6 +1923,15 @@ conds:
         STOCK_FW_MODEL: XXX
         SHELLY_HAVE_PM: 0
         BTN_NOISY: 0
+        GPIO_R: 12
+        GPIO_G: 15
+        GPIO_B: 14
+        GPIO_W: 4
+        GPIO_I1: 5
+        LED_GPIO: 2
+        LED_ON: 0
+        BTN_GPIO: -1
+        BTN_DOWN: 0
       config_schema:
         - ["device.id", "ShellyRGBW2-????"]
         - ["shelly.name", "ShellyRGBW2-????"]
