@@ -5,7 +5,12 @@ without the (largely unmaintained) upstream repositories.
 
 ## Maintained components
 
-These have active upstreams, `tools/check-versions.py` tells when there are new releases. It runs every week.
+These have active upstreams, `tools/check-versions.py` tells when there are new releases. Every week,
+`.github/workflows/update-libraries.yaml` does that, applies the update and opens a pull request. It fails if that is
+not possible, for example because one of our patches does not apply anymore. Nothing is merged automatically.
+
+That needs "Settings" → "Actions" → "General" → "Allow GitHub Actions to create and approve pull requests", and scheduled
+workflows only run on the default branch. Pull requests that have been closed are not opened again for the same version.
 
 | Component | Used for | Version | Update |
 |---|---|---|---|

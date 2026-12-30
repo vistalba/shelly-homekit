@@ -1,5 +1,5 @@
 # Only covers GitHub Actions and Python modules of the tests. Libraries the firmware is made of are not
-# supported by Dependabot, .github/workflows/check-versions.yaml checks those.
+# supported by Dependabot, .github/workflows/update-libraries.yaml updates those.
 version: 2
 updates:
   - package-ecosystem: github-actions

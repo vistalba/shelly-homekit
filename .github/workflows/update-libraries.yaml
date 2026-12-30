@@ -1,0 +1,103 @@
+name: update libraries
+# Opens pull requests for new releases of libraries the firmware is made of, see vendor/README.md.
+# Fails, and thus sends a notification, if an update cannot be applied.
+on:
+  schedule:
+    - cron: '23 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: update-libraries
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      outdated: ${{ steps.check.outputs.outdated }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: check
+        run: |
+          outdated=$(tools/check-versions.py --json)
+          echo "outdated=$outdated" >>"$GITHUB_OUTPUT"
+
+  update:
+    name: Update ${{ matrix.lib.name }} to ${{ matrix.lib.latest }}
+    needs: check
+    if: needs.check.outputs.outdated != '[]'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write  # To start the build.
+      contents: write
+      pull-requests: write
+    strategy:
+      fail-fast: false
+      matrix:
+        lib: ${{ fromJson(needs.check.outputs.outdated) }}
+    env:
+      ID: ${{ matrix.lib.id }}
+      NAME: ${{ matrix.lib.name }}
+      CURRENT: ${{ matrix.lib.current }}
+      LATEST: ${{ matrix.lib.latest }}
+      URL: ${{ matrix.lib.url }}
+      SCRIPT: ${{ matrix.lib.script }}
+      BRANCH: update/${{ matrix.lib.id }}-${{ matrix.lib.latest }}
+      BASE: ${{ github.ref_name }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check for an existing pull request
+        id: existing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          n=$(gh pr list --state all --head "$BRANCH" --json number --jq length)
+          echo "count=$n" >>"$GITHUB_OUTPUT"
+      - name: Update
+        if: steps.existing.outputs.count == '0'
+        run: |
+          "$SCRIPT" "$LATEST"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -q -b "$BRANCH"
+          git add -A vendor
+          git commit -q -m "Update $NAME from $CURRENT to $LATEST"
+          git show --stat --format=%s | tail -20
+      - name: Open pull request
+        if: steps.existing.outputs.count == '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh auth setup-git
+          # It exists without a pull request if creating that has failed the last time.
+          if ! git ls-remote --exit-code origin "refs/heads/$BRANCH" >/dev/null; then
+            git push origin "$BRANCH"
+          fi
+          # Pushes made by a workflow do not start others, but this does.
+          gh workflow run build.yaml --ref "$BRANCH"
+          cat >/tmp/body.md <<EOF
+          Updates $NAME from $CURRENT to $LATEST: [release notes]($URL)
+
+          Before merging:
+
+          - [ ] [Build and tests](https://github.com/$GH_REPO/actions/workflows/build.yaml?query=branch%3A$BRANCH) of all models are green
+          - [ ] Release notes: anything that affects us?
+          - [ ] Tried on a real device: WiFi, relays and power measurement are not covered by the tests
+          EOF
+          if [ "$ID" = mongoose ]; then
+            echo '- [ ] `vendor/libs/mongoose/src/mg_net_lwip.c` still matches `src/sock.c` of the library' >>/tmp/body.md
+          fi
+          new=$(gh pr create --base "$BASE" --head "$BRANCH" --title "Update $NAME to $LATEST" --body-file /tmp/body.md)
+          echo "$new" | tee -a "$GITHUB_STEP_SUMMARY"
+          # Older ones that are still open.
+          gh pr list --state open --json number,headRefName --jq '.[] | [.number, .headRefName] | @tsv' |
+            while read -r number head; do
+              case $head in
+                "$BRANCH") ;;
+                "update/$ID-"*) gh pr close "$number" --comment "Replaced by $new" </dev/null ;;
+              esac
+            done

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Checks if there are newer releases of libraries that the firmware is made of.
 
-Exit code is 1 if there are, so that a scheduled workflow sends a notification.
+Exit code is 1 if there are. With --json, prints them as a list for .github/workflows/update-libraries.yaml instead.
 """
+import json
 import pathlib
 import re
 import subprocess
@@ -10,33 +11,38 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
-# Name, repository, file with the current version, pattern in the file,
-# pattern of acceptable tags (stay on the same branch), how to update.
+# ID, name, repository, file with the current version, pattern in the file,
+# pattern of acceptable tags (stay on the same branch), URL of the release, how to update.
 LIBS = (
     (
+        "mongoose",
         "Mongoose",
         "https://github.com/cesanta/mongoose",
         "vendor/libs/mongoose/include/mongoose7/mongoose.h",
         r'MG_VERSION "([\d.]+)"',
         r"(7\.\d+(?:\.\d+)?)",
-        "tools/update-mongoose.sh VERSION",
+        "https://github.com/cesanta/mongoose/releases/tag/{}",
+        "tools/update-mongoose.sh",
     ),
     (
+        "mbedtls",
         "mbedTLS (ESP8266)",
         "https://github.com/Mbed-TLS/mbedtls",
         "vendor/libs/mbedtls/mbedtls/include/mbedtls/build_info.h",
         r'MBEDTLS_VERSION_STRING +"([\d.]+)"',
         r"(?:v|mbedtls-)(3\.6\.\d+)",
-        "tools/update-mbedtls.sh VERSION",
+        "https://github.com/Mbed-TLS/mbedtls/releases/tag/v{}",
+        "tools/update-mbedtls.sh",
     ),
     (
+        "esp-idf",
         "ESP-IDF (ESP32)",
         "https://github.com/espressif/esp-idf",
         "vendor/mongoose-os/tools/docker/esp32/Dockerfile",
         r"IDF_VERSION=v([\d.]+)",
         r"v(5\.5(?:\.\d+)?)",
-        "change IDF_VERSION in vendor/mongoose-os/tools/docker/esp32/Dockerfile "
-        "and the tag in vendor/mongoose-os/platforms/esp32*/sdk.version",
+        "https://github.com/espressif/esp-idf/releases/tag/v{}",
+        "tools/update-esp-idf.sh",
     ),
 )
 
@@ -45,15 +51,29 @@ def key(version):
     return [int(x) for x in version.split(".")]
 
 
-outdated = False
-for name, repo, file, cur_re, tag_re, how in LIBS:
+as_json = "--json" in sys.argv[1:]
+outdated = []
+for lib_id, name, repo, file, cur_re, tag_re, url, script in LIBS:
     current = re.search(cur_re, (ROOT / file).read_text()).group(1)
     refs = subprocess.check_output(["git", "ls-remote", "--tags", repo], text=True)
     tags = (re.fullmatch(tag_re, r.split("refs/tags/")[1]) for r in refs.splitlines())
     latest = max((m.group(1) for m in tags if m), key=key)
     if key(latest) > key(current):
-        outdated = True
-        print(f"::error::{name}: {current} is used, {latest} is available. To update: {how}")
+        outdated.append(
+            {
+                "id": lib_id,
+                "name": name,
+                "current": current,
+                "latest": latest,
+                "url": url.format(latest),
+                "script": script,
+            }
+        )
+        msg = f"{name}: {current} is used, {latest} is available. To update: {script} {latest}"
     else:
-        print(f"{name}: {current} is the latest")
-sys.exit(1 if outdated else 0)
+        msg = f"{name}: {current} is the latest"
+    print(msg, file=sys.stderr if as_json else sys.stdout)
+if as_json:
+    print(json.dumps(outdated))
+else:
+    sys.exit(1 if outdated else 0)
