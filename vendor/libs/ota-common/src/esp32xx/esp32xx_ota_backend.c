@@ -547,7 +547,7 @@ static bool copy_partition(const esp_partition_t *src,
     offset += n;
     mgos_wdt_feed();
   }
-  return verify_checksum(dst, src->size, NULL, cs_hex, true /* critical */);
+  return verify_checksum(dst, src->size, NULL, &cs, true /* critical */);
 }
 
 int mgos_ota_create_snapshot(void) {
