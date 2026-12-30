@@ -782,20 +782,24 @@ const pages = {
         <p class="dim pad">Open the Home app, choose “Add Accessory” and scan
         the code.</p>`;
     }
+    let action = null;
+    if (paired) {
+      action = button("Remove pairing", "Remove", "unpair", {
+        cls: "bad",
+        hint:
+            "Removes the device from the Home app. Rooms and automations of it are lost.",
+      });
+    } else if (!setupCode) {
+      action = button("Add to the Home app", "Show setup code", "code", {
+        cls: "pri",
+      });
+    }
     return groupHTML(
                "hk", "Home app",
                [
                  info("Paired", paired ? "Yes" : "No", "hap_paired"),
                  info("Connections", conns, "hap_conns"),
-                 paired        ? button("Remove pairing", "Remove", "unpair", {
-                   cls: "bad",
-                   hint:
-                       "Removes the device from the Home app. Rooms and automations of it are lost.",
-                        }) :
-                     setupCode ? null :
-                                 button(
-                                     "Add to the Home app", "Show setup code",
-                                     "code", {cls: "pri"}),
+                 action,
                ],
                [max.length ?
                     select(
