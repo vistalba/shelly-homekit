@@ -105,6 +105,10 @@
             <li id="hap_ip_conns_max"></li>
           </ul>
         </div>
+        <div class="form-control" id="hap_max_sessions_container" style="display: none">
+          <label for="hap_max_sessions">Max Connections:</label>
+          <select id="hap_max_sessions" class="short" title="Each hub and each phone or computer at home uses one. Each uses 600 bytes of memory, even if there is no connection."></select>
+        </div>
         <div class="button-container">
           <button id="hap_setup_btn">
             <label><span id="hap_setup_spinner"></span>Setup</label>
@@ -507,7 +511,22 @@
               <option id="in_mode_4" value="4">Activation</option>
               <option id="in_mode_5" value="5">Edge (both inputs)</option>
               <option id="in_mode_6" value="6">Activation (both inputs)</option>
+              <option id="in_mode_7" value="7">Activation Once</option>
             </select>
+          </div>
+          <div class="form-control" id="homekit_button_container" style="display: none" title="Input is a stateless switch in HomeKit too. A short press toggles the output, double and long presses are for automations.">
+            <label for="homekit_button">HomeKit Button:</label>
+            <label class="switch">
+              <input type="checkbox" id="homekit_button">
+              <span class="slider round"></span>
+            </label>
+          </div>
+          <div class="form-control" id="lock_doorbell_container" style="display: none" title="If the input is a doorbell, the lock is shown in its notifications. Doorbell needs to be set up again in HomeKit after changing this.">
+            <label for="lock_doorbell">Doorbell With Lock:</label>
+            <label class="switch">
+              <input type="checkbox" id="lock_doorbell">
+              <span class="slider round"></span>
+            </label>
           </div>
           <div class="form-control" id="in_inverted_container" style="display: none">
             <label for="in_inverted">Inverted Input:</label>
@@ -723,6 +742,11 @@
             <label>Status:</label>
             <span id="state"></span> pos
             <span id="pos"></span>
+            <span id="slat_pos"></span>
+          </div>
+          <div class="form-control" id="power_stats_container" style="display: none;">
+            <label for="power_stats">Power:</label>
+            <span id="power_stats"></span>
           </div>
           <div class="button-container" id="pos_ctl">
             <button id="open_btn">
@@ -731,6 +755,10 @@
             <button id="close_btn">
               <label><span id="close_spinner"></span>Close</label>
             </button>
+          </div>
+          <div class="form-control" id="slat_ctl" style="display: none">
+            <label for="tgt_slat">Slats:</label>
+            <input type="range" id="tgt_slat" min="0" max="100" step="5" title="Closed - open">
           </div>
           <div class="form-control">
             <label>Calibration:</label>
@@ -758,6 +786,54 @@
               <input type="checkbox" id="swap_outputs">
               <span class="slider round"></span>
             </label>
+          </div>
+          <div class="form-control" title="If automatic calibration does not work, e.g. because the motor needs very little power">
+            <label for="man_cal">Manual Calibration:</label>
+            <label class="switch">
+              <input type="checkbox" id="man_cal">
+              <span class="slider round"></span>
+            </label>
+          </div>
+          <div class="form-control" id="move_time_container" style="display: none">
+            <label for="move_time">Movement Time:</label>
+            <input type="number" id="move_time" min="1" max="300" step="0.1" class="short"><span>&nbsp; s</span>
+          </div>
+          <div id="slat_container">
+          <div class="form-control" title="For venetian blinds">
+            <label for="slat_en">Slat Control:</label>
+            <label class="switch">
+              <input type="checkbox" id="slat_en">
+              <span class="slider round"></span>
+            </label>
+          </div>
+            <div id="slat_settings" style="display: none">
+              <div class="form-control">
+                <label for="slat_open_time">Open Time:</label>
+                <input type="number" id="slat_open_time" min="0.5" max="30" step="0.1" class="short"><span>&nbsp; s</span>
+              </div>
+              <div class="form-control">
+                <label for="slat_close_time">Close Time:</label>
+                <input type="number" id="slat_close_time" min="0.5" max="30" step="0.1" class="short"><span>&nbsp; s</span>
+              </div>
+              <div class="form-control" title="Separate momentary inputs: short press turns slats by one step, long press moves the cover">
+                <label for="slat_step">Step:</label>
+                <input type="number" id="slat_step" min="1" max="100" class="short"><span>&nbsp; %</span>
+              </div>
+          <div class="form-control" title="After changing position of the cover, turn slats to where they were before">
+            <label for="slat_retain">Retain Slat Position:</label>
+            <label class="switch">
+              <input type="checkbox" id="slat_retain">
+              <span class="slider round"></span>
+            </label>
+          </div>
+          <div class="form-control" title="If the cover is almost closed, close it completely before turning slats. More accurate but slower">
+            <label for="slat_precise">Precise Slat Position:</label>
+            <label class="switch">
+              <input type="checkbox" id="slat_precise">
+              <span class="slider round"></span>
+            </label>
+          </div>
+            </div>
           </div>
           <div class="button-container" id="btns">
             <button id="save_btn">
@@ -933,6 +1009,7 @@
                 <option id="in_mode_2" value="2">Edge</option>
                 <option id="in_mode_3" value="3">Detached</option>
                 <option id="in_mode_4" value="4">Activation</option>
+                <option id="in_mode_7" value="7">Activation Once</option>
               </select>
             </div>
             <div class="form-control" id="in_inverted_container" style="display: none">

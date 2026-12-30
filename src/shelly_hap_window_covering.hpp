@@ -86,6 +86,7 @@ class WindowCovering : public Component, public mgos::hap::Service {
     kPostCal1 = 15,
     // Movement states
     kMove = 20,
+    kSlat = 21,
     kRampUp = 22,
     kMoving = 23,
     kStop = 24,
@@ -118,6 +119,24 @@ class WindowCovering : public Component, public mgos::hap::Service {
 
   void HAPSetTgtPos(float value);
 
+  void Stop(const char *src);
+
+  // Either automatically or by entering the time.
+  bool IsCalibrated() const;
+
+  // Slats: 0 - closed, 100 - open (horizontal). They have no motor of their
+  // own: when the cover starts moving, slats turn first.
+  static constexpr int kSlatIIDOffset = 0xa;
+  static int SlatToAngle(float slat);
+  bool SlatsEnabled() const;
+  float SlatMoveMs(Direction dir, float from, float to) const;
+  float TravelMsPerPct() const;
+  // Updates position of slats and returns how long the cover itself has moved.
+  float TrackSlats();
+  void SetTgtSlat(float new_tgt_slat, const char *src);
+  bool CloseSlats(const char *src);
+  void RunSlats();
+
   Direction GetDesiredMoveDirection();
   void Move(Direction dir);
 
@@ -138,12 +157,16 @@ class WindowCovering : public Component, public mgos::hap::Service {
 
   float cur_pos_ = kNotSet;
   float tgt_pos_ = kNotSet;
+  float cur_slat_;
+  float tgt_slat_;
   mgos::Timer state_timer_;
 
   mgos::hap::Characteristic *cur_pos_char_ = nullptr;
   mgos::hap::Characteristic *tgt_pos_char_ = nullptr;
   mgos::hap::Characteristic *pos_state_char_ = nullptr;
   mgos::hap::Characteristic *obst_char_ = nullptr;
+  mgos::hap::Characteristic *cur_slat_char_ = nullptr;
+  mgos::hap::Characteristic *tgt_slat_char_ = nullptr;
   mgos::hap::Characteristic *cur_state_char_ = nullptr;
   mgos::hap::Characteristic *tgt_state_char_ = nullptr;
 
@@ -166,6 +189,16 @@ class WindowCovering : public Component, public mgos::hap::Service {
   int64_t last_hap_set_tgt_pos_ = 0;
   Direction moving_dir_ = Direction::kNone;
   Direction last_move_dir_ = Direction::kNone;
+
+  int64_t move_begin_ = 0;  // Time when output was turned on.
+  float move_start_slat_ = 0;
+  int64_t slat_req_ts_ = 0;
+  float slat_to_ = 0;
+  int slat_ms_ = 0;
+  bool slat_pending_ = false;  // Turn slats to tgt_slat_ when stopped.
+  bool slat_retained_ = false;
+  int8_t reported_angle_ = 1;
+  Direction pressed_dir_ = Direction::kNone;
 
   ServiceType service_type_;
 };

@@ -65,11 +65,10 @@
 
 namespace shelly {
 
-static HAPIPSession sessions[MAX_NUM_HAP_SESSIONS];
 static uint8_t scratch_buf[SCRATCH_BUF_SIZE];
 static HAPIPAccessoryServerStorage s_ip_storage = {
-    .sessions = sessions,
-    .numSessions = ARRAY_SIZE(sessions),
+    .sessions = nullptr,
+    .numSessions = 0,
     .scratchBuffer =
         {
             .bytes = scratch_buf,
@@ -228,6 +227,11 @@ void CreateHAPSwitch(int id, const struct mgos_config_sw *sw_cfg,
                      HAPAccessoryServerRef *svr, bool to_pri_acc,
                      Output *led_out) {
   std::unique_ptr<ShellySwitch> sw;
+  // Input is visible in HomeKit too and needs an accessory of its own.
+  const bool separate_input =
+      (sw_cfg->in_mode == (int) InMode::kDetached ||
+       (sw_cfg->in_mode == (int) InMode::kMomentary && sw_cfg->homekit_button));
+  if (separate_input) to_pri_acc = false;
   Input *in = FindInput(id);
   Output *out = FindOutput(id);
   PowerMeter *pm = FindPM(id);
@@ -286,16 +290,22 @@ void CreateHAPSwitch(int id, const struct mgos_config_sw *sw_cfg,
     // pri_acc->SetName(sw2->name());
     return;
   }
+  mgos::hap::Accessory *input_acc = nullptr;
   if (!sw_hidden) {
     std::unique_ptr<mgos::hap::Accessory> acc(
         new mgos::hap::Accessory(aid, kHAPAccessoryCategory_BridgedAccessory,
                                  sw_cfg->name, GetIdentifyCB(), svr));
     acc->AddHAPService(&mgos_hap_accessory_information_service);
     acc->AddService(sw2);
+    if (separate_input && sw_cfg->lock_doorbell && sw_cfg->svc_type == 2 &&
+        in_cfg->type == (int) Component::Type::kDoorbell) {
+      // The lock is shown in the notification if both are the same accessory.
+      input_acc = acc.get();
+    }
     accs->push_back(std::move(acc));
   }
-  if (sw_cfg->in_mode == (int) InMode::kDetached) {
-    hap::CreateHAPInput(id, in_cfg, comps, accs, svr);
+  if (separate_input) {
+    hap::CreateHAPInput(id, in_cfg, comps, accs, svr, input_acc);
   }
 }
 
@@ -517,11 +527,11 @@ static void StatusTimerCB(void *arg) {
     static int64_t s_last_connected = 0;
     int64_t now = mgos_uptime_micros();
     const WifiInfo &wi = GetWifiInfo();
-    if (!wi.sta_connected) {
+    if (wi.sta_connected) {
       s_last_connected = now;
     } else if (AllComponentsIdle()) {  // Only if all components are idle.
       int64_t timeout_micros =
-          mgos_sys_config_get_shelly_wifi_connect_reboot_timeout() * 1000000;
+          mgos_sys_config_get_shelly_wifi_connect_reboot_timeout() * 1000000LL;
       if (now - s_last_connected > timeout_micros) {
         LOG(LL_ERROR, ("Not connected for too long, rebooting"));
         mgos_system_restart_after(500);
@@ -769,9 +779,18 @@ void InitApp() {
   HAPPlatformAccessorySetupCreate(&s_accessory_setup, &as_opts);
 
   // TCP Stream Manager.
-  static const HAPPlatformTCPStreamManagerOptions tcpm_opts = {
+  int max_sessions = mgos_sys_config_get_shelly_hap_max_sessions();
+  if (max_sessions < MIN_NUM_HAP_SESSIONS ||
+      max_sessions > MAX_NUM_HAP_SESSIONS) {
+    max_sessions = MAX_NUM_HAP_SESSIONS;
+  }
+  // Memory is used even if there are no connections, 600 bytes for each.
+  s_ip_storage.sessions = static_cast<HAPIPSession *>(
+      calloc(max_sessions, sizeof(HAPIPSession)));
+  s_ip_storage.numSessions = max_sessions;
+  const HAPPlatformTCPStreamManagerOptions tcpm_opts = {
       .port = kHAPNetworkPort_Any,
-      .maxConcurrentTCPStreams = MAX_NUM_HAP_SESSIONS,
+      .maxConcurrentTCPStreams = (size_t) max_sessions,
   };
   HAPPlatformTCPStreamManagerCreate(&s_tcpm, &tcpm_opts);
 

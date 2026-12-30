@@ -17,6 +17,7 @@
 
 #include "shelly_hap_window_covering.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 #include "mgos.hpp"
@@ -66,8 +67,9 @@ WindowCovering::WindowCovering(int id, Input *in0, Input *in1, Output *out0,
       cfg_(cfg),
       cur_pos_(cfg_->current_pos),
       tgt_pos_(cfg_->current_pos),
+      cur_slat_(cfg_->current_slat),
+      tgt_slat_(cfg_->current_slat),
       state_timer_(std::bind(&WindowCovering::RunOnce, this)),
-      move_ms_per_pct_(cfg_->move_time_ms / 100.0),
       service_type_(type) {
   if (!cfg_->swap_inputs) {
     in_open_ = in0;
@@ -163,8 +165,8 @@ Status WindowCovering::Init() {
       [this](HAPAccessoryServerRef *, const HAPBoolCharacteristicWriteRequest *,
              bool value) {
         if (value) {
-          LOG(LL_INFO, ("WC %d: Hold position", id()));
-          SetInternalState(State::kStop);
+          // Raises notifications, that cannot be done within the callback.
+          mgos::InvokeCB(std::bind(&WindowCovering::Stop, this, "HAPhold"));
         }
         return kHAPError_None;
       },
@@ -180,6 +182,38 @@ Status WindowCovering::Init() {
       true /* supports_notification */, nullptr /* write_handler */,
       kHAPCharacteristicDebugDescription_ObstructionDetected);
   AddChar(obst_char_);
+
+  if (cfg_->slat_enable && service_type_ == ServiceType::WINDOW_COVERING) {
+    // Angle is 0 when slats are horizontal (open) and -90 when they are closed.
+    iid = svc_.iid + kSlatIIDOffset;
+    tgt_slat_char_ = new mgos::hap::IntCharacteristic(
+        iid++, &kHAPCharacteristicType_TargetHorizontalTiltAngle, -90, 0, 1,
+        [this](HAPAccessoryServerRef *, const HAPIntCharacteristicReadRequest *,
+               int32_t *value) {
+          *value = SlatToAngle(tgt_slat_);
+          return kHAPError_None;
+        },
+        true /* supports_notification */,
+        [this](HAPAccessoryServerRef *,
+               const HAPIntCharacteristicWriteRequest *, int32_t value) {
+          float slat = (value + 90) / 0.9f;
+          mgos::InvokeCB(
+              std::bind(&WindowCovering::SetTgtSlat, this, slat, "HAP"));
+          return kHAPError_None;
+        },
+        kHAPCharacteristicDebugDescription_TargetHorizontalTiltAngle);
+    AddChar(tgt_slat_char_);
+    cur_slat_char_ = new mgos::hap::IntCharacteristic(
+        iid++, &kHAPCharacteristicType_CurrentHorizontalTiltAngle, -90, 0, 1,
+        [this](HAPAccessoryServerRef *, const HAPIntCharacteristicReadRequest *,
+               int32_t *value) {
+          *value = SlatToAngle(cur_slat_);
+          return kHAPError_None;
+        },
+        true /* supports_notification */, nullptr /* write_handler */,
+        kHAPCharacteristicDebugDescription_CurrentHorizontalTiltAngle);
+    AddChar(cur_slat_char_);
+  }
 
 #ifdef SUPPORTS_GDO
   if (service_type_ == ServiceType::GARAGE_DOOR) {
@@ -242,7 +276,8 @@ Status WindowCovering::Init() {
     case InMode::kDetached:
       break;
   }
-  if (cfg_->calibrated) {
+  move_ms_per_pct_ = TravelMsPerPct();
+  if (IsCalibrated()) {
     LOG(LL_INFO, ("WC %d: mp %.2f, mt_ms %d, cur_pos %.2f", id(),
                   cfg_->move_power, cfg_->move_time_ms, cur_pos_));
   } else {
@@ -262,23 +297,36 @@ std::string WindowCovering::name() const {
 
 StatusOr<std::string> WindowCovering::GetInfo() const {
   return mgos::SPrintf(
-      "c:%d mp:%.2f ip:%.2f mt_ms:%d cp:%.2f tp:%.2f md:%d lmd:%d",
-      cfg_->calibrated, cfg_->move_power, cfg_->idle_power_thr,
-      cfg_->move_time_ms, cur_pos_, tgt_pos_, (int) moving_dir_,
-      (int) last_move_dir_);
+      "c:%d/%d mp:%.2f ip:%.2f mt_ms:%d cp:%.2f tp:%.2f cs:%.2f md:%d lmd:%d",
+      cfg_->calibrated, cfg_->man_cal, cfg_->move_power, cfg_->idle_power_thr,
+      cfg_->move_time_ms, cur_pos_, tgt_pos_, (SlatsEnabled() ? cur_slat_ : -1),
+      (int) moving_dir_, (int) last_move_dir_);
 }
 
 StatusOr<std::string> WindowCovering::GetInfoJSON() const {
+  float power = 0, energy = 0;
+  for (PowerMeter *pm : {pm_open_, pm_close_}) {
+    auto p = pm->GetPowerW();
+    if (p.ok()) power += p.ValueOrDie();
+    auto e = pm->GetEnergyWH();
+    if (e.ok()) energy += e.ValueOrDie();
+  }
   return mgos::JSONPrintStringf(
       "{id: %d, type: %d, name: %Q, "
       "in_mode: %d, swap_inputs: %B, swap_outputs: %B, "
-      "cal_done: %B, move_time_ms: %d, move_power: %d, "
+      "cal_done: %B, man_cal: %B, move_time_ms: %d, move_power: %d, "
       "state: %d, state_str: %Q, cur_pos: %d, tgt_pos: %d, "
-      "display_type: %d}",
+      "display_type: %d, slat_en: %B, slat_open_time_ms: %d, "
+      "slat_close_time_ms: %d, slat_step: %d, slat_retain: %B, "
+      "slat_precise: %B, cur_slat: %d, tgt_slat: %d, "
+      "apower: %.1f, aenergy: %.1f}",
       id(), type(), cfg_->name, cfg_->in_mode, cfg_->swap_inputs,
-      cfg_->swap_outputs, cfg_->calibrated, cfg_->move_time_ms,
+      cfg_->swap_outputs, cfg_->calibrated, cfg_->man_cal, cfg_->move_time_ms,
       (int) cfg_->move_power, (int) state_, StateStr(state_), (int) cur_pos_,
-      (int) tgt_pos_, (int) service_type_);
+      (int) tgt_pos_, (int) service_type_, cfg_->slat_enable,
+      cfg_->slat_open_time_ms, cfg_->slat_close_time_ms, cfg_->slat_step,
+      cfg_->slat_retain, cfg_->slat_precise, (int) (cur_slat_ + 0.5f),
+      (int) (tgt_slat_ + 0.5f), power, energy);
 }
 
 Status WindowCovering::SetConfig(const std::string &config_json,
@@ -287,11 +335,17 @@ Status WindowCovering::SetConfig(const std::string &config_json,
   cfg.name = nullptr;
   int in_mode = -1;
   int8_t swap_inputs = -1, swap_outputs = -1;
-  int display_type = -1;
+  int8_t man_cal = -1, slat_en = -1, slat_retain = -1, slat_precise = -1;
+  int display_type = -1, move_time_ms = -1;
   json_scanf(config_json.c_str(), config_json.size(),
              "{name: %Q, in_mode: %d, swap_inputs: %B, swap_outputs: %B, "
-             "display_type: %d}",
-             &cfg.name, &in_mode, &swap_inputs, &swap_outputs, &display_type);
+             "display_type: %d, man_cal: %B, move_time_ms: %d, slat_en: %B, "
+             "slat_open_time_ms: %d, slat_close_time_ms: %d, slat_step: %d, "
+             "slat_retain: %B, slat_precise: %B}",
+             &cfg.name, &in_mode, &swap_inputs, &swap_outputs, &display_type,
+             &man_cal, &move_time_ms, &slat_en, &cfg.slat_open_time_ms,
+             &cfg.slat_close_time_ms, &cfg.slat_step, &slat_retain,
+             &slat_precise);
   mgos::ScopedCPtr name_owner((void *) cfg.name);
   // Validate.
   if (cfg.name != nullptr && strlen(cfg.name) > 64) {
@@ -307,6 +361,23 @@ Status WindowCovering::SetConfig(const std::string &config_json,
   if (display_type > 1) {
 #endif
     return mgos::Errorf(STATUS_INVALID_ARGUMENT, "invalid %s", "display_type");
+  }
+  // Move time can only be set manually, otherwise it is a result of
+  // calibration.
+  bool want_man_cal = (man_cal != -1 ? man_cal != 0 : cfg_->man_cal != 0);
+  if (want_man_cal) {
+    if (move_time_ms != -1) cfg.move_time_ms = move_time_ms;
+    if (cfg.move_time_ms < 1000 || cfg.move_time_ms > 300000) {
+      return mgos::Errorf(STATUS_INVALID_ARGUMENT, "invalid %s",
+                          "move_time_ms");
+    }
+  }
+  if (cfg.slat_open_time_ms < 500 || cfg.slat_open_time_ms > 30000 ||
+      cfg.slat_close_time_ms < 500 || cfg.slat_close_time_ms > 30000) {
+    return mgos::Errorf(STATUS_INVALID_ARGUMENT, "invalid %s", "slat time");
+  }
+  if (cfg.slat_step < 1 || cfg.slat_step > 100) {
+    return mgos::Errorf(STATUS_INVALID_ARGUMENT, "invalid %s", "slat_step");
   }
   // Apply.
   if (cfg.name != nullptr && strcmp(cfg_->name, cfg.name) != 0) {
@@ -326,6 +397,7 @@ Status WindowCovering::SetConfig(const std::string &config_json,
     // As movement direction is now reversed, position is now incorrect too.
     // Let's re-calibrate.
     cfg_->calibrated = false;
+    if (cfg_->man_cal) cfg_->current_pos = kFullyOpen - cfg_->current_pos;
     *restart_required = true;
   }
   if (display_type != -1) {
@@ -333,13 +405,37 @@ Status WindowCovering::SetConfig(const std::string &config_json,
     cfg_->display_type = display_type;
     *restart_required = true;
   }
+  if (want_man_cal != (cfg_->man_cal != 0)) {
+    cfg_->man_cal = want_man_cal;
+    *restart_required = true;
+  }
+  if (cfg.move_time_ms != cfg_->move_time_ms) {
+    cfg_->move_time_ms = cfg.move_time_ms;
+    *restart_required = true;
+  }
+  if (slat_en != -1 && slat_en != cfg_->slat_enable) {
+    cfg_->slat_enable = slat_en;
+    // Position of slats has not been tracked, this is a guess.
+    cfg_->current_slat = (cur_pos_ == kFullyOpen ? kFullyOpen : kFullyClosed);
+    *restart_required = true;
+  }
+  if (cfg.slat_open_time_ms != cfg_->slat_open_time_ms ||
+      cfg.slat_close_time_ms != cfg_->slat_close_time_ms) {
+    cfg_->slat_open_time_ms = cfg.slat_open_time_ms;
+    cfg_->slat_close_time_ms = cfg.slat_close_time_ms;
+    *restart_required = true;  // Stops movement in progress.
+  }
+  cfg_->slat_step = cfg.slat_step;
+  if (slat_retain != -1) cfg_->slat_retain = slat_retain;
+  if (slat_precise != -1) cfg_->slat_precise = slat_precise;
   return Status::OK();
 }
 
 Status WindowCovering::SetState(const std::string &state_json) {
-  int state = -2, tgt_pos = -2;
-  json_scanf(state_json.c_str(), state_json.size(), "{state: %d, tgt_pos: %d}",
-             &state, &tgt_pos);
+  int state = -2, tgt_pos = -2, tgt_slat = -2;
+  json_scanf(state_json.c_str(), state_json.size(),
+             "{state: %d, tgt_pos: %d, tgt_slat: %d}", &state, &tgt_pos,
+             &tgt_slat);
   if (state != -2 && strcmp(StateStr(static_cast<State>(state)), "???") == 0) {
     return mgos::Errorf(STATUS_INVALID_ARGUMENT, "invalid %s", "state");
   }
@@ -350,13 +446,16 @@ Status WindowCovering::SetState(const std::string &state_json) {
     }
     return Status::OK();
   }
+  if (tgt_slat != -2 && !SlatsEnabled()) {
+    return mgos::Errorf(STATUS_INVALID_ARGUMENT, "invalid %s", "tgt_slat");
+  }
   if (tgt_pos >= 0) {
+    if (tgt_pos == 0 && tgt_slat < 0) CloseSlats("RPC");
     SetTgtPos(tgt_pos, "RPC");
   } else if (tgt_pos == -1) {
-    RunOnce();
-    SetTgtPos(cur_pos_, "RPC");  // Stop
-    RunOnce();
+    Stop("RPC");
   }
+  if (tgt_slat >= 0) SetTgtSlat(tgt_slat, "RPC");
   return Status::OK();
 }
 
@@ -385,6 +484,8 @@ const char *WindowCovering::StateStr(State state) {
       return "postcal1";
     case State::kMove:
       return "move";
+    case State::kSlat:
+      return "slat";
     case State::kRampUp:
       return "rampup";
     case State::kMoving:
@@ -419,6 +520,139 @@ void WindowCovering::SetInternalState(State new_state) {
                 StateStr(new_state), (int) state_, (int) new_state));
   state_ = new_state;
   begin_ = mgos_uptime_micros();
+}
+
+bool WindowCovering::IsCalibrated() const {
+  return cfg_->calibrated || cfg_->man_cal;
+}
+
+bool WindowCovering::SlatsEnabled() const {
+  return tgt_slat_char_ != nullptr;
+}
+
+// static
+int WindowCovering::SlatToAngle(float slat) {
+  return (int) (slat * 0.9f + 0.5f) - 90;
+}
+
+float WindowCovering::SlatMoveMs(Direction dir, float from, float to) const {
+  return (dir == Direction::kOpen
+              ? (to - from) / 100 * cfg_->slat_open_time_ms
+              : (from - to) / 100 * cfg_->slat_close_time_ms);
+}
+
+// Time it takes to move by one percent once slats have turned.
+float WindowCovering::TravelMsPerPct() const {
+  float ms = cfg_->move_time_ms;
+  // Closing time has been measured, slats turn at the beginning of it.
+  if (SlatsEnabled() && ms > 2 * cfg_->slat_close_time_ms) {
+    ms -= cfg_->slat_close_time_ms;
+  }
+  return ms / 100;
+}
+
+float WindowCovering::TrackSlats() {
+  float ms = (mgos_uptime_micros() - move_begin_) / 1000;
+  if (!SlatsEnabled() || moving_dir_ == Direction::kNone) return ms;
+  const float end =
+      (moving_dir_ == Direction::kOpen ? kFullyOpen : kFullyClosed);
+  const float turn_ms = SlatMoveMs(moving_dir_, move_start_slat_, end);
+  if (ms >= turn_ms) {
+    cur_slat_ = end;
+    ms -= turn_ms;
+  } else {
+    cur_slat_ = move_start_slat_ + (end - move_start_slat_) * ms / turn_ms;
+    ms = 0;
+  }
+  cfg_->current_slat = cur_slat_;
+  return ms;
+}
+
+void WindowCovering::SetTgtSlat(float new_tgt_slat, const char *src) {
+  if (!SlatsEnabled()) return;
+  new_tgt_slat = TrimPos(new_tgt_slat);
+  LOG(LL_INFO, ("WC %d: Tgt slat %.2f -> %.2f (%s)", id(), tgt_slat_,
+                new_tgt_slat, src));
+  tgt_slat_ = new_tgt_slat;
+  slat_pending_ = true;
+  slat_retained_ = false;
+  slat_req_ts_ = mgos_uptime_micros();
+  tgt_slat_char_->RaiseEvent();
+}
+
+// If the cover is down but slats are open, closing it means closing slats.
+bool WindowCovering::CloseSlats(const char *src) {
+  if (!SlatsEnabled() || cur_pos_ != kFullyClosed ||
+      cur_slat_ == kFullyClosed) {
+    return false;
+  }
+  SetTgtSlat(kFullyClosed, src);
+  return true;
+}
+
+void WindowCovering::Stop(const char *src) {
+  // Run state machine before to update cur_pos_.
+  RunOnce();
+  slat_pending_ = false;
+  SetTgtPos(cur_pos_, src);
+  if (state_ >= State::kPreCal0 && state_ <= State::kPostCal1) {
+    SetInternalState(State::kStop);
+  }
+  RunOnce();
+}
+
+void WindowCovering::RunSlats() {
+  if (!SlatsEnabled() || !IsCalibrated()) return;
+  if (slat_pending_) {
+    if (cur_pos_ == kFullyOpen) {
+      // There is nothing to turn. However, change of position may be on the
+      // way, they are separate requests when a scene is activated.
+      if (mgos_uptime_micros() - slat_req_ts_ < 2000000) return;
+      slat_pending_ = false;
+    } else if (std::abs(tgt_slat_ - cur_slat_) < 0.5f ||
+               (slat_retained_ && cur_pos_ == kFullyClosed)) {
+      slat_pending_ = false;
+    } else {
+      Direction dir =
+          (tgt_slat_ > cur_slat_ ? Direction::kOpen : Direction::kClose);
+      slat_to_ = tgt_slat_;
+      // Until the lower edge has moved this far, bottom end can be reached
+      // without raising the cover noticeably.
+      const float near_ms = cur_pos_ * TravelMsPerPct();
+      float extra_ms = 0;
+      if (cfg_->slat_precise && cur_slat_ != kFullyClosed &&
+          near_ms < cfg_->slat_open_time_ms) {
+        // Start from a known position.
+        dir = Direction::kClose;
+        slat_to_ = kFullyClosed;
+        extra_ms = near_ms;
+      }
+      if (slat_to_ == kFullyClosed && near_ms < cfg_->slat_open_time_ms &&
+          (extra_ms > 0 || cur_pos_ == kFullyClosed)) {
+        // Motor stops at the end by itself, make sure it gets there.
+        extra_ms += 300;
+      }
+      int ms = SlatMoveMs(dir, cur_slat_, slat_to_) + extra_ms;
+      slat_ms_ = std::max(ms, 20);
+      LOG(LL_INFO, ("WC %d: Slats %.2f -> %.2f, %d ms", id(), cur_slat_,
+                    slat_to_, slat_ms_));
+      SetInternalState(State::kSlat);
+      Move(dir);
+      // This has to be more precise than everything else.
+      state_timer_.Reset(slat_ms_, MGOS_TIMER_REPEAT);
+      return;
+    }
+  }
+  // At rest, report what has changed.
+  if (tgt_slat_ != cur_slat_) {
+    tgt_slat_ = cur_slat_;
+    tgt_slat_char_->RaiseEvent();
+  }
+  const int8_t angle = SlatToAngle(cur_slat_);
+  if (angle != reported_angle_) {
+    reported_angle_ = angle;
+    cur_slat_char_->RaiseEvent();
+  }
 }
 
 void WindowCovering::SetCurPos(float new_cur_pos, float p) {
@@ -500,6 +734,10 @@ void WindowCovering::HAPSetTgtPos(float value) {
   }
 #endif
 
+  // State machine will do that a bit later, there may also be a request for
+  // slats.
+  if (value == kFullyClosed && !slat_pending_ && CloseSlats("HAP")) return;
+
   // If the specified position is intermediate or we have no basis for guessing,
   // just do what we are told.
   if ((value != kFullyClosed && value != kFullyOpen) ||
@@ -522,7 +760,7 @@ void WindowCovering::HAPSetTgtPos(float value) {
 WindowCovering::Direction WindowCovering::GetDesiredMoveDirection() {
   if (tgt_pos_ == kNotSet) return Direction::kNone;
   float pos_diff = tgt_pos_ - cur_pos_;
-  if (!cfg_->calibrated || std::abs(pos_diff) < 0.5) {
+  if (!IsCalibrated() || std::abs(pos_diff) < 0.5) {
     return Direction::kNone;
   }
   return (pos_diff > 0 ? Direction::kOpen : Direction::kClose);
@@ -531,7 +769,7 @@ WindowCovering::Direction WindowCovering::GetDesiredMoveDirection() {
 void WindowCovering::Move(Direction dir) {
   const char *ss = StateStr(state_);
   bool want_open = false, want_close = false;
-  if (cfg_->calibrated) {
+  if (IsCalibrated()) {
     switch (dir) {
       case Direction::kNone:
         break;
@@ -546,6 +784,9 @@ void WindowCovering::Move(Direction dir) {
   out_open_->SetState(want_open, ss);
   out_close_->SetState(want_close, ss);
   if (moving_dir_ != dir) {
+    TrackSlats();
+    move_start_slat_ = cur_slat_;
+    move_begin_ = mgos_uptime_micros();
 #ifdef SUPPORTS_GDO
     if (service_type_ == ServiceType::GARAGE_DOOR) {
       cur_state_char_->RaiseEvent();
@@ -578,8 +819,41 @@ void WindowCovering::RunOnce() {
         break;
       }
       if (GetDesiredMoveDirection() != Direction::kNone) {
+        if (SlatsEnabled() && cfg_->slat_retain && !slat_pending_ &&
+            tgt_pos_ != kFullyOpen && tgt_pos_ != kFullyClosed &&
+            cur_pos_ != kFullyOpen) {
+          SetTgtSlat(cur_slat_, "retain");
+          slat_retained_ = true;
+        }
         SetInternalState(State::kMove);
+      } else {
+        RunSlats();
       }
+      break;
+    }
+    case State::kSlat: {
+      int64_t elapsed_ms = (mgos_uptime_micros() - begin_) / 1000;
+      const bool done = (elapsed_ms + 1 >= slat_ms_);
+      // Go on unless it has been stopped or there is something else to do.
+      const bool move = (GetDesiredMoveDirection() != Direction::kNone);
+      if (!done && slat_pending_ && !move) {
+        state_timer_.Reset(slat_ms_ - elapsed_ms, MGOS_TIMER_REPEAT);
+        break;
+      }
+      Move(Direction::kNone);
+      if (done) {
+        // Time above is measured, this is what it is supposed to be.
+        cur_slat_ = slat_to_;
+        cfg_->current_slat = cur_slat_;
+        // Cover has been closed completely on the way.
+        if (slat_to_ == kFullyClosed && cfg_->slat_precise &&
+            cur_pos_ * TravelMsPerPct() < cfg_->slat_open_time_ms) {
+          if (!move) SetTgtPos(kFullyClosed, ss);
+          SetCurPos(kFullyClosed, -1);
+        }
+      }
+      state_timer_.Reset(100, MGOS_TIMER_REPEAT);
+      SetInternalState(State::kStop);
       break;
     }
     case State::kPreCal0: {
@@ -641,7 +915,7 @@ void WindowCovering::RunOnce() {
                       id(), move_time_ms, move_power));
         cfg_->move_time_ms = move_time_ms;
         cfg_->move_power = move_power;
-        move_ms_per_pct_ = cfg_->move_time_ms / 100.0;
+        move_ms_per_pct_ = TravelMsPerPct();
         SetInternalState(State::kPostCal1);
       } else {
         p_sum_ += p1;
@@ -651,6 +925,8 @@ void WindowCovering::RunOnce() {
     }
     case State::kPostCal1: {
       cfg_->calibrated = true;
+      cur_slat_ = kFullyClosed;
+      cfg_->current_slat = cur_slat_;
       SetCurPos(kFullyClosed, -1);
       SaveState();
       SetTgtPos((kFullyOpen - kFullyClosed) / 2, "postcal1");
@@ -676,6 +952,11 @@ void WindowCovering::RunOnce() {
       break;
     }
     case State::kRampUp: {
+      if (cfg_->man_cal) {
+        // Power consumption is not known.
+        SetInternalState(State::kMoving);
+        break;
+      }
       auto *pm = (moving_dir_ == Direction::kOpen ? pm_open_ : pm_close_);
       auto pmv = pm->GetPowerW();
       float p = -1;
@@ -704,6 +985,10 @@ void WindowCovering::RunOnce() {
       int64_t now = mgos_uptime_micros();
       int moving_time_ms = (now - begin_) / 1000;
       float pos_diff = moving_time_ms / move_ms_per_pct_;
+      if (SlatsEnabled()) {
+        // While slats are turning, the cover does not go up or down.
+        pos_diff = TrackSlats() / move_ms_per_pct_;
+      }
       float new_cur_pos =
           (moving_dir_ == Direction::kOpen ? move_start_pos_ + pos_diff
                                            : move_start_pos_ - pos_diff);
@@ -712,7 +997,7 @@ void WindowCovering::RunOnce() {
       float p = -1;
       if (pmv.ok()) {
         p = pmv.ValueOrDie();
-      } else {
+      } else if (!cfg_->man_cal) {
         LOG(LL_ERROR, ("PM error"));
         tgt_state_ = State::kError;
         SetInternalState(State::kStop);
@@ -726,9 +1011,12 @@ void WindowCovering::RunOnce() {
       } else {
         obstruction_begin_ = 0;
       }
-      if ((p > too_much_power &&
-           (now - obstruction_begin_ > cfg_->obstruction_duration_ms * 1000)) ||
-          (p > cfg_->idle_power_thr && moving_time_ms > too_long_time)) {
+      if (cfg_->man_cal) {
+        // Obstructions cannot be detected.
+      } else if ((p > too_much_power &&
+                  (now - obstruction_begin_ >
+                   cfg_->obstruction_duration_ms * 1000)) ||
+                 (p > cfg_->idle_power_thr && moving_time_ms > too_long_time)) {
         obstruction_detected_ = true;
         obst_char_->RaiseEvent();
         LOG(LL_ERROR, ("Obstruction: p = %.2f t = %d", p, moving_time_ms));
@@ -744,8 +1032,12 @@ void WindowCovering::RunOnce() {
       if (((tgt_pos_ == kFullyOpen && moving_dir_ == Direction::kOpen) ||
            (tgt_pos_ == kFullyClosed && moving_dir_ == Direction::kClose)) &&
           !reverse) {
-        if (p > cfg_->idle_power_thr ||
-            (now - begin_ < cfg_->max_ramp_up_time_ms * 1000)) {
+        if (cfg_->man_cal) {
+          // Go on for a bit longer, motor stops at the end by itself.
+          if (moving_time_ms < cfg_->move_time_ms * 1.1f) break;
+          SetCurPos(tgt_pos_, p);
+        } else if (p > cfg_->idle_power_thr ||
+                   (now - begin_ < cfg_->max_ramp_up_time_ms * 1000)) {
           // Still moving or ramping up.
           break;
         } else {
@@ -774,6 +1066,15 @@ void WindowCovering::RunOnce() {
       break;
     }
     case State::kStopping: {
+      // Do not reverse the motor immediately.
+      if ((cfg_->man_cal || SlatsEnabled()) &&
+          mgos_uptime_micros() - begin_ < 500000) {
+        break;
+      }
+      if (cfg_->man_cal) {
+        SetInternalState(State::kIdle);
+        break;
+      }
       float p0 = 0, p1 = 0;
       auto p0v = pm_open_->GetPowerW();
       if (p0v.ok()) p0 = p0v.ValueOrDie();
@@ -786,6 +1087,7 @@ void WindowCovering::RunOnce() {
     }
     case State::kError: {
       Move(Direction::kNone);
+      slat_pending_ = false;
       SetTgtPos(cur_pos_, "error");
       SetInternalState(State::kIdle);
       break;
@@ -795,35 +1097,53 @@ void WindowCovering::RunOnce() {
 
 void WindowCovering::HandleInputEvent01(Direction dir, Input::Event ev,
                                         bool state) {
-  if (!cfg_->calibrated) {
+  if (!IsCalibrated()) {
     HandleInputEventNotCalibrated();
+    return;
+  }
+  const float pos = (dir == Direction::kOpen ? kFullyOpen : kFullyClosed);
+  // With slats, short press turns them and long press moves the cover.
+  const bool turn_slats =
+      (SlatsEnabled() && cfg_->in_mode == (int) InMode::kSeparateMomentary);
+  if (turn_slats && ev == Input::Event::kLong && pressed_dir_ == dir) {
+    pressed_dir_ = Direction::kNone;
+    last_move_dir_ = dir;
+    if (dir == Direction::kClose) CloseSlats("ext");
+    SetTgtPos(pos, "ext");
+    RunOnce();
     return;
   }
   if (ev != Input::Event::kChange) return;
   bool stop = false;
   bool is_toggle = (cfg_->in_mode == (int) InMode::kSeparateToggle);
   if (state) {
-    if (moving_dir_ == Direction::kNone) {
-      float pos = (dir == Direction::kOpen ? kFullyOpen : kFullyClosed);
-      last_move_dir_ = dir;
-      SetTgtPos(pos, "ext");
-    } else {
+    pressed_dir_ = Direction::kNone;
+    if (moving_dir_ != Direction::kNone) {
       stop = true;
+    } else if (turn_slats) {
+      pressed_dir_ = dir;
+    } else {
+      last_move_dir_ = dir;
+      if (dir == Direction::kClose) CloseSlats("ext");
+      SetTgtPos(pos, "ext");
     }
   } else if (is_toggle && moving_dir_ == dir) {
     stop = true;
+  } else if (turn_slats && pressed_dir_ == dir) {
+    pressed_dir_ = Direction::kNone;
+    float step = (dir == Direction::kOpen ? cfg_->slat_step : -cfg_->slat_step);
+    if (cur_pos_ != kFullyOpen) SetTgtSlat(cur_slat_ + step, "ext");
   }
   if (stop) {
-    // Run state machine before to update cur_pos_.
-    RunOnce();
-    SetTgtPos(cur_pos_, "ext");
+    Stop("ext");
+    return;
   }
   // Run the state machine immediately for quicker response.
   RunOnce();
 }
 
 void WindowCovering::HandleInputEvent2(Input::Event ev, bool state) {
-  if (!cfg_->calibrated) {
+  if (!IsCalibrated()) {
     HandleInputEventNotCalibrated();
     return;
   }
@@ -850,6 +1170,10 @@ void WindowCovering::HandleInputEventNotCalibrated() {
 }
 
 void WindowCovering::HandleInputSingle(const char *src) {
+  if (state_ == State::kSlat) {
+    Stop(src);
+    return;
+  }
   switch (moving_dir_) {
     case Direction::kNone: {
       if (cur_pos_ == kFullyClosed) {

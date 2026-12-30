@@ -319,7 +319,7 @@ Status LightBulb::SetConfig(const std::string &config_json,
                         "name (too long, max 64)");
   }
   if (cfg.in_mode != -2 &&
-      (cfg.in_mode < 0 || cfg.in_mode >= (int) InMode::kMax)) {
+      !IsValidInMode(cfg.in_mode)) {
     return mgos::Errorf(STATUS_INVALID_ARGUMENT, "invalid %s", "in_mode");
   }
   if (cfg.initial_state < 0 || cfg.initial_state >= (int) InitialState::kMax ||
@@ -497,6 +497,12 @@ void LightBulb::InputEventHandler(Input::Event ev, bool state) {
             // On 1 -> 0 transitions do not turn on output
             // but re-arm auto off timer if running.
             ResetAutoOff();
+          }
+          break;
+        case InMode::kActivationOnce:
+          // Turning it on again does not re-arm auto off timer.
+          if (state && !controller_->IsOn()) {
+            UpdateOnOff(true, "ext_act_once");
           }
           break;
         case InMode::kAbsent:

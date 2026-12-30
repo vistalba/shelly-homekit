@@ -113,8 +113,16 @@ enum class InMode {
   kEdgeBoth = 5,
   kActivationBoth = 6,
 #endif
+  kActivationOnce = 7,
   kMax,
 };
+
+inline bool IsValidInMode(int mode) {
+#if !SHELLY_HAVE_DUAL_INPUT_MODES
+  if (mode == 5 || mode == 6) return false;
+#endif
+  return (mode >= 0 && mode < (int) InMode::kMax);
+}
 
 enum class InitialState {
   kOff = 0,

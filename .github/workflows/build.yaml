@@ -30,6 +30,9 @@ jobs:
           grep -qx "version: $GITHUB_REF_NAME" mos.yml
       - name: Build
         run: tools/build.sh ${{ matrix.model }}
+      - name: Check RAM
+        if: matrix.model == 'Shelly1' || matrix.model == 'Shelly25'
+        run: tools/check-ram.py build_${{ matrix.model }}/objs/switch*.elf 49500
       - uses: actions/upload-artifact@v7
         with:
           # Not in another ZIP, devices would not accept that.
@@ -38,14 +41,19 @@ jobs:
           if-no-files-found: error
 
   test-linux:
-    name: Test on Linux
+    name: Test ${{ matrix.model }} on Linux
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        # The first one is similar to Shelly 1, the other one to Shelly 2.5.
+        model: [ShellyU, ShellyU25]
     steps:
       - uses: actions/checkout@v7
-      - run: tools/build.sh ShellyU
+      - run: tools/build.sh ${{ matrix.model }}
       - run: pip install -r tests/device/requirements.txt
-      - name: Test web server, HomeKit and garage door
-        run: tests/device/run-linux.sh
+      - name: Test web server, HomeKit, inputs, garage door and roller shutter
+        run: tests/device/run-linux.sh ${{ matrix.model }}
 
   test-esp8266:
     name: Test ESP8266 parts

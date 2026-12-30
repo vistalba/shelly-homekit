@@ -140,7 +140,7 @@ With a password add `--digest -u admin`. Scripts and home automation servers do 
 
 ## Documentation
 
-See our [Wiki](https://github.com/mongoose-os-apps/shelly-homekit/wiki).
+See our [Wiki](https://github.com/mongoose-os-apps/shelly-homekit/wiki). Not described there yet: [roller shutter mode](docs/roller-shutter.md) with slats, [input modes](docs/input-modes.md).
 
 ## Getting Support
 

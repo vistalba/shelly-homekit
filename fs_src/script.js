@@ -398,6 +398,8 @@ function swSetConfig(c) {
     auto_off: autoOff,
     in_inverted: el(c, "in_inverted").checked,
     out_inverted: el(c, "out_inverted").checked,
+    homekit_button: el(c, "homekit_button").checked,
+    lock_doorbell: el(c, "lock_doorbell").checked,
   };
   if (autoOff) {
     cfg.auto_off_delay = dateStringToSeconds(autoOffDelay);
@@ -472,15 +474,50 @@ function wcSetConfig(c, cfg, spinner) {
       alert("Name must not be empty");
       return;
     }
+    let ms = (id) => Math.round(parseFloat(el(c, id).value) * 1000);
+    let manCal = el(c, "man_cal").checked, moveTime = ms("move_time");
+    if (manCal && !(moveTime >= 1000 && moveTime <= 300000)) {
+      alert("Movement time must be between 1 and 300 seconds");
+      return;
+    }
     cfg = {
       name: name,
       display_type: parseInt(el(c, "display_type").value),
       in_mode: parseInt(el(c, "in_mode").value),
       swap_inputs: el(c, "swap_inputs").checked,
       swap_outputs: el(c, "swap_outputs").checked,
+      man_cal: manCal,
+      slat_en: el(c, "slat_en").checked,
     };
+    if (manCal) cfg.move_time_ms = moveTime;
+    if (cfg.slat_en) {
+      cfg.slat_open_time_ms = ms("slat_open_time");
+      cfg.slat_close_time_ms = ms("slat_close_time");
+      cfg.slat_step = parseInt(el(c, "slat_step").value);
+      cfg.slat_retain = el(c, "slat_retain").checked;
+      cfg.slat_precise = el(c, "slat_precise").checked;
+      let ok = (v) => (v >= 500 && v <= 30000);
+      if (!ok(cfg.slat_open_time_ms) || !ok(cfg.slat_close_time_ms)) {
+        alert("Slat open and close time must be between 0.5 and 30 seconds");
+        return;
+      }
+      if (!(cfg.slat_step >= 1 && cfg.slat_step <= 100)) {
+        alert("Slat step must be between 1 and 100%");
+        return;
+      }
+    }
   }
   setComponentConfig(c, cfg, spinner);
+}
+
+function wcShowSettings(c) {
+  let show = (id, on) => el(c, id).style.display = (on ? "" : "none");
+  let manCal = el(c, "man_cal").checked;
+  show("move_time_container", manCal);
+  show("cal_btn", !manCal);
+  // Only this type of accessory has slats in HomeKit.
+  show("slat_container", el(c, "display_type").value == 0);
+  show("slat_settings", el(c, "slat_en").checked);
 }
 
 function gdoSetConfig(c, cfg, spinner) {
@@ -516,6 +553,24 @@ function gdoSetConfig(c, cfg, spinner) {
   }
   setComponentConfig(c, cfg, spinner);
 }
+
+el("hap_max_sessions").onchange = function(ev) {
+  let e = ev.target;
+  if (!confirm(`Limit HomeKit to ${e.value} connections? The device reboots.`)) {
+    e.value = lastInfo.hap_ip_conns_max;
+    return;
+  }
+  // Until the device is back, it reports the old value.
+  e.dataset.changed = "true";
+  callDevice("Shelly.SetConfig", {config: {hap_max_sessions: parseInt(e.value)}})
+      .then(() => callDevice("Sys.Reboot", {delay_ms: 500}))
+      .then(() => setTimeout(() => e.dataset.changed = "false", 10000))
+      .catch((err) => {
+        e.dataset.changed = "false";
+        e.value = lastInfo.hap_ip_conns_max;
+        alert(err.message || err);
+      });
+};
 
 el("reboot_btn").onclick = function() {
   if (!confirm("Reboot the device?")) return;
@@ -588,6 +643,17 @@ function findOrAddContainer(cd) {
         setComponentState(c, {state: 10}, null);
         el(c, "cal_spinner").className = "spin";
       };
+      el(c, "tgt_slat").oninput = markInputChanged;
+      el(c, "tgt_slat").onchange = function(ev) {
+        ev.target.dataset.changed = "false";
+        setComponentState(c, {tgt_slat: parseInt(ev.target.value)}, null);
+      };
+      for (let id of ["man_cal", "slat_en", "display_type"]) {
+        el(c, id).onchange = function(ev) {
+          markInputChanged(ev);
+          wcShowSettings(c);
+        };
+      }
       break;
     case Component_Type.kGarageDoorOpener:
       c = el("gdo_template").cloneNode(true);
@@ -720,9 +786,20 @@ function updateComponent(cd) {
       selectIfNotModified(el(c, "initial"), cd.initial);
       if (cd.in_mode >= 0) {
         selectIfNotModified(el(c, "in_mode"), cd.in_mode);
-        if (cd.in_mode != 3) {
-          checkIfNotModified(el(c, "in_inverted"), cd.in_inverted);
-          el(c, "in_inverted_container").style.display = "block";
+        // If the input is an accessory of its own, it is inverted there.
+        let separateInput =
+            (cd.in_mode == 3 || (cd.in_mode == 0 && cd.homekit_button));
+        checkIfNotModified(el(c, "in_inverted"), cd.in_inverted);
+        el(c, "in_inverted_container").style.display =
+            (separateInput ? "none" : "block");
+        // Lights do not have these.
+        if (cd.homekit_button !== undefined) {
+          checkIfNotModified(el(c, "homekit_button"), cd.homekit_button);
+          el(c, "homekit_button_container").style.display =
+              (el(c, "in_mode").value == 0 ? "block" : "none");
+          checkIfNotModified(el(c, "lock_doorbell"), cd.lock_doorbell);
+          el(c, "lock_doorbell_container").style.display =
+              (separateInput && cd.svc_type == 2 ? "block" : "none");
         }
         if (!cd.hdim) {
           if (el(c, "in_mode_5")) el(c, "in_mode_5").remove();
@@ -843,16 +920,32 @@ function updateComponent(cd) {
       selectIfNotModified(el(c, "in_mode"), cd.in_mode);
       checkIfNotModified(el(c, "swap_inputs"), cd.swap_inputs);
       checkIfNotModified(el(c, "swap_outputs"), cd.swap_outputs);
+      checkIfNotModified(el(c, "man_cal"), cd.man_cal);
+      setValueIfNotModified(el(c, "move_time"), cd.move_time_ms / 1000);
+      checkIfNotModified(el(c, "slat_en"), cd.slat_en);
+      setValueIfNotModified(
+          el(c, "slat_open_time"), cd.slat_open_time_ms / 1000);
+      setValueIfNotModified(
+          el(c, "slat_close_time"), cd.slat_close_time_ms / 1000);
+      setValueIfNotModified(el(c, "slat_step"), cd.slat_step);
+      checkIfNotModified(el(c, "slat_retain"), cd.slat_retain);
+      checkIfNotModified(el(c, "slat_precise"), cd.slat_precise);
+      wcShowSettings(c);
+      updatePowerStats(c, cd);
+      let slats =
+          cd.slat_en && cd.display_type == 0 && (cd.cal_done || cd.man_cal);
+      updateInnerText(el(c, "slat_pos"), slats ? `, slats ${cd.cur_slat}%` : "");
+      el(c, "slat_ctl").style.display = (slats ? "" : "none");
+      if (slats) slideIfNotModified(el(c, "tgt_slat"), cd.tgt_slat);
       let posText, calText;
-      if (cd.cal_done == 1) {
+      if (cd.cal_done || cd.man_cal) {
         if (cd.cur_pos != cd.tgt_pos) {
           posText = `${cd.cur_pos} -> ${cd.tgt_pos}`;
         } else {
           posText = cd.cur_pos;
         }
-        calText = `\
-          movement time: ${cd.move_time_ms / 1000} s, \
-          avg power: ${cd.move_power} W`;
+        calText = `movement time: ${cd.move_time_ms / 1000} s`;
+        if (!cd.man_cal) calText += `, avg power: ${cd.move_power} W`;
         el(c, "pos_ctl").style.display = "block";
       } else {
         posText = "n/a";
@@ -1080,6 +1173,15 @@ function updateElement(key, value, info) {
         updateInnerText(el(key), `${value} ${key.split("_").slice(-1)[0]}`);
       }
       break;
+    case "hap_ip_conns_limit": {
+      let e = el("hap_max_sessions");
+      for (let n = e.options.length + 2; n <= value; n++) {
+        e.add(new Option(n, n));
+      }
+      el("hap_max_sessions_container").style.display = "block";
+      setValueIfNotModified(e, info.hap_ip_conns_max);
+      break;
+    }
     case "wc_avail":
       if (value) {
         el("sys_mode_container").style.display = "block";
@@ -1123,9 +1225,11 @@ function updateElement(key, value, info) {
 function updatePowerStats(c, cd) {
   if (cd.apower === undefined) return;
 
-  apower = Math.round(cd.apower * 10) / 10;
-  console.log(apower)
-  updateInnerText(el(c, "power_stats"), `${apower}W, ${cd.aenergy}Wh`);
+  let energy = cd.aenergy || 0;
+  energy = (energy < 1000 ? `${energy.toFixed(1)} Wh` :
+                            `${(energy / 1000).toFixed(2)} kWh`);
+  updateInnerText(
+      el(c, "power_stats"), `${cd.apower.toFixed(1)} W, total ${energy}`);
   el(c, "power_stats_container").style.display = "block";
 }
 
@@ -1461,6 +1565,37 @@ el("auth_pass").onkeyup = function(e) {
   if (e.code == "Enter") doLogin();
   return false;
 };
+
+// Browsers do not support SHA-256 digest authentication, if there is a password
+// the log is requested here.
+el("debug_link").onclick = function() {
+  if (!getVar(authInfoKey)) return true;
+  let w = window.open("", "_blank");
+  if (!w) return true;
+  let doc = w.document;
+  doc.title = "Log";
+  streamLog(w, doc.body.appendChild(doc.createElement("pre")))
+      .catch((err) => w.closed || (doc.body.append(`${err.message || err}`)));
+  return false;
+};
+
+async function streamLog(w, pre, ar) {
+  const uri = "/debug/log?follow=1";
+  let resp = await fetch(
+      `http://${host}${uri}`,
+      {headers: ar ? {"Authorization": ar.httpAuth} : {}});
+  let authHdr = resp.headers.get("www-authenticate");
+  if (resp.status == 401 && !ar && authHdr) {
+    ar = getAuthResp(authHeaderToReq("GET", uri, authHdr, "00000001"));
+    if (ar) return streamLog(w, pre, ar);
+  }
+  if (!resp.ok) throw new Error(`${resp.status} ${resp.statusText}`);
+  let reader = resp.body.getReader(), dec = new TextDecoder();
+  for (let r; !(r = await reader.read()).done;) {
+    if (w.closed) return reader.cancel();
+    pre.append(dec.decode(r.value, {stream: true}));
+  }
+}
 
 el("sec_log_out_btn").onclick = function() {
   setVar(authInfoKey, undefined);
@@ -1852,6 +1987,8 @@ function checkUpdate() {
         console.log("Version:", latestVersion, "URL:", updateURL);
         if (!latestVersion || !updateURL) {
           console.log("Update section not found:", model, curVersion, cfg);
+          setVar("update_available", undefined);
+          el("notify_update").style.display = "none";
           e.innerHTML = errMsg;
           se.className = "";
           return;

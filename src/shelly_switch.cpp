@@ -81,11 +81,12 @@ StatusOr<std::string> ShellySwitch::GetInfoJSON() const {
   const bool hdim = (SHELLY_HAVE_DUAL_INPUT_MODES ? true : false);
   std::string res = mgos::JSONPrintStringf(
       "{id: %d, type: %d, name: %Q, svc_type: %d, hk_state_inverted: %B, "
-      "valve_type: %d, in_mode: %d, "
+      "valve_type: %d, in_mode: %d, homekit_button: %B, lock_doorbell: %B, "
       "in_inverted: %B, initial: %d, state: %B, auto_off: %B, "
       "auto_off_delay: %.3f, state_led_en: %d, out_inverted: %B, hdim: %B",
       id(), type(), (cfg_->name ? cfg_->name : ""), cfg_->svc_type,
       cfg_->hk_state_inverted, cfg_->valve_type, cfg_->in_mode,
+      cfg_->homekit_button, cfg_->lock_doorbell,
       cfg_->in_inverted, cfg_->initial_state, out_->GetState(), cfg_->auto_off,
       cfg_->auto_off_delay, cfg_->state_led_en, cfg_->out_inverted, hdim);
   if (out_pm_ != nullptr) {
@@ -105,7 +106,7 @@ StatusOr<std::string> ShellySwitch::GetInfoJSON() const {
 Status ShellySwitch::SetConfig(const std::string &config_json,
                                bool *restart_required) {
   struct mgos_config_sw cfg = *cfg_;
-  int8_t in_inverted = -1;
+  int8_t in_inverted = -1, homekit_button = -1, lock_doorbell = -1;
   cfg.name = nullptr;
   cfg.in_mode = -2;
   json_scanf(
@@ -113,10 +114,12 @@ Status ShellySwitch::SetConfig(const std::string &config_json,
       "{name: %Q, svc_type: %d, hk_state_inverted: %B, valve_type: %d, "
       "in_mode: %d, in_inverted: %B, "
       "initial_state: %d, "
-      "auto_off: %B, auto_off_delay: %lf, state_led_en: %d, out_inverted: %B}",
+      "auto_off: %B, auto_off_delay: %lf, state_led_en: %d, out_inverted: %B, "
+      "homekit_button: %B, lock_doorbell: %B}",
       &cfg.name, &cfg.svc_type, &cfg.hk_state_inverted, &cfg.valve_type,
       &cfg.in_mode, &in_inverted, &cfg.initial_state, &cfg.auto_off,
-      &cfg.auto_off_delay, &cfg.state_led_en, &cfg.out_inverted);
+      &cfg.auto_off_delay, &cfg.state_led_en, &cfg.out_inverted,
+      &homekit_button, &lock_doorbell);
   mgos::ScopedCPtr name_owner((void *) cfg.name);
   // Validation.
   if (cfg.name != nullptr && strlen(cfg.name) > 64) {
@@ -132,7 +135,7 @@ Status ShellySwitch::SetConfig(const std::string &config_json,
     return mgos::Errorf(STATUS_INVALID_ARGUMENT, "invalid %s", "valve_type");
   }
   if (cfg.in_mode != -2 &&
-      (cfg.in_mode < 0 || cfg.in_mode >= (int) InMode::kMax)) {
+      !IsValidInMode(cfg.in_mode)) {
     return mgos::Errorf(STATUS_INVALID_ARGUMENT, "invalid %s", "in_mode");
   }
   if (cfg.initial_state < 0 || cfg.initial_state >= (int) InitialState::kMax ||
@@ -167,7 +170,7 @@ Status ShellySwitch::SetConfig(const std::string &config_json,
     *restart_required = true;
   }
   if (cfg.in_mode != -2 && cfg_->in_mode != cfg.in_mode) {
-    if (cfg_->in_mode == (int) InMode::kDetached ||
+    if (cfg_->homekit_button || cfg_->in_mode == (int) InMode::kDetached ||
         cfg.in_mode == (int) InMode::kDetached ||
 #if SHELLY_HAVE_DUAL_INPUT_MODES
         cfg.in_mode == (int) InMode::kEdgeBoth ||
@@ -179,6 +182,14 @@ Status ShellySwitch::SetConfig(const std::string &config_json,
       *restart_required = true;
     }
     cfg_->in_mode = cfg.in_mode;
+  }
+  if (homekit_button != -1 && cfg_->homekit_button != homekit_button) {
+    cfg_->homekit_button = homekit_button;
+    *restart_required = true;
+  }
+  if (lock_doorbell != -1 && cfg_->lock_doorbell != lock_doorbell) {
+    cfg_->lock_doorbell = lock_doorbell;
+    *restart_required = true;
   }
   if (in_inverted != -1 && cfg_->in_inverted != in_inverted) {
     cfg_->in_inverted = in_inverted;
@@ -332,7 +343,9 @@ void ShellySwitch::InputEventHandler(Input::Event ev, bool state) {
     case Input::Event::kChange: {
       switch (static_cast<InMode>(cfg_->in_mode)) {
         case InMode::kMomentary:
-          if (state) {  // Only on 0 -> 1 transitions.
+          // Only on 0 -> 1 transitions. If double and long presses are for
+          // HomeKit, wait until it is known what this one is.
+          if (state && !cfg_->homekit_button) {
             SetOutputState(!out_->GetState(), "ext_mom");
           }
           break;
@@ -357,6 +370,12 @@ void ShellySwitch::InputEventHandler(Input::Event ev, bool state) {
             auto_off_timer_.Reset(cfg_->auto_off_delay * 1000, 0);
           }
           break;
+        case InMode::kActivationOnce:
+          // Turning it on again does not re-arm auto off timer.
+          if (state && !GetOutputState()) {
+            SetOutputState(true, "ext_act_once");
+          }
+          break;
         case InMode::kAbsent:
         case InMode::kDetached:
         case InMode::kMax:
@@ -366,11 +385,15 @@ void ShellySwitch::InputEventHandler(Input::Event ev, bool state) {
     }
     case Input::Event::kLong:
       // Disable auto-off if it was active.
-      if (in_mode == InMode::kMomentary) {
+      if (in_mode == InMode::kMomentary && !cfg_->homekit_button) {
         auto_off_timer_.Clear();
       }
       break;
     case Input::Event::kSingle:
+      if (in_mode == InMode::kMomentary && cfg_->homekit_button) {
+        SetOutputState(!out_->GetState(), "ext_mom");
+      }
+      break;
     case Input::Event::kDouble:
     case Input::Event::kReset:
     case Input::Event::kMax:

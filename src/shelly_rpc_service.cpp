@@ -109,7 +109,7 @@ static void AppendBasicInfoExt(std::string *res) {
       "hap_cn: %d, hap_running: %B, hap_paired: %B, "
       "hap_ip_conns_pending: %u, hap_ip_conns_active: %u, "
       "hap_ip_conns_max: %u, sys_mode: %d, wc_avail: %B, gdo_avail: %B, "
-      "debug_en: %B, allowed_hosts: %Q, ",
+      "debug_en: %B, allowed_hosts: %Q, hap_ip_conns_limit: %d, ",
       device_id, mgos_sys_config_get_shelly_name(), MGOS_APP,
       CS_STRINGIFY_MACRO(PRODUCT_MODEL), CS_STRINGIFY_MACRO(STOCK_FW_MODEL),
       mgos_dns_sd_get_host_name(), mgos_sys_ro_vars_get_fw_version(),
@@ -129,7 +129,8 @@ static void AppendBasicInfoExt(std::string *res) {
 #else
       false,
 #endif
-      debug_en, (allowed_hosts != nullptr ? allowed_hosts : ""));
+      debug_en, (allowed_hosts != nullptr ? allowed_hosts : ""),
+      MAX_NUM_HAP_SESSIONS);
   auto sys_temp = GetSystemTemperature();
   if (sys_temp.ok()) {
     mgos::JSONAppendStringf(res, "sys_temp: %d, overheat_on: %B, ",
@@ -247,15 +248,27 @@ static void SetConfigHandler(struct mg_rpc_request_info *ri, void *cb_arg,
     char *name_c = nullptr, *allowed_hosts_c = nullptr;
     int sys_mode = -1;
     int8_t debug_en = -1;
+    int hap_max_sessions = -1;
     json_scanf(config_tok.ptr, config_tok.len,
-               "{name: %Q, sys_mode: %d, debug_en: %B, allowed_hosts: %Q}",
-               &name_c, &sys_mode, &debug_en, &allowed_hosts_c);
+               "{name: %Q, sys_mode: %d, debug_en: %B, allowed_hosts: %Q, "
+               "hap_max_sessions: %d}",
+               &name_c, &sys_mode, &debug_en, &allowed_hosts_c,
+               &hap_max_sessions);
     mgos::ScopedCPtr name_owner(name_c);
     mgos::ScopedCPtr allowed_hosts_owner(allowed_hosts_c);
 
     if (allowed_hosts_c != nullptr && !CheckAllowedHosts(allowed_hosts_c)) {
       mg_rpc_send_errorf(ri, 400, "invalid %s", "allowed_hosts");
       return;
+    }
+    if (hap_max_sessions != -1) {
+      if (hap_max_sessions < MIN_NUM_HAP_SESSIONS ||
+          hap_max_sessions > MAX_NUM_HAP_SESSIONS) {
+        mg_rpc_send_errorf(ri, 400, "invalid %s", "hap_max_sessions");
+        return;
+      }
+      // Takes effect after a reboot.
+      mgos_sys_config_set_shelly_hap_max_sessions(hap_max_sessions);
     }
 
     if (sys_mode >= (int) Mode::kDefault && sys_mode < (int) Mode::kMax) {

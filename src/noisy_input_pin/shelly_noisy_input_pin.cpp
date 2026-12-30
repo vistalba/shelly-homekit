@@ -112,7 +112,7 @@ void NoisyInputPin::Init() {
   while (s_meas_cnt == mc) {
     // Spin.
   }
-  bool state = GetState();
+  bool state = last_state_ = GetState();
   LOG(LL_INFO, ("%s %d: pin %d, on_value %d, state %s mc %d %#x",
                 "NoisyInputPin", id(), cfg_.pin, cfg_.on_value, OnOff(state),
                 (int) s_meas_cnt, (unsigned) s_gpio_last));

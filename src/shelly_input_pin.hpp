@@ -54,6 +54,7 @@ class InputPin : public Input {
 
   const Config cfg_;
   bool invert_ = false;
+  bool last_state_ = false;
 
  private:
   enum class State {
@@ -70,13 +71,13 @@ class InputPin : public Input {
 
   void HandleTimer();
 
-  bool last_state_ = false;
   int change_cnt_ = 0;         // State change counter for reset.
   double last_change_ts_ = 0;  // Timestamp of last change (uptime).
 
   State state_ = State::kIdle;
   int timer_cnt_ = 0;
   mgos::Timer timer_;
+  mgos::Timer recheck_timer_;
 
   InputPin(const InputPin &other) = delete;
 };

@@ -64,10 +64,12 @@ class ShellyInput : public Component {
   ShellyInput(const ShellyInput &other) = delete;
 };
 
+// Service is added to a new accessory unless there is an existing one.
 void CreateHAPInput(int id, const struct mgos_config_in *cfg,
                     std::vector<std::unique_ptr<Component>> *comps,
                     std::vector<std::unique_ptr<mgos::hap::Accessory>> *accs,
-                    HAPAccessoryServerRef *svr);
+                    HAPAccessoryServerRef *svr,
+                    mgos::hap::Accessory *existing_acc = nullptr);
 
 }  // namespace hap
 }  // namespace shelly

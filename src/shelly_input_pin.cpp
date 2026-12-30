@@ -36,7 +36,10 @@ InputPin::InputPin(int id, int pin, int on_value, enum mgos_gpio_pull_type pull,
 }
 
 InputPin::InputPin(int id, const Config &cfg)
-    : Input(id), cfg_(cfg), timer_(std::bind(&InputPin::HandleTimer, this)) {
+    : Input(id),
+      cfg_(cfg),
+      timer_(std::bind(&InputPin::HandleTimer, this)),
+      recheck_timer_(std::bind(&InputPin::HandleGPIOInt, this)) {
 }
 
 void InputPin::Init() {
@@ -46,14 +49,14 @@ void InputPin::Init() {
 #if CS_PLATFORM == CS_P_ESP32
   gpio_hold_dis((gpio_num_t) cfg_.pin);
 #endif
-  bool state = GetState();
+  bool state = last_state_ = GetState();
   LOG(LL_INFO, ("%s %d: pin %d, on_value %d, state %s", "InputPin", id(),
                 cfg_.pin, cfg_.on_value, OnOff(state)));
 }
 
 void InputPin::SetInvert(bool invert) {
   invert_ = invert;
-  GetState();
+  last_state_ = GetState();
 }
 
 InputPin::~InputPin() {
@@ -68,8 +71,9 @@ bool InputPin::ReadPin() {
 }
 
 bool InputPin::GetState() {
-  last_state_ = (ReadPin() == cfg_.on_value) ^ invert_;
-  return last_state_;
+  // Does not update last_state_: changes are only detected by HandleGPIOInt(),
+  // otherwise they would get lost.
+  return (ReadPin() == cfg_.on_value) ^ invert_;
 }
 
 // static
@@ -95,6 +99,7 @@ void InputPin::HandleGPIOInt() {
   bool last_state = last_state_;
   bool cur_state = GetState();
   if (cur_state == last_state) return;  // Noise
+  last_state_ = cur_state;
   LOG(LL_DEBUG, ("Input %d: %s (%d), st %d", id(), OnOff(cur_state),
                  mgos_gpio_read(cfg_.pin), (int) state_));
   CallHandlers(Event::kChange, cur_state);
@@ -138,11 +143,13 @@ void InputPin::HandleGPIOInt() {
       break;
   }
   last_change_ts_ = now;
+  // Interrupts that arrive while the handler is running are discarded.
+  recheck_timer_.Reset(100, 0);
 }
 
 void InputPin::HandleTimer() {
   timer_cnt_++;
-  bool cur_state = GetState();
+  bool cur_state = last_state_;
   LOG(LL_DEBUG, ("Input %d: timer, st %d", id(), (int) state_));
   switch (state_) {
     case State::kIdle:
