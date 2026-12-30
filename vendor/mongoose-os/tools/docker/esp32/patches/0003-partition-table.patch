@@ -1,0 +1,48 @@
+--- a/components/esp_partition/partition.c
++++ b/components/esp_partition/partition.c
+@@ -104,6 +104,33 @@
+ 
+ // Create linked list of partition_list_item_t structures.
+ // This function is called only once, with s_partition_list_lock taken.
++#if CONFIG_IDF_TARGET_ESP32C3
++// Boot loader and partition table are not changed by updates and the location of the latter
++// depends on the version of the stock firmware the device comes with.
++static uint32_t find_partition_table(void)
++{
++    static const uint32_t offsets[] = { ESP_PARTITION_TABLE_OFFSET, 0xF000, 0x10000, 0x8000 };
++    for (size_t i = 0; i < sizeof(offsets) / sizeof(offsets[0]); i++) {
++        const uint32_t page = offsets[i] & ~(MMU_PAGE_SIZE - 1);
++        const uint8_t *p = NULL;
++        spi_flash_mmap_handle_t handle;
++        uint16_t magic = 0;
++        // Not read directly, it can be encrypted.
++        if (spi_flash_mmap(page, SPI_FLASH_SEC_SIZE, SPI_FLASH_MMAP_DATA, (const void **) &p, &handle) != ESP_OK) {
++            continue;
++        }
++        memcpy(&magic, p + (offsets[i] - page), sizeof(magic));
++        spi_flash_munmap(handle);
++        if (magic == ESP_PARTITION_MAGIC) {
++            return offsets[i];
++        }
++    }
++    return ESP_PARTITION_TABLE_OFFSET;
++}
++#else
++#define find_partition_table() (ESP_PARTITION_TABLE_OFFSET)
++#endif
++
+ static esp_err_t load_partitions(void)
+ {
+     const uint8_t *p_start;
+@@ -125,8 +152,9 @@
+     esp_rom_md5_init(&context);
+ #endif
+ 
+-    uint32_t partition_align_pg_size = (ESP_PARTITION_TABLE_OFFSET) & ~(MMU_PAGE_SIZE - 1);
+-    uint32_t partition_pad = ESP_PARTITION_TABLE_OFFSET - partition_align_pg_size;
++    const uint32_t partition_table_offset = find_partition_table();
++    uint32_t partition_align_pg_size = partition_table_offset & ~(MMU_PAGE_SIZE - 1);
++    uint32_t partition_pad = partition_table_offset - partition_align_pg_size;
+ 
+ #if CONFIG_IDF_TARGET_LINUX
+     esp_err_t err = esp_partition_file_mmap(&p_start);

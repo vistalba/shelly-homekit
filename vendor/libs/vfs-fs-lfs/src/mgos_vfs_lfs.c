@@ -225,7 +225,22 @@ static bool mgos_vfs_fs_lfs_mount(struct mgos_vfs_fs *fs, const char *opts) {
   cfg->context = fsd;
   // Check if we are trying to mount v1 FS and acct accordingly.
   if (!mgos_vfs_fs_lfs_is_v1(fs->dev)) {
+    /*
+     * Image can be smaller than the partition: stock firmware changes the size
+     * of partitions. Use the size of the file system.
+     */
+    const lfs_size_t max_block_count = cfg->block_count;
+    cfg->block_count = 0;
     mr = lfs_mount(&fsd->lfs, cfg);
+    if (mr == LFS_ERR_OK && fsd->lfs.block_count > max_block_count) {
+      LOG(LL_ERROR, ("File system is larger than the device (%u > %u)",
+                     (unsigned int) fsd->lfs.block_count,
+                     (unsigned int) max_block_count));
+      lfs_unmount(&fsd->lfs);
+      mr = LFS_ERR_INVAL;
+    }
+    cfg->block_count =
+        (mr == LFS_ERR_OK ? fsd->lfs.block_count : max_block_count);
   } else {
 #if MGOS_LFS1_COMPAT == 1
     LOG(LL_INFO, ("Mounting LFSv1 filesystem..."));

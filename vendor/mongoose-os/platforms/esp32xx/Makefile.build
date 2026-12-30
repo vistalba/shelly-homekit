@@ -37,6 +37,8 @@ MGOS_DEBUG_UART ?= 0
 MGOS_ROOT_DEVTAB ?=
 MGOS_ROOT_FS_TYPE ?= LFS
 MGOS_ROOT_FS_SIZE ?= 262144
+# Can be smaller than the partition, for devices with different partition tables.
+MGOS_ROOT_FS_IMAGE_SIZE ?= $(MGOS_ROOT_FS_SIZE)
 
 export IDF_TARGET = $(APP_PLATFORM)
 
@@ -201,7 +203,7 @@ FW_PARTS = boot:type=boot,addr=$(BOOTLOADER_OFFSET),src=$(BOOTLOADER_BIN),encryp
            otadata:type=otadata,ptn=otadata,src=$(MGOS_ESP32XX_PATH)/otadata.bin,encrypt=true \
            nvs:type=nvs,ptn=nvs,size=$(NVS_SIZE),fill=0xff,encrypt=false \
            app:type=app,ptn=app_0,src=$(APP_BIN),encrypt=true \
-           fs:type=fs,ptn=fs_0,src=$(FS_IMG),fs_size=$(MGOS_ROOT_FS_SIZE),encrypt=$(FS_PART_ENCR_FLAG_JSON) \
+           fs:type=fs,ptn=fs_0,src=$(FS_IMG),fs_size=$(MGOS_ROOT_FS_IMAGE_SIZE),encrypt=$(FS_PART_ENCR_FLAG_JSON) \
            $(APP_EXTRA_FW_PARTS)
 
 include $(MGOS_PATH)/tools/mk/mgos_fw_meta.mk
@@ -237,7 +239,7 @@ app-bin-check: $(APP_BIN)
 $(FW_MANIFEST): app-bin-check $(BOOTLOADER_BIN) $(PARTITION_TABLE_BIN) $(FS_IMG) $(MKFS)
 
 $(FS_IMG): $(MKFS) $(APP_FS_DIRS) $(FS_FILES)
-	$(call mkfs,$(MGOS_ROOT_FS_SIZE),$(MGOS_ROOT_FS_OPTS))
+	$(call mkfs,$(MGOS_ROOT_FS_IMAGE_SIZE),$(MGOS_ROOT_FS_OPTS))
 
 # Lib targets, used in lib builds.
 $(BUILD_DIR)/lib.a $(BUILD_DIR)/moslib/libmoslib.a: cmake-out
