@@ -146,11 +146,10 @@ async def main():
     if STOCK:
         pos = len(log())
         check("stock firmware accepted", update(STOCK))
-        await wait_for(lambda: "Shelly OS loader" in log()[pos:] or "Booting app" in log()[pos:], 30, "loader")
-        await asyncio.sleep(8)
-        tail = log()[pos:]
-        print("\n".join(l for l in tail.splitlines() if re.search(r"BS\d|Booting|shos|Plus2PM|ESP-IDF|1\.7", l))[:3000])
-        check("stock firmware started", re.search(r"shos_|Plus2PM 1\.|App version: +1\.", tail) is not None)
+        # It starts and imports our settings. It won't get further, there is no WiFi.
+        await wait_for(lambda: re.search(r"Plus2PM 1\.\d+\.\d+ ", log()[pos:]), 90, "stock firmware")
+        await wait_for(lambda: "Copying /old/" in log()[pos:], 90, "import of settings")
+        check("stock firmware started", True)
     await p.close()
     await browser.async_cancel()
     await azc.async_close()

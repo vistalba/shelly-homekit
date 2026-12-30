@@ -101,7 +101,10 @@ jobs:
           mkdir out
           find in -name '*.zip' -exec cp {} out/ \;
           (cd out && sha256sum *.zip > SHA256SUMS)
-          gh release create "$GITHUB_REF_NAME" out/* --title "$GITHUB_REF_NAME" --generate-notes
+          # Text of the annotated tag is used as release notes. Checkout only gets the commit.
+          git fetch -f origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          gh release create "$GITHUB_REF_NAME" out/* --title "$GITHUB_REF_NAME" --notes-from-tag \
+            ${{ contains(github.ref_name, '-') && '--prerelease' || '' }}
       # Pre-releases, such as 2.18.0-beta1, are only for manual installation.
       - name: Offer the update to devices
         if: ${{ !contains(github.ref_name, '-') }}
