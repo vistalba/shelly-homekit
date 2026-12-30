@@ -101,6 +101,21 @@ static void rpc_fs_list_ext_handler(struct mg_rpc_request_info *ri,
 }
 #endif /* MG_ENABLE_DIRECTORY_LISTING */
 
+/*
+ * Files with passwords (configuration and users) and keys (HomeKit).
+ * On all the file systems: old one is available after an update.
+ */
+static bool is_secret_file(const char *path) {
+  const char *p = strrchr(path, '/');
+  const char *name = (p != NULL ? p + 1 : path);
+  const size_t len = strlen(name);
+  return ((strncmp(name, "conf", 4) == 0 && len > 5 &&
+           strcmp(name + len - 5, ".json") == 0) ||
+          strncmp(name, "kvs.json", 8) == 0 ||
+          strncmp(name, "passwd", 6) == 0 ||
+          strcmp(name, "tmp") == 0 /* Config that is being saved. */);
+}
+
 static void rpc_fs_get_handler(struct mg_rpc_request_info *ri, void *cb_arg,
                                struct mg_rpc_frame_info *fi,
                                struct mg_str args) {
@@ -121,6 +136,12 @@ static void rpc_fs_get_handler(struct mg_rpc_request_info *ri, void *cb_arg,
 
   if (offset < 0) {
     mg_rpc_send_errorf(ri, 400, "illegal offset");
+    ri = NULL;
+    goto clean;
+  }
+
+  if (is_secret_file(filename)) {
+    mg_rpc_send_errorf(ri, 403, "file is secret");
     ri = NULL;
     goto clean;
   }
@@ -322,6 +343,8 @@ static void rpc_fs_rename_handler(struct mg_rpc_request_info *ri, void *cb_arg,
   json_scanf(args.p, args.len, ri->args_fmt, &src, &dst);
   if (src == NULL || dst == NULL) {
     mg_rpc_send_errorf(ri, 400, "src and dst are required");
+  } else if (is_secret_file(src)) {
+    mg_rpc_send_errorf(ri, 403, "file is secret");
   } else if (rename(src, dst) != 0) {
     mg_rpc_send_errorf(ri, 500, "rename failed");
   } else {

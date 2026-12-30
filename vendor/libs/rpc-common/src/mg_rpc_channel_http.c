@@ -31,10 +31,8 @@
 #include "mgos_http_util.h"
 #include "mgos_sys_config.h"
 
-static const char *s_headers =
-    "Content-Type: application/json\r\n"
-    "Access-Control-Allow-Origin: *\r\n"
-    "Access-Control-Allow-Headers: *\r\n";
+#define MAX_HEADERS_SIZE 400
+#define MAX_ORIGIN_LEN 128
 
 struct mg_rpc_channel_http_data {
   struct mg_mgr *mgr;
@@ -44,6 +42,7 @@ struct mg_rpc_channel_http_data {
   struct mg_rpc_channel *ch;
   const char *default_auth_domain;
   const char *default_auth_file;
+  char *origin; /* Web site that sent the request, if any. */
   unsigned is_keep_alive : 1;
   unsigned is_rest : 1;
   unsigned is_open : 1;
@@ -54,12 +53,26 @@ struct mg_rpc_channel_http_data {
 SLIST_HEAD(s_http_chd, mg_rpc_channel_http_data)
 s_http_chd = SLIST_HEAD_INITIALIZER(&s_http_chd);
 
-static void send_head(struct mg_connection *nc, int code, bool keep_alive,
+static void get_headers(const struct mg_rpc_channel_http_data *chd, char *buf,
+                        size_t size) {
+  int n = snprintf(buf, size, "Content-Type: application/json\r\n");
+  if (chd->origin == NULL) return;
+  /* HTTP server only lets requests from allowed origins through. */
+  snprintf(buf + n, size - n,
+           "Access-Control-Allow-Origin: %s\r\n"
+           "Access-Control-Allow-Headers: *\r\n"
+           "Vary: Origin\r\n",
+           chd->origin);
+}
+
+static void send_head(const struct mg_rpc_channel_http_data *chd, int code,
                       long content_len) {
-  char headers[200];
-  snprintf(headers, sizeof(headers), "%sConnection: %s\r\n", s_headers,
-           (keep_alive ? "keep-alive" : "close"));
-  mgos_http_send_head(nc, code, headers, content_len);
+  char headers[MAX_HEADERS_SIZE];
+  get_headers(chd, headers, sizeof(headers));
+  const size_t n = strlen(headers);
+  snprintf(headers + n, sizeof(headers) - n, "Connection: %s\r\n",
+           (chd->is_keep_alive ? "keep-alive" : "close"));
+  mgos_http_send_head(chd->nc, code, headers, content_len);
 }
 
 static void ch_closed(void *arg) {
@@ -144,10 +157,12 @@ static void mg_rpc_channel_http_send_not_authorized(struct mg_rpc_channel *ch,
 
   if (!nc_is_valid(ch)) return;
 
+  char headers[MAX_HEADERS_SIZE];
+  get_headers(chd, headers, sizeof(headers));
   /* We send a response, the channel is no more. */
   mgos_http_send_auth_request(
       chd->nc, auth_domain,
-      (enum mg_auth_algo) mgos_sys_config_get_rpc_auth_algo(), s_headers);
+      (enum mg_auth_algo) mgos_sys_config_get_rpc_auth_algo(), headers);
   chd->nc = NULL;
   close_ch(ch);
 }
@@ -177,6 +192,7 @@ static void mg_rpc_channel_http_frame_sent(void *arg) {
 static void mg_rpc_channel_http_ch_destroy(struct mg_rpc_channel *ch) {
   struct mg_rpc_channel_http_data *chd = ch->channel_data;
   SLIST_REMOVE(&s_http_chd, chd, mg_rpc_channel_http_data, next);
+  free(chd->origin);
   memset(chd, 0, sizeof(*chd));
   memset(ch, 0, sizeof(*ch));
   free(chd);
@@ -208,7 +224,7 @@ static bool mg_rpc_channel_http_send_frame(struct mg_rpc_channel *ch,
   } else {
     body = f;
   }
-  send_head(nc, code, chd->is_keep_alive, body.len + 2);
+  send_head(chd, code, body.len + 2);
   mg_send(nc, body.p, body.len);
   mg_send(nc, "\r\n", 2);
   mgos_http_response_done(nc, !chd->is_keep_alive /* close */);
@@ -233,6 +249,12 @@ static void ch_start_request(struct mg_rpc_channel_http_data *chd,
   chd->hm = hm;
   chd->is_rest = is_rest;
   chd->is_keep_alive = mgos_http_header_is(hm, "Connection", "keep-alive");
+  const struct mg7_str *origin = mg_http_get_header(hm, "Origin");
+  free(chd->origin);
+  chd->origin = NULL;
+  if (origin != NULL && origin->len > 0 && origin->len <= MAX_ORIGIN_LEN) {
+    chd->origin = (char *) mg_strdup_nul(mgos_str(*origin)).p;
+  }
 }
 
 /* Note: channel is always destroyed asynchronously, chd is still valid. */
@@ -266,7 +288,7 @@ void mg_rpc_channel_http_recd_parsed_frame(struct mg_connection *nc,
   const struct mg_str http_method = mgos_str(hm->method);
   if (mg_vcasecmp(&http_method, "OPTIONS") == 0) {
     // CORS check.
-    send_head(nc, 200, chd->is_keep_alive, 0);
+    send_head(chd, 200, 0);
     mgos_http_response_done(nc, !chd->is_keep_alive /* close */);
     ch_request_handled(chd);
     if (!chd->is_keep_alive) {

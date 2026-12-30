@@ -57,5 +57,8 @@ CONFIG_MBEDTLS_CCM_C=y
 CONFIG_MBEDTLS_CMAC_C=y
 CONFIG_MBEDTLS_NIST_KW_C=y
 
+# Restart instead of continuing with an overwritten stack.
+CONFIG_COMPILER_STACK_CHECK_MODE_NORM=y
+
 # App-specific settings below.
 #

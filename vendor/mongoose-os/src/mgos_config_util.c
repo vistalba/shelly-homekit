@@ -263,10 +263,20 @@ struct emit_ctx {
   const void *base;
   int offset_adj;
   bool pretty;
+  bool skip_secrets;
   struct mbuf *out;
   mgos_conf_emit_cb_t cb;
   void *cb_param;
 };
+
+bool mgos_conf_is_secret(const struct mgos_conf_entry *e) {
+  static const char *const keys[] = {"pass", "salt", "verifier", "mfi_token"};
+  if (e->type != CONF_TYPE_STRING) return false;
+  for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+    if (strcmp(e->key, keys[i]) == 0) return true;
+  }
+  return false;
+}
 
 static void mgos_emit_indent(struct mbuf *m, int n) {
   mbuf_append(m, "\n", 1);
@@ -372,7 +382,8 @@ static void mgos_conf_emit_obj(struct emit_ctx *ctx,
   int i;
   for (i = 0; i < num_entries;) {
     const struct mgos_conf_entry *e = schema + i;
-    if (mgos_conf_value_eq(ctx->cfg, ctx->base, e, ctx->offset_adj)) {
+    if (mgos_conf_value_eq(ctx->cfg, ctx->base, e, ctx->offset_adj) ||
+        (ctx->skip_secrets && mgos_conf_is_secret(e))) {
       i++;
       if (e->type == CONF_TYPE_OBJECT) {
         i += e->num_desc;
@@ -413,6 +424,16 @@ void mgos_conf_emit_cb(const void *cfg, const void *base,
   mgos_conf_emit_entry(&ctx, schema, 0);
   if (cb != NULL) cb(out, cb_param);
   if (out == &m) mbuf_free(out);
+}
+
+void mgos_conf_emit_public(const void *cfg,
+                           const struct mgos_conf_entry *schema,
+                           struct mbuf *out) {
+  struct emit_ctx ctx = {.cfg = cfg,
+                         .offset_adj = schema->offset,
+                         .skip_secrets = true,
+                         .out = out};
+  mgos_conf_emit_entry(&ctx, schema, 0);
 }
 
 static void mgos_conf_emit_f_cb(struct mbuf *data, void *param) {

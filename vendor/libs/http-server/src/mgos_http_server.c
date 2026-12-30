@@ -17,6 +17,7 @@
 
 #include "mgos_http_server.h"
 
+#include <ctype.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -93,6 +94,127 @@ static bool check_auth(struct mg_connection *c, struct mg_http_message *hm,
   mgos_http_send_auth_request(c, ep->opts.auth_domain, ep->opts.auth_algo,
                               NULL);
   return false;
+}
+
+/*
+ * Protection from web sites that user has open in the browser. They can send
+ * requests to devices in the local network.
+ */
+
+static struct mg_str get_header(struct mg_http_message *hm, const char *name) {
+  const struct mg7_str *h = mg_http_get_header(hm, name);
+  return (h != NULL ? mgos_str(*h) : mg_mk_str_n(NULL, 0));
+}
+
+static bool has_suffix(struct mg_str s, struct mg_str suffix) {
+  if (s.len <= suffix.len) return false;
+  return mg_strcasecmp(mg_mk_str_n(s.p + s.len - suffix.len, suffix.len),
+                       suffix) == 0;
+}
+
+/* http://host:port/path -> host:port */
+static struct mg_str get_url_host(struct mg_str url) {
+  const char *p = mg_strstr(url, mg_mk_str("://"));
+  if (p == NULL) return mg_mk_str_n(NULL, 0);
+  p += 3;
+  struct mg_str res = mg_mk_str_n(p, url.p + url.len - p);
+  p = mg_strchr(res, '/');
+  if (p != NULL) res.len = p - res.p;
+  return res;
+}
+
+static struct mg_str strip_port(struct mg_str host) {
+  size_t i = host.len;
+  while (i > 0 && isdigit((unsigned char) host.p[i - 1])) i--;
+  if (i > 0 && host.p[i - 1] == ':') host.len = i - 1;
+  if (host.len > 0 && host.p[host.len - 1] == '.') host.len--;
+  return host;
+}
+
+static bool is_configured_host(struct mg_str host) {
+  struct mg_str list = mg_mk_str(mgos_sys_config_get_http_allowed_hosts()), e;
+  if (host.len == 0) return false;
+  while ((list = mg_next_comma_list_entry_n(list, &e, NULL)).p != NULL) {
+    e = mg_strstrip(e);
+    if (e.len > 2 && e.p[0] == '*' && e.p[1] == '.') {
+      if (has_suffix(host, mg_mk_str_n(e.p + 1, e.len - 1))) return true;
+    } else if (mg_strcasecmp(host, e) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/*
+ * Names that only exist in local networks. Owner of any other name can make
+ * it point to our address and thus make browser think that their web site and
+ * this device are the same ("DNS rebinding").
+ */
+static bool is_local_host(struct mg_str host) {
+  static const char *const suffixes[] = {
+      ".local", ".lan",  ".home",      ".home.arpa", ".internal",
+      ".intra", ".corp", ".localdomain", ".private", ".fritz.box",
+  };
+  if (host.len == 0 || host.p[0] == '[') return true; /* None or IPv6 */
+  if (mg_strchr(host, '.') == NULL) return true;
+  size_t i = 0;
+  while (i < host.len &&
+         (host.p[i] == '.' || isdigit((unsigned char) host.p[i]))) {
+    i++;
+  }
+  if (i == host.len) return true; /* IPv4 */
+  for (i = 0; i < ARRAY_SIZE(suffixes); i++) {
+    if (has_suffix(host, mg_mk_str(suffixes[i]))) return true;
+  }
+  return false;
+}
+
+/* Does this GET request do something, other than returning information? */
+static bool is_action(struct mg_str uri) {
+  static const char *const safe[] = {"Get", "List", "Ping", "Describe",
+                                     "Status"};
+  if (mg_str_starts_with(uri, mg_mk_str("/update/"))) return true;
+  if (!mg_str_starts_with(uri, mg_mk_str("/rpc/"))) return false;
+  const char *p = uri.p + uri.len;
+  while (p[-1] != '.' && p[-1] != '/') p--;
+  const struct mg_str method = mg_mk_str_n(p, uri.p + uri.len - p);
+  for (size_t i = 0; i < ARRAY_SIZE(safe); i++) {
+    if (mg_str_starts_with(method, mg_mk_str(safe[i]))) return false;
+  }
+  return true;
+}
+
+/* Returns NULL if request is ok or an explanation if it is not. */
+static const char *check_source(struct mg_http_message *hm) {
+  const struct mg_str host = get_header(hm, "Host");
+  const struct mg_str origin = get_header(hm, "Origin");
+  const struct mg_str method = mgos_str(hm->method);
+  if (origin.len > 0) {
+    /* Always present in WebSocket and cross-origin POST requests. */
+    const struct mg_str oh = get_url_host(origin);
+    if (is_configured_host(strip_port(oh))) return NULL;
+    if (oh.len == 0 || mg_strcasecmp(oh, host) != 0) {
+      return "Requests from other web sites are not allowed";
+    }
+  } else if (mg_vcasecmp(&method, "GET") == 0 && is_action(mgos_str(hm->uri)) &&
+             mg_str_starts_with(get_header(hm, "User-Agent"),
+                                mg_mk_str("Mozilla/"))) {
+    /*
+     * Browsers do not say where a link, an image, etc. come from except here,
+     * and web sites can turn that off too.
+     */
+    const struct mg_str rh = get_url_host(get_header(hm, "Referer"));
+    if (rh.len == 0 || (mg_strcasecmp(rh, host) != 0 &&
+                        !is_configured_host(strip_port(rh)))) {
+      return "Not allowed as a link, use POST";
+    }
+  }
+  /* With a password there is no need to be strict about names. */
+  if (!mgos_conf_str_empty(mgos_sys_config_get_http_auth_file())) return NULL;
+  const struct mg_str hn = strip_port(host);
+  if (is_local_host(hn) || is_configured_host(hn)) return NULL;
+  return "Unknown host name. Use IP address of the device, set a password or "
+         "add the name to http.allowed_hosts";
 }
 
 /*
@@ -367,9 +489,9 @@ static size_t get_remaining(const struct mg_connection *c,
 
 /* Rejects a request without processing the rest of it. */
 static void reject(struct mg_connection *c, struct mg_http_message *hm,
-                   int code) {
+                   int code, const char *msg) {
   const size_t remaining = get_remaining(c, hm);
-  mgos_http_send_error(c, code, NULL);
+  mgos_http_send_error(c, code, msg);
   /* This also makes Mongoose stop processing. */
   discard_request(c, remaining);
 }
@@ -393,6 +515,12 @@ static void handle_headers(struct mg_connection *c,
   const struct mg_str ct =
       (cth != NULL ? mgos_str(*cth) : mg_mk_str_n(NULL, 0));
   const struct mg_str uri = mgos_str(hm->uri);
+  const char *msg = check_source(hm);
+  if (msg != NULL) {
+    LOG(LL_ERROR, ("%p %.*s %s", c, (int) uri.len, uri.p, msg));
+    reject(c, hm, 403, msg);
+    return;
+  }
   if (ct.len < sizeof(mpfd) - 1 ||
       mg_ncasecmp(ct.p, mpfd, sizeof(mpfd) - 1) != 0) {
     /* If length is not specified, body.len is set to maximum. */
@@ -400,13 +528,13 @@ static void handle_headers(struct mg_connection *c,
         hm->body.len > MGOS_HTTP_MAX_REQUEST_SIZE) {
       LOG(LL_ERROR, ("%p %.*s Request too long (%lu)", c, (int) uri.len, uri.p,
                      (unsigned long) hm->body.len));
-      reject(c, hm, 413);
+      reject(c, hm, 413, NULL);
     }
     return;
   }
   const struct endpoint *ep = find_endpoint(uri);
   if (ep == NULL || !ep->opts.multipart) {
-    reject(c, hm, 404);
+    reject(c, hm, 404, NULL);
     return;
   }
   LOG(LL_INFO, ("%p %.*s %.*s", c, (int) hm->method.len, hm->method.buf,
@@ -418,7 +546,7 @@ static void handle_headers(struct mg_connection *c,
   }
   struct mp_ctx *ctx = mp_create(ct);
   if (ctx == NULL) {
-    reject(c, hm, 400);
+    reject(c, hm, 400, NULL);
     return;
   }
   ctx->remaining = remaining;

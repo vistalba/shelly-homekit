@@ -30,6 +30,61 @@ async def ws():
         big='x'*3000
         await w.send(json.dumps({'id':99,'method':'Shelly.SetConfig','params':{'id':-1,'type':-1,'config':{'name':big}}})); print((await asyncio.wait_for(w.recv(),20))[:150])
 asyncio.run(ws()); ck('ws rpc',True)
+# Requests from web sites.
+HOST=B.split('://')[1]; UA={'User-Agent':'Mozilla/5.0 (X11; Linux x86_64)'}; EVIL='http://evil.example'
+def req(method, path, **h):
+    r=requests.request(method, B+path, data=b'{}' if method=='POST' else None, headers={k.replace('_','-'):v for k,v in h.items()}, timeout=20)
+    return r.status_code, r.headers.get('Access-Control-Allow-Origin'), r.text
+def source(name, want, method, path, **h):
+    r=req(method, path, **h); ck(f'source: {name}', r[0]==want, r); return r
+def ws_source(origin):
+    async def f():
+        try:
+            async with websockets.connect(B.replace('http','ws',1)+'/rpc', origin=origin) as w:
+                await w.send('{"id":1,"method":"Shelly.GetInfo"}'); return 'result' in await asyncio.wait_for(w.recv(),20)
+        except websockets.exceptions.InvalidStatus as e: return e.response.status_code
+    return asyncio.run(f())
+r=source('own page',200,'POST','/rpc/Shelly.GetInfoExt',Origin=f'http://{HOST}',**UA)
+source('other site',403,'POST','/rpc/Shelly.GetInfoExt',Origin=EVIL)
+source('hidden site',403,'POST','/rpc/Shelly.GetInfoExt',Origin='null')
+source('other port',403,'POST','/rpc/Shelly.GetInfoExt',Origin=f'http://{HOST.split(":")[0]}:1234')
+r=source('preflight',403,'OPTIONS','/rpc/Shelly.GetInfoExt',Origin=EVIL); ck('no CORS headers',r[1] is None,r)
+r=source('no origin',200,'POST','/rpc/Shelly.GetInfoExt'); ck('no CORS headers w/o origin',r[1] is None,r)
+r=requests.post(f'{B}/update',files={'f':('x.zip',b'not a zip'*300)},headers={'Origin':EVIL}); ck('source: update',r.status_code==403,(r.status_code,r.text))
+source('link to action',403,'GET','/rpc/Sys.Reboot',**UA)
+source('link to action, other site',403,'GET','/rpc/Sys.Reboot',Referer=EVIL+'/x',**UA)
+source('link to revert',403,'GET','/update/revert',**UA)
+source('link to information',200,'GET','/rpc/Shelly.GetInfoExt',**UA)
+source('action from own page',200,'GET','/rpc/RPC.Ping',Referer=B+'/',**UA)
+source('action from own page 2',200,'GET','/rpc/Sys.SetDebug',Referer=B+'/',**UA)
+source('action from a script',200,'GET','/rpc/Sys.SetDebug')
+source('page',200,'GET','/',**UA)
+ck('source: own WebSocket',ws_source(f'http://{HOST}') is True); ck('source: WebSocket',ws_source(EVIL)==403)
+for h in ('shelly1','shelly1.local','Shelly1.LOCAL:80','garage.fritz.box','10.0.0.1:81','[fe80::1]:80','x.home.arpa'):
+    source(f'host {h}',200,'POST','/rpc/Shelly.GetInfoExt',Host=h)
+for h in ('evil.example','evil.example:80','10.0.0.1.evil.example','local.evil.example','evillocal.example.','1.2.3.4x.com'):
+    source(f'host {h}',403,'POST','/rpc/Shelly.GetInfoExt',Host=h)
+# Several requests in one connection.
+se=requests.Session(); ck('keepalive, then other site',se.get(B+'/').ok and se.post(f'{B}/rpc/Shelly.GetInfo',data=b'{}',headers={'Origin':EVIL}).status_code==403)
+s,r=rpc('Config.Set',{'config':{'http':{'allowed_hosts':'dash.example, *.my.example'}}}); ck('set allowed hosts',s==200,(s,r))
+r=source('allowed site',200,'POST','/rpc/Shelly.GetInfoExt',Origin='https://dash.example:8123'); ck('CORS header',r[1]=='https://dash.example:8123',r)
+source('allowed preflight',200,'OPTIONS','/rpc/Shelly.GetInfoExt',Origin='https://a.my.example')
+source('allowed host',200,'POST','/rpc/Shelly.GetInfoExt',Host='s1.my.example')
+source('allowed proxy',200,'POST','/rpc/Shelly.GetInfoExt',Host='10.1.1.1',Origin='https://s1.my.example')
+source('not allowed host',403,'POST','/rpc/Shelly.GetInfoExt',Host='xmy.example')
+source('not allowed site',403,'POST','/rpc/Shelly.GetInfoExt',Origin='https://notdash.example')
+rpc('Config.Set',{'config':{'http':{'allowed_hosts':''}}}); source('not allowed anymore',403,'POST','/rpc/Shelly.GetInfoExt',Origin='https://dash.example')
+# Passwords and keys.
+rpc('Config.Set',{'config':{'hap':{'salt':'SECRET1','verifier':'SECRET2'}}})
+s,r=rpc('Config.Get'); ck('Config.Get',s==200 and 'http' in r and 'setup_id' in r['hap'],(s,r)); ck('no secrets in Config.Get',not any(x in json.dumps(r) for x in ('SECRET','"pass"')),r)
+s,r=rpc('Config.Get',{'key':'hap.salt'}); ck('Config.Get of a secret',s==403,(s,r))
+s,r=rpc('Config.Get',{'key':'device.id'}); ck('Config.Get of a value',s==200 and r,(s,r))
+rpc('Config.Set',{'config':{'hap':{'salt':'','verifier':''}}})
+files=rpc('FS.List')[1]; ck('FS.List','kvs.json' in files,files)
+for f in ('kvs.json','/kvs.json','conf0.json','conf9.json','passwd256','/old/conf9.json'):
+    s,r=rpc('FS.Get',{'filename':f}); ck(f'FS.Get {f}',s==403,(s,r))
+s,r=rpc('FS.Rename',{'src':'kvs.json','dst':'x.txt'}); ck('FS.Rename of a secret',s==403,(s,r))
+s,r=rpc('FS.Get',{'filename':'favicon.ico.gz'}); ck('FS.Get',s==200 and r['data'],(s,str(r)[:99]))
 realm=rpc('Shelly.GetInfo')[1]['device_id']
 h=hashlib.sha256(f'admin:{realm}:pw'.encode()).hexdigest()
 s,r=rpc('Shelly.SetAuth',{'user':'admin','realm':realm,'ha1':h}); ck('SetAuth',s==200,(s,r)); print(s,r)
@@ -38,6 +93,8 @@ r=requests.get(f'{B}/'); print('index w/ auth on:',r.status_code)
 s,r=rpc('Shelly.GetInfoExt',auth=HTTPDigestAuth('admin','pw')); ck('auth ok',s==200,(s,r))
 s,r=rpc('Shelly.GetInfoExt',auth=HTTPDigestAuth('admin','bad')); ck('auth bad',s==401,(s,r))
 r=requests.post(f'{B}/update',files={'f':b'x'}); ck('update needs auth',r.status_code==401,r.status_code)
+source('any host name with a password',401,'POST','/rpc/Shelly.GetInfoExt',Host='shelly.example.com')
+source('other site with a password',403,'POST','/rpc/Shelly.GetInfoExt',Origin=EVIL)
 s,r=rpc('Shelly.SetAuth',{'user':'admin','realm':realm,'ha1':''},auth=HTTPDigestAuth('admin','pw')); print(s,r)
 s,r=rpc('Shelly.GetInfoExt'); ck('auth off',s==200,(s,r))
 r=requests.post(f'{B}/update',files={'f':('x.zip',b'not a zip'*300)}); print('bad update',r.status_code,r.text)

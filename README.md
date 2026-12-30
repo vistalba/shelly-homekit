@@ -126,6 +126,18 @@ kept. From then on the device finds new versions by itself.
 Use "Revert to Stock" in the web interface: "From Shelly" installs the latest version, "From mirror" a copy that can be
 older.
 
+### Access to the web interface
+
+Set a password in the web interface, without it anyone in your network can control the device.
+
+Requests from other web sites that you have open in the browser are rejected. Without a password the device can only be accessed by its IP address, a name without dots or a name in a local domain (`.local`, `.lan`, `.home`, `.home.arpa`, `.internal`, `.intra`, `.corp`, `.localdomain`, `.private`, `.fritz.box`). To allow other names of the device, e.g. those of a reverse proxy, or a dashboard on another web site:
+
+```
+curl http://192.168.1.10/rpc/Config.Set -d '{"config": {"http": {"allowed_hosts": "dashboard.example.com,*.home.example.com"}}}'
+```
+
+With a password add `--digest -u admin`. Scripts and home automation servers do not need this.
+
 ## Documentation
 
 See our [Wiki](https://github.com/mongoose-os-apps/shelly-homekit/wiki).

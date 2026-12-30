@@ -135,6 +135,18 @@ void mgos_conf_emit_cb(const void *cfg, const void *base,
                        void *cb_param);
 
 /*
+ * Returns true if this is a password or a key and must not be shown.
+ */
+bool mgos_conf_is_secret(const struct mgos_conf_entry *e);
+
+/*
+ * Emits config without passwords and keys.
+ */
+void mgos_conf_emit_public(const void *cfg,
+                           const struct mgos_conf_entry *schema,
+                           struct mbuf *out);
+
+/*
  * Like mgos_conf_emit_cb, but instead of writing the output in the provided
  * mbuf and/or calling user-provided callback, it writes the result into the
  * file with the given name `fname`.
