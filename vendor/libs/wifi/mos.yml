@@ -188,9 +188,6 @@ conds:
         - ["wifi.sta_params.roaming.rssi_threshold", "i", -70, {title: "Find better AP if RSSI falls below this value"}]
         - ["wifi.sta_params.roaming.rssi_hysteresis", "i", 5, {title: "Move to new AP if its RSSI is better than current by this number"}]
 
-cdefs:
-  MG_ENABLE_DNS_SERVER: 1
-
 tags:
   - c
   - net

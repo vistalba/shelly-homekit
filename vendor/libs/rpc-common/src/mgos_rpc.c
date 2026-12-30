@@ -87,68 +87,62 @@ struct mg_rpc_cfg *mgos_rpc_cfg_from_sys(const struct mgos_config *scfg) {
 #if defined(MGOS_HAVE_HTTP_SERVER) && MGOS_ENABLE_RPC_CHANNEL_HTTP
 static void mgos_rpc_http_handler(struct mg_connection *nc, int ev,
                                   void *ev_data, void *user_data) {
+  if (ev != MG_EV_HTTP_MSG) return;
   const char *auth_file = mgos_sys_config_get_rpc_auth_file();
   const char *auth_domain = mgos_sys_config_get_rpc_auth_domain();
-  if (ev == MG_EV_HTTP_REQUEST) {
-    /* Create and add the channel to mg_rpc */
-    bool is_new = false;
-    struct mg_rpc_channel *ch =
-        mg_rpc_channel_http(nc, auth_domain, auth_file, &is_new);
-    struct http_message *hm = (struct http_message *) ev_data;
-    size_t prefix_len = sizeof(MGOS_RPC_HTTP_URI_PREFIX) - 1;
-    if (ch == NULL) {
-      mg_http_send_error(nc, 500, "Failed to create channel");
+  struct mg_http_message *hm = (struct mg_http_message *) ev_data;
+
+  if (mgos_http_header_is(hm, "Upgrade", "websocket")) {
+#ifdef MGOS_HAVE_RPC_WS
+    if (mgos_sys_config_get_rpc_ws_enable()) {
+      struct mg_str user = MG_NULL_STR;
+      if (!mgos_http_is_authorized(
+              hm, auth_domain, auth_file,
+              (enum mg_auth_algo) mgos_sys_config_get_rpc_auth_algo(), &user)) {
+        /* Not an error: requests can be authenticated individually. */
+        user = mg_mk_str_n(NULL, 0);
+      }
+      mg_ws_upgrade(nc, hm, NULL);
+      if (!nc->is_websocket) return; /* Error response has been sent. */
+      struct mg_rpc_channel *ch = mg_rpc_channel_ws_in(nc, user);
+      if (ch != NULL) {
+        mg_rpc_add_channel(mgos_rpc_get_global(), mg_mk_str(""), ch);
+        ch->ev_handler(ch, MG_RPC_CHANNEL_OPEN, NULL);
+      } else {
+        nc->is_closing = 1;
+      }
       return;
     }
-    if (is_new) {
-      mg_rpc_add_channel(mgos_rpc_get_global(), mg_mk_str(""), ch);
-    }
+#endif
+    mgos_http_send_error(nc, 503, "WS is disabled");
+    return;
+  }
 
-    /*
-     * Handle the request. If there is method name after /rpc,
-     * then body is only args.
-     * If there isn't, then body is entire frame.
-     */
-    if (hm->uri.len - prefix_len > 1) {
-      struct mg_str method = mg_mk_str_n(hm->uri.p + prefix_len + 1 /* / */,
-                                         hm->uri.len - prefix_len - 1);
-      mg_rpc_channel_http_recd_parsed_frame(nc, hm, ch, method, hm->body);
-    } else {
-      mg_rpc_channel_http_recd_frame(nc, hm, ch, hm->body);
-    }
-  } else if (ev == MG_EV_WEBSOCKET_HANDSHAKE_REQUEST) {
-/* Allow handshake to proceed */
-#ifdef MGOS_HAVE_RPC_WS
-    if (!mgos_sys_config_get_rpc_ws_enable())
-#endif
-    {
-      mg_http_send_error(nc, 503, "WS is disabled");
-    }
-#ifdef MGOS_HAVE_RPC_WS
-  } else if (ev == MG_EV_WEBSOCKET_HANDSHAKE_DONE) {
-    char buf[50];
-    char *user = NULL;
-    struct http_message *hm = (struct http_message *) ev_data;
-    if (auth_domain != NULL && auth_file != NULL &&
-        mg_http_is_authorized(hm, hm->uri, auth_domain, auth_file,
-                              MG_AUTH_FLAG_IS_GLOBAL_PASS_FILE)) {
-      struct mg_str *hdr = mg_get_http_header(hm, "Authorization");
-      if (hdr != NULL) {
-        user = buf;
-        if (mg_http_parse_header2(hdr, "username", &user, sizeof(buf)) == 0) {
-          user = NULL;
-        }
-      }
-    }
-    struct mg_rpc_channel *ch = mg_rpc_channel_ws_in(nc, mg_mk_str(user));
-    if (ch != NULL) {
-      mg_rpc_add_channel(mgos_rpc_get_global(), mg_mk_str(""), ch);
-      ch->ev_handler(ch, MG_RPC_CHANNEL_OPEN, NULL);
-    } else {
-      nc->flags |= MG_F_CLOSE_IMMEDIATELY;
-    }
-    if (user != buf) free(user);
-#endif
+  /* Create and add the channel to mg_rpc */
+  bool is_new = false;
+  struct mg_rpc_channel *ch =
+      mg_rpc_channel_http(nc, auth_domain, auth_file, &is_new);
+  const size_t prefix_len = sizeof(MGOS_RPC_HTTP_URI_PREFIX) - 1;
+  if (ch == NULL) {
+    mgos_http_send_error(nc, 500, "Failed to create channel");
+    return;
+  }
+  if (is_new) {
+    mg_rpc_add_channel(mgos_rpc_get_global(), mg_mk_str(""), ch);
+  }
+
+  /*
+   * Handle the request. If there is method name after /rpc,
+   * then body is only args.
+   * If there isn't, then body is entire frame.
+   */
+  const struct mg_str uri = mgos_str(hm->uri), body = mgos_str(hm->body);
+  if (uri.len > prefix_len + 1) {
+    struct mg_str method = mg_mk_str_n(uri.p + prefix_len + 1 /* / */,
+                                       uri.len - prefix_len - 1);
+    mg_rpc_channel_http_recd_parsed_frame(nc, hm, ch, method, body);
+  } else {
+    mg_rpc_channel_http_recd_frame(nc, hm, ch, body);
   }
 
   (void) user_data;
@@ -656,7 +650,7 @@ bool mgos_rpc_common_init(void) {
 
 #if defined(MGOS_HAVE_HTTP_SERVER) && MGOS_ENABLE_RPC_CHANNEL_HTTP
   if (mgos_sys_config_get_rpc_http_enable()) {
-    struct mg_http_endpoint_opts opts = {
+    struct mgos_http_endpoint_opts opts = {
         .auth_domain = NULL,
         .auth_file = NULL,
     };

@@ -17,6 +17,8 @@
 
 #include "mgos_file_logger.h"
 
+#include <dirent.h>
+
 #include "mgos.h"
 #ifdef MGOS_HAVE_RPC_COMMON
 #include "mgos_rpc.h"

@@ -24,6 +24,7 @@
 #include "common/queue.h"
 
 #include "mgos_mongoose.h"
+#include "mgos_mongoose_lwip.h"
 #include "mgos_net.h"
 #include "mgos_sys_config.h"
 
@@ -32,10 +33,11 @@
 #endif
 
 #define MDNS_MCAST_GROUP "224.0.0.251"
-#define MDNS_LISTENER_SPEC "udp://:5353"
+#define MDNS_PORT 5353
+#define MDNS_LISTENER_SPEC "udp://0.0.0.0:5353"
 
 struct mdns_handler {
-  mg_event_handler_t handler;
+  mgos_mdns_handler_t handler;
   void *ud;
   SLIST_ENTRY(mdns_handler) next;
 };
@@ -45,58 +47,39 @@ struct mdns_interface {
   bool connected;
   int if_instance;
   struct sockaddr_in local_ip4;
-  struct mbuf pending;
   SLIST_ENTRY(mdns_interface) next;
 };
 
-struct mg_connection *s_mdns_listener = NULL;
+static struct mg_connection *s_mdns_listener = NULL;
 
 SLIST_HEAD(mdns_handlers, mdns_handler) s_mdns_handlers;
 SLIST_HEAD(mdns_interfaces, mdns_interface) s_mdns_interfaces;
 
-static void sock_ev_handler(struct mg_connection *nc, int ev, void *ev_data,
-                            void *user_data) {
+static void sock_ev_handler(struct mg_connection *nc, int ev, void *ev_data) {
   switch (ev) {
-    case MG_DNS_MESSAGE: {
+    case MG_EV_READ: {
       struct mdns_handler *e = NULL;
-      // Hack: populated by mg_lwip_if.
-      uint32_t local_ip4 = (uint32_t)(uintptr_t) nc->priv_2;
-      if (local_ip4 == 0) {
-        LOG(LL_DEBUG, ("Local IP not populated!"));
-        return;
-      }
+      /* Address of the interface that message was received on. */
+      const uint32_t local_ip4 = nc->loc.addr.ip4;
       struct mdns_interface *mi = NULL;
       SLIST_FOREACH(mi, &s_mdns_interfaces, next) {
         if (mi->local_ip4.sin_addr.s_addr == local_ip4) break;
       }
-      if (mi == NULL) {
-        LOG(LL_ERROR, ("Interface not inited! addr %#x", (int) local_ip4));
-        return;
+      if (local_ip4 == 0 || mi == NULL) {
+        LOG(LL_DEBUG, ("Interface not inited! addr %#x", (int) local_ip4));
+        nc->recv.len = 0;
+        break;
       }
       struct mgos_mdns_message mm = {
           .if_type = mi->if_type,
           .if_instance = mi->if_instance,
           .local_ip4 = mi->local_ip4,
-          .dns_msg = (struct mg_dns_message *) ev_data,
+          .msg = mg_mk_str_n((const char *) nc->recv.buf, nc->recv.len),
       };
       SLIST_FOREACH(e, &s_mdns_handlers, next) {
         e->handler(nc, MGOS_EV_MDNS_MESSAGE, &mm, e->ud);
       }
-      break;
-    }
-    case MG_EV_SEND: {
-      if (nc != s_mdns_listener) break;
-      struct mdns_interface *mi = NULL;
-      SLIST_FOREACH(mi, &s_mdns_interfaces, next) {
-        if (mi->pending.len > 0) break;
-      }
-      if (mi == NULL) break;
-      struct mbuf *dst_buf = &nc->send_mbuf;
-      mbuf_free(dst_buf);
-      mbuf_move(&mi->pending, dst_buf);
-      LOG(LL_DEBUG, ("%d.%d %s advertisement %x", mi->if_type, mi->if_instance,
-                     "sent", (int) mi->local_ip4.sin_addr.s_addr));
-      nc->priv_2 = (void *) (uintptr_t) mi->local_ip4.sin_addr.s_addr;
+      nc->recv.len = 0;
       break;
     }
     case MG_EV_CLOSE: {
@@ -107,18 +90,25 @@ static void sock_ev_handler(struct mg_connection *nc, int ev, void *ev_data,
     }
   }
   (void) ev_data;
-  (void) user_data;
+}
+
+static void get_mcast_addr(struct mg_addr *a) {
+  memset(a, 0, sizeof(*a));
+  mg_aton(mgos_str7(mg_mk_str(MDNS_MCAST_GROUP)), a);
+  a->port = mg_htons(MDNS_PORT);
 }
 
 static void mdns_join_group(void) {
   if (mgos_sys_config_get_dns_sd_adv_only()) return;
   LOG(LL_DEBUG, ("Joining %s", MDNS_MCAST_GROUP));
-  if (!mgos_mdns_hal_join_group(MDNS_MCAST_GROUP)) {
+  struct mg_addr group;
+  get_mcast_addr(&group);
+  if (!mgos_mongoose_join_group(group.addr.ip4)) {
     LOG(LL_ERROR, ("Failed to join %s", MDNS_MCAST_GROUP));
   }
 }
 
-void mgos_mdns_add_handler(mg_event_handler_t handler, void *ud) {
+void mgos_mdns_add_handler(mgos_mdns_handler_t handler, void *ud) {
   struct mdns_handler *e = calloc(1, sizeof(*e));
   if (e == NULL) return;
   e->handler = handler;
@@ -126,28 +116,26 @@ void mgos_mdns_add_handler(mg_event_handler_t handler, void *ud) {
   SLIST_INSERT_HEAD(&s_mdns_handlers, e, next);
 }
 
-void mgos_mdns_remove_handler(mg_event_handler_t handler, void *ud) {
+void mgos_mdns_remove_handler(mgos_mdns_handler_t handler, void *ud) {
   struct mdns_handler *e;
   SLIST_FOREACH(e, &s_mdns_handlers, next) {
     if (e->handler == handler && e->ud == ud) {
       SLIST_REMOVE(&s_mdns_handlers, e, mdns_handler, next);
+      free(e);
       return;
     }
   }
 }
 
-struct mg_connection *get_listener(void) {
+static struct mg_connection *get_listener(void) {
   if (s_mdns_listener != NULL) return s_mdns_listener;
   struct mg_connection *lc =
-      mg_bind(mgos_get_mgr(), MDNS_LISTENER_SPEC, sock_ev_handler, NULL);
+      mg_listen(mgos_get_mgr(), MDNS_LISTENER_SPEC, sock_ev_handler, NULL);
   LOG(LL_INFO, ("Listening on %s... %p", MDNS_LISTENER_SPEC, lc));
   if (lc == NULL) {
     LOG(LL_ERROR, ("Failed to listen"));
     return NULL;
   }
-  mg_set_protocol_dns(lc);
-  // Hack: replace address with mcast, for outgoing advertisements.
-  inet_aton(MDNS_MCAST_GROUP, &lc->sa.sin.sin_addr);
   mdns_join_group();
   s_mdns_listener = lc;
   return lc;
@@ -192,11 +180,10 @@ static void notify_connected(struct mdns_interface *mi) {
       .if_type = mi->if_type,
       .if_instance = mi->if_instance,
       .local_ip4 = mi->local_ip4,
-      .dns_msg = NULL,
   };
   struct mdns_handler *e;
   SLIST_FOREACH(e, &s_mdns_handlers, next) {
-    e->handler(s_mdns_listener, MG_EV_CONNECT, &mm, e->ud);
+    e->handler(s_mdns_listener, MGOS_EV_MDNS_CONNECTED, &mm, e->ud);
   }
 }
 
@@ -255,7 +242,7 @@ static void mgos_mdns_net_ev_handler(int ev, void *evd, void *arg) {
 }
 
 bool mgos_mdns_advertise(enum mgos_net_if_type if_type, int if_instance,
-                         struct mbuf *mb) {
+                         const struct mbuf *mb) {
   struct mdns_interface *mi = get_interface(
       if_type, if_instance, false /* create */, false /* recreate */);
   if (mi == NULL) {
@@ -275,18 +262,27 @@ bool mgos_mdns_advertise(enum mgos_net_if_type if_type, int if_instance,
     LOG(LL_ERROR, ("%d.%d no listener", mi->if_type, mi->if_instance));
     return false;
   }
-  // Mongoose can only send one UDP message at a time.
-  struct mbuf *dst_buf =
-      (lc->send_mbuf.len == 0 ? &lc->send_mbuf : &mi->pending);
-  mbuf_free(dst_buf);
-  mbuf_move(mb, dst_buf);
+  struct mg_addr dst;
+  get_mcast_addr(&dst);
+  const bool res = mgos_mongoose_udp_send_from(
+      lc, &dst, mi->local_ip4.sin_addr.s_addr, mb->buf, mb->len);
   LOG(LL_DEBUG, ("%d.%d %s advertisement %x", mi->if_type, mi->if_instance,
-                 (dst_buf == &lc->send_mbuf ? "sent" : "queued"),
+                 (res ? "sent" : "failed to send"),
                  (int) mi->local_ip4.sin_addr.s_addr));
-  if (dst_buf == &lc->send_mbuf) {
-    lc->priv_2 = (void *) (uintptr_t) mi->local_ip4.sin_addr.s_addr;
+  return res;
+}
+
+bool mgos_mdns_reply(struct mg_connection *nc,
+                     const struct mgos_mdns_message *mm, bool unicast,
+                     const struct mbuf *mb) {
+  struct mg_addr dst;
+  if (unicast) {
+    dst = nc->rem;
+  } else {
+    get_mcast_addr(&dst);
   }
-  return true;
+  return mgos_mongoose_udp_send_from(
+      nc, &dst, mm->local_ip4.sin_addr.s_addr, mb->buf, mb->len);
 }
 
 bool mgos_mdns_init(void) {

@@ -110,6 +110,15 @@ void HAPPlatformTCPStreamManagerCreate(
  */
 void HAPPlatformTCPStreamManagerRelease(HAPPlatformTCPStreamManagerRef tcpStreamManager);
 
+/**
+ * For debugging: returns true if connection belongs to the TCP stream manager. Stream is set to NULL if connection has
+ * not been accepted yet or stream has already been closed.
+ */
+bool HAPPlatformTCPStreamManagerGetConnectionInfo(
+        HAPPlatformTCPStreamManagerRef tcpStreamManager,
+        struct mg_connection* nc,
+        const HAPPlatformTCPStream* _Nullable* _Nonnull stream);
+
 #if __has_feature(nullability)
 #pragma clang assume_nonnull end
 #endif

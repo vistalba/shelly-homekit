@@ -21,7 +21,6 @@ without the (largely unmaintained) upstream repositories. Imported revisions:
 | libs/mongoose | https://github.com/mongoose-os-libs/mongoose | 24f3c520fdfd5d7c33ff2734d4be42aab75107e9 |
 | libs/onewire | https://github.com/mongoose-os-libs/onewire | e3771b89e5bc3a98d5324a908f485f5fd298f922 |
 | libs/ota-common | https://github.com/mongoose-os-libs/ota-common | 74d0ccabe58ebb30feffa823869f35509c94b6a4 |
-| libs/ota-http-client | https://github.com/mongoose-os-libs/ota-http-client | d6088c559c603f74a645a8b0dff135723c994f2d |
 | libs/ota-http-server | https://github.com/mongoose-os-libs/ota-http-server | 6adb6f6bf66390a6adf7defb2f85c1f7d3aaea60 |
 | libs/pwm | https://github.com/shelly-homekit-mos/pwm | a73ce400b4d9a12cf26cace31e4024ac9c702b0f |
 | libs/rpc-common | https://github.com/mongoose-os-libs/rpc-common | 406ce5d187b3eb6979b7e5205e728b5dcc84463e |

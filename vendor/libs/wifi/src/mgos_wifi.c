@@ -25,6 +25,7 @@
 #include "common/queue.h"
 
 #include "mgos_gpio.h"
+#include "mgos_dns.h"
 #include "mgos_mongoose.h"
 #include "mgos_net.h"
 #include "mgos_net_hal.h"
@@ -380,31 +381,34 @@ bool mgos_wifi_setup(struct mgos_config_wifi *cfg) {
  * to the IP address of wifi AP (mgos_sys_config_get_wifi_ap_ip()).
  */
 static void mgos_wifi_dns_ev_handler(struct mg_connection *c, int ev,
-                                     void *ev_data, void *user_data) {
-  struct mg_dns_message *msg = (struct mg_dns_message *) ev_data;
-  struct mbuf reply_buf;
-  int i;
-
-  if (ev != MG_DNS_MESSAGE) return;
-
-  mbuf_init(&reply_buf, 512);
-  struct mg_dns_reply reply = mg_dns_create_reply(&reply_buf, msg);
-  for (i = 0; i < msg->num_questions; i++) {
-    char rname[256];
-    struct mg_dns_resource_record *rr = &msg->questions[i];
-    mg_dns_uncompress_name(msg, &rr->name, rname, sizeof(rname) - 1);
-    if (rr->rtype == MG_DNS_A_RECORD &&
-        strcmp(rname, mgos_sys_config_get_wifi_ap_hostname()) == 0) {
-      struct sockaddr_in ip;
-      if (mgos_net_str_to_ip(mgos_sys_config_get_wifi_ap_ip(), &ip)) {
-        mg_dns_reply_record(&reply, rr, NULL, rr->rtype, 10,
-                            &ip.sin_addr.s_addr, 4);
-      }
+                                     void *ev_data) {
+  if (ev != MG_EV_READ) return;
+  const struct mg_str msg =
+      mg_mk_str_n((const char *) c->recv.buf, c->recv.len);
+  struct mgos_dns_header h;
+  struct mgos_dns_question q;
+  struct sockaddr_in ip;
+  size_t pos = 0;
+  /* Everyone, including resolvers, only ever sends one question. */
+  if (mgos_dns_parse_header(msg, &h) && !(h.flags & MGOS_DNS_FLAG_RESPONSE) &&
+      h.num_questions == 1 && mgos_dns_parse_question(msg, &pos, &q)) {
+    struct mbuf reply;
+    mbuf_init(&reply, 128);
+    mgos_dns_begin(&reply, h.id,
+                   (MGOS_DNS_FLAG_RESPONSE | MGOS_DNS_FLAG_AUTHORITATIVE |
+                    (h.flags & MGOS_DNS_FLAG_RECURSION_DESIRED)));
+    mgos_dns_add_question(&reply, &q);
+    if (q.type == MGOS_DNS_TYPE_A &&
+        strcasecmp(q.name, mgos_sys_config_get_wifi_ap_hostname()) == 0 &&
+        mgos_net_str_to_ip(mgos_sys_config_get_wifi_ap_ip(), &ip)) {
+      mgos_dns_add_answer(&reply, mg_mk_str(q.name), MGOS_DNS_TYPE_A,
+                          MGOS_DNS_CLASS_IN, 10, &ip.sin_addr.s_addr, 4);
     }
+    mg_send(c, reply.buf, reply.len);
+    mbuf_free(&reply);
   }
-  mg_dns_send_reply(c, &reply);
-  mbuf_free(&reply_buf);
-  (void) user_data;
+  c->recv.len = 0;
+  (void) ev_data;
 }
 
 bool mgos_wifi_init(void) {
@@ -423,9 +427,10 @@ bool mgos_wifi_init(void) {
       mgos_sys_config_get_wifi_ap_hostname() != NULL) {
     char buf[50];
     sprintf(buf, "udp://%s:53", mgos_sys_config_get_wifi_ap_ip());
-    struct mg_connection *dns_conn =
-        mg_bind(mgos_get_mgr(), buf, mgos_wifi_dns_ev_handler, 0);
-    mg_set_protocol_dns(dns_conn);
+    if (mg_listen(mgos_get_mgr(), buf, mgos_wifi_dns_ev_handler, NULL) ==
+        NULL) {
+      LOG(LL_ERROR, ("Failed to start DNS server"));
+    }
   }
 
   mgos_wifi_sta_init();

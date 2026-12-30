@@ -438,25 +438,14 @@ static Status SetAuthFileName(const std::string &passwd_fname,
   if (!mgos_sys_config_save(&mgos_sys_config, false /* try once */, &err)) {
     return mgos::Errorf(STATUS_UNAVAILABLE, "Failed to save config: %s", err);
   }
-  struct mg_http_endpoint *ep =
-      mg_get_http_endpoints(mgos_get_sys_http_server());
-  for (; ep != NULL; ep = ep->next) {
-    // No auth for root and /rpc (auth handled by RPC itself).
-    if (mg_vcmp(&ep->uri_pattern, "/") == 0 ||
-        mg_vcmp(&ep->uri_pattern, MGOS_RPC_HTTP_URI_PREFIX) == 0) {
-      continue;
-    }
-    free(ep->auth_file);
-    free(ep->auth_domain);
-    if (passwd_fname.empty()) {
-      ep->auth_file = nullptr;
-      ep->auth_domain = nullptr;
-    } else {
-      ep->auth_file = strdup(passwd_fname.c_str());
-      ep->auth_domain = strdup(auth_domain.c_str());
-      ep->auth_algo = (enum mg_auth_algo) mgos_sys_config_get_http_auth_algo();
-    }
-  }
+  mgos_http_server_set_auth(
+      auth_domain.c_str(), passwd_fname.c_str(),
+      static_cast<enum mg_auth_algo>(mgos_sys_config_get_http_auth_algo()),
+      [](const char *uri) {
+        // No auth for the UI and /rpc (auth handled by RPC itself).
+        return (strcmp(uri, "/") == 0 || strcmp(uri, "/ota") == 0 ||
+                strcmp(uri, MGOS_RPC_HTTP_URI_PREFIX) == 0);
+      });
   PublishHTTP();  // Re-publish the HTTP service to update auth_en.
   return Status::OK();
 }

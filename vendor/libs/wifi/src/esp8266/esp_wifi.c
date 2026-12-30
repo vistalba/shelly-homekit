@@ -40,6 +40,7 @@
 #include "mgos_wifi_hal.h"
 
 #include "lwip/dhcp.h"
+#include "lwip/dns.h"
 #include "lwip/init.h"
 #include "lwip/netif.h"
 

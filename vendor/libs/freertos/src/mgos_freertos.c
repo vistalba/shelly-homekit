@@ -179,19 +179,8 @@ IRAM bool mgos_invoke_cb(mgos_cb_t cb, void *arg, uint32_t flags) {
 static void mgos_mg_do_poll(void) {
   if (mongoose_poll(0) == 0) {
     /* Nothing is happening now, see when next timer is due. */
-    int timeout_ms = 0;
-    double min_timer = mg_mgr_min_timer(mgos_get_mgr());
-    if (min_timer > 0) {
-      /* Note: timeout_ms can get negative if a timer is past due. That's ok. */
-      timeout_ms = (int) ((min_timer - mg_time()) * 1000.0);
-      if (timeout_ms < 0) {
-        timeout_ms = 0; /* Now */
-      } else if (timeout_ms > MGOS_MONGOOSE_MAX_POLL_SLEEP_MS) {
-        timeout_ms = MGOS_MONGOOSE_MAX_POLL_SLEEP_MS;
-      }
-    } else {
-      timeout_ms = MGOS_MONGOOSE_MAX_POLL_SLEEP_MS;
-    }
+    const int timeout_ms =
+        mongoose_next_poll_ms(MGOS_MONGOOSE_MAX_POLL_SLEEP_MS);
     s_poll_timeout_ticks = (timeout_ms / portTICK_PERIOD_MS);
     /* Wraparound? Some extra polls, should be fine. */
     s_poll_deadline_ticks = xTaskGetTickCount() + s_poll_timeout_ticks;

@@ -20,13 +20,12 @@
 #ifdef MGOS_HAVE_MONGOOSE
 #include "mg_rpc_channel_tcp_common.h"
 
+#include "mgos_mongoose.h"
+
 char *mg_rpc_channel_tcp_get_info(struct mg_connection *c) {
-  char buf[100] = {0}, *s = NULL;
+  char buf[32], *s = NULL;
   if (c != NULL) {
-    mg_conn_addr_to_str(c, buf, sizeof(buf),
-                        (MG_SOCK_STRINGIFY_IP | MG_SOCK_STRINGIFY_PORT |
-                         MG_SOCK_STRINGIFY_REMOTE));
-    s = strdup(buf);
+    s = strdup(mgos_mongoose_addr_to_str(&c->rem, true, buf, sizeof(buf)));
   }
   return s;
 }

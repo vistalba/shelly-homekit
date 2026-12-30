@@ -101,12 +101,12 @@ static void OTAStatusCB(int ev, void *ev_data, void *userdata) {
   // Restart server in case of error.
   // In case of success we are going to reboot anyway.
   if (arg->state == MGOS_OTA_STATE_PROGRESS) {
-    s_ota_progress->progress_pct = arg->progress_percent;
+    if (s_ota_progress) s_ota_progress->progress_pct = arg->progress_percent;
   } else if (arg->state == MGOS_OTA_STATE_ERROR) {
     s_ota_progress.reset();
     ClearServiceFlags(SHELLY_SERVICE_FLAG_UPDATE | SHELLY_SERVICE_FLAG_REVERT);
   } else if (arg->state == MGOS_OTA_STATE_SUCCESS) {
-    s_ota_progress->progress_pct = 100;
+    if (s_ota_progress) s_ota_progress->progress_pct = 100;
 #if CS_PLATFORM == CS_P_ESP8266
     // Disable flash core dump because it would overwite the new fw.
     esp_core_dump_set_flash_area(0, 0);

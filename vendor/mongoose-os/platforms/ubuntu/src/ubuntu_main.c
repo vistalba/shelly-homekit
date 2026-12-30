@@ -189,16 +189,8 @@ int main(int argc, char *argv[]) {
   return ret;
 }
 
-static void dummy_handler(struct mg_connection *nc, int ev, void *ev_data,
-                          void *user_data) {
-  (void) nc;
-  (void) ev;
-  (void) ev_data;
-  (void) user_data;
-}
-
 void mongoose_schedule_poll(bool from_isr) {
-  mg_broadcast(mgos_get_mgr(), dummy_handler, NULL, 0);
+  /* Main loop polls every millisecond anyway. */
   (void) from_isr;
 }
 

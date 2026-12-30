@@ -247,7 +247,6 @@ conds:
         - location: https://github.com/mongoose-os-libs/onewire
         - location: https://github.com/mongoose-os-libs/dht
         - location: https://github.com/mongoose-os-libs/mongoose
-          variant: esp8266-nossl
       build_vars:
         FLASH_SIZE: 2097152
         FS_SIZE: 262144
@@ -257,7 +256,6 @@ conds:
         PRODUCT_HW_REV: "1.0"
         STOCK_FW_MODEL: SHSW-1
         # We don't use SSL, HomeKit uses its own crypto. This saves ~120K.
-        MG_ENABLE_SSL: 0
       config_schema:
         - ["device.id", "shelly1-??????"]
         - ["shelly.name", "shelly1-??????"]
@@ -288,7 +286,6 @@ conds:
       name: switch1l # To allow OTA from stock fw.
       libs:
         - location: https://github.com/mongoose-os-libs/mongoose
-          variant: esp8266-nossl
       sources:
         - src/BL0937
       build_vars:
@@ -304,7 +301,6 @@ conds:
         PRODUCT_HW_REV: "1.0"
         STOCK_FW_MODEL: SHSW-L
         # We don't use SSL, HomeKit uses its own crypto. This saves ~120K.
-        MG_ENABLE_SSL: 0
         SHELLY_HAVE_DUAL_INPUT_MODES: 1
       config_schema:
         - ["device.id", "shelly1l-??????"]
@@ -335,7 +331,6 @@ conds:
         - location: https://github.com/mongoose-os-libs/onewire
         - location: https://github.com/mongoose-os-libs/dht
         - location: https://github.com/mongoose-os-libs/mongoose
-          variant: esp8266-nossl
       build_vars:
         FLASH_SIZE: 2097152
         FS_SIZE: 262144
@@ -349,7 +344,6 @@ conds:
         PRODUCT_HW_REV: "1.0"
         STOCK_FW_MODEL: SHSW-PM
         # We don't use SSL, HomeKit uses its own crypto. This saves ~120K.
-        MG_ENABLE_SSL: 0
       config_schema:
         - ["device.id", "shelly1pm-??????"]
         - ["shelly.name", "shelly1pm-??????"]
@@ -382,7 +376,6 @@ conds:
       name: switch
       libs:
         - location: https://github.com/mongoose-os-libs/mongoose
-          variant: esp8266-nossl
       build_vars:
         FLASH_SIZE: 2097152
         FS_SIZE: 262144
@@ -391,7 +384,6 @@ conds:
       cdefs:
         PRODUCT_HW_REV: "1.0"
         STOCK_FW_MODEL: SHSW-21
-        MG_ENABLE_SSL: 0
       config_schema:
         - ["device.id", "shellyswitch21-??????"]
         - ["shelly.name", "shellyswitch21-??????"]
@@ -423,7 +415,6 @@ conds:
         - src/ADE7953
       libs:
         - location: https://github.com/mongoose-os-libs/mongoose
-          variant: esp8266-nossl
         - location: https://github.com/mongoose-os-libs/ade7953
       build_vars:
         FLASH_SIZE: 2097152
@@ -437,7 +428,6 @@ conds:
         BTN_DOWN: 0
         PRODUCT_HW_REV: "2.5"
         STOCK_FW_MODEL: SHSW-25
-        MG_ENABLE_SSL: 0
         SHELLY_HAVE_PM: 1
       config_schema:
         - ["device.id", "shellyswitch25-??????"]
@@ -469,7 +459,6 @@ conds:
       name: color-bulb # To allow OTA from stock fw.
       libs:
         - origin: https://github.com/mongoose-os-libs/mongoose
-          variant: esp8266-nossl
       build_vars:
         FLASH_SIZE: 2097152
         FS_SIZE: 262144
@@ -480,7 +469,6 @@ conds:
         PRODUCT_HW_REV: "1.0"
         STOCK_FW_MODEL: SHCB-1
         # We don't use SSL, HomeKit uses its own crypto. This saves ~120K.
-        MG_ENABLE_SSL: 0
       config_schema:
         - ["shelly.mode", 4] # 4 - RGBW"
         - ["device.id", "shellycolorbulb-??????"]
@@ -494,7 +482,6 @@ conds:
       name: bulbduo # To allow OTA from stock fw.
       libs:
         - origin: https://github.com/mongoose-os-libs/mongoose
-          variant: esp8266-nossl
       build_vars:
         FLASH_SIZE: 2097152
         FS_SIZE: 262144
@@ -503,7 +490,6 @@ conds:
         PRODUCT_HW_REV: "1.0"
         STOCK_FW_MODEL: SHBDUO-1
         # We don't use SSL, HomeKit uses its own crypto. This saves ~120K.
-        MG_ENABLE_SSL: 0
       config_schema:
         - ["device.id", "ShellyBulbDuo-??????"]
         - ["shelly.name", "ShellyBulbDuo-??????"]
@@ -516,7 +502,6 @@ conds:
       name: ix3
       libs:
         - location: https://github.com/mongoose-os-libs/mongoose
-          variant: esp8266-nossl
       build_vars:
         FLASH_SIZE: 2097152
         FS_SIZE: 262144
@@ -525,7 +510,6 @@ conds:
       cdefs:
         PRODUCT_HW_REV: "1.0"
         STOCK_FW_MODEL: SHIX3-1
-        MG_ENABLE_SSL: 0
         LED_GPIO: 5
         LED_ON: 0
         BTN_GPIO: 4
@@ -559,7 +543,6 @@ conds:
         - src/BL0937
       libs:
         - location: https://github.com/mongoose-os-libs/mongoose
-          variant: esp8266-nossl
       build_vars:
         # Note: 4 MB flash chip
         FS_SIZE: 262144
@@ -571,7 +554,6 @@ conds:
         BTN_DOWN: 1
         PRODUCT_HW_REV: "1.0"
         STOCK_FW_MODEL: SHPLG2-1
-        MG_ENABLE_SSL: 0
       config_schema:
         - ["device.id", "shellyplug-??????"]
         - ["shelly.name", "shellyplug-??????"]
@@ -591,7 +573,6 @@ conds:
         - src/BL0937
       libs:
         - location: https://github.com/mongoose-os-libs/mongoose
-          variant: esp8266-nossl
       build_vars:
         FLASH_SIZE: 2097152
         FS_SIZE: 262144
@@ -604,7 +585,6 @@ conds:
         BTN_DOWN: 0
         PRODUCT_HW_REV: "1.0"
         STOCK_FW_MODEL: SHPLG-S
-        MG_ENABLE_SSL: 0
       config_schema:
         - ["device.id", "shellyplug-s-??????"]
         - ["shelly.name", "shellyplug-s-??????"]
@@ -1579,7 +1559,6 @@ conds:
       name: rgbw2-color # To allow OTA from stock fw.
       libs:
         - location: https://github.com/mongoose-os-libs/mongoose
-          variant: esp8266-nossl
       build_vars:
         FLASH_SIZE: 2097152
         FS_SIZE: 262144
@@ -1600,7 +1579,6 @@ conds:
         PRODUCT_HW_REV: "1.0"
         STOCK_FW_MODEL: SHRGBW2-color
         # We don't use SSL, HomeKit uses its own crypto. This saves ~120K.
-        MG_ENABLE_SSL: 0
       config_schema:
         - ["shelly.mode", 3] # 0 - Default (4 Switches), 3 - RGB, 4 - RGBW, 5 - RGB+W, 6 - CCT, 7 - White
         - ["device.id", "shellyrgbw2-??????"]
@@ -1627,7 +1605,6 @@ conds:
         - location: https://github.com/mongoose-os-libs/onewire
         - location: https://github.com/mongoose-os-libs/dht
         - location: https://github.com/mongoose-os-libs/mongoose
-          variant: esp8266-nossl
       build_vars:
         FLASH_SIZE: 2097152
         FS_SIZE: 262144
@@ -1646,7 +1623,6 @@ conds:
         BTN_DOWN: 0
         PRODUCT_HW_REV: "1.0"
         STOCK_FW_MODEL: SHUNI-1
-        MG_ENABLE_SSL: 0
       config_schema:
         - ["device.id", "shellyuni-????????????"]
         - ["shelly.name", "shellyuni-????????????"]
@@ -1737,7 +1713,6 @@ conds:
       name: bulb6w # To allow OTA from stock fw.
       libs:
         - origin: https://github.com/mongoose-os-libs/mongoose
-          variant: esp8266-nossl
       build_vars:
         FLASH_SIZE: 2097152
         FS_SIZE: 262144
@@ -1746,7 +1721,6 @@ conds:
         PRODUCT_HW_REV: "1.0"
         STOCK_FW_MODEL: SHVIN-1
         # We don't use SSL, HomeKit uses its own crypto. This saves ~120K.
-        MG_ENABLE_SSL: 0
       config_schema:
         - ["device.id", "ShellyVintage-??????"]
         - ["shelly.name", "ShellyVintage-??????"]
@@ -1801,11 +1775,9 @@ conds:
         - src/mock/wifi_config
       libs:
         - location: https://github.com/mongoose-os-libs/mongoose
-          variant: ubuntu-nossl
       cdefs:
         PRODUCT_HW_REV: "1.0"
         STOCK_FW_MODEL: XXX
-        MG_ENABLE_SSL: 0
         SHELLY_HAVE_PM: 1
         BTN_NOISY: 0
       config_schema:
@@ -1833,11 +1805,9 @@ conds:
         - src/mock/wifi_config
       libs:
         - location: https://github.com/mongoose-os-libs/mongoose
-          variant: ubuntu-nossl
       cdefs:
         PRODUCT_HW_REV: "1.0"
         STOCK_FW_MODEL: XXX
-        MG_ENABLE_SSL: 0
         SHELLY_HAVE_PM: 0
         BTN_NOISY: 0
       config_schema:
@@ -1855,11 +1825,9 @@ conds:
         - src/mock/wifi_config
       libs:
         - location: https://github.com/mongoose-os-libs/mongoose
-          variant: ubuntu-nossl
       cdefs:
         PRODUCT_HW_REV: "1.0"
         STOCK_FW_MODEL: XXX
-        MG_ENABLE_SSL: 0
         SHELLY_HAVE_PM: 1
         BTN_NOISY: 0
       config_schema:
@@ -1889,11 +1857,9 @@ conds:
         - src/mock/wifi_config
       libs:
         - location: https://github.com/mongoose-os-libs/mongoose
-          variant: ubuntu-nossl
       cdefs:
         PRODUCT_HW_REV: "1.0"
         STOCK_FW_MODEL: XXX
-        MG_ENABLE_SSL: 0
         SHELLY_HAVE_PM: 0
         BTN_NOISY: 0
       config_schema:

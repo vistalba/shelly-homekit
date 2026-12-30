@@ -68,6 +68,15 @@
 
 #endif /* !defined(CS_PLATFORM) */
 
+/* All the file systems we have support this. */
+#ifndef MG_ENABLE_DIRECTORY_LISTING
+#define MG_ENABLE_DIRECTORY_LISTING 1
+#endif
+
+#ifndef MG_MAX_PATH
+#define MG_MAX_PATH 256
+#endif
+
 #define MG_NET_IF_SOCKET 1
 #define MG_NET_IF_SIMPLELINK 2
 #define MG_NET_IF_LWIP_LOW_LEVEL 3

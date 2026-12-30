@@ -687,30 +687,32 @@ extern "C" bool mgos_ota_merge_fs_should_copy_file(const char *old_fs_path,
 
 static void HTTPHandler(struct mg_connection *nc, int ev, void *ev_data,
                         void *user_data) {
-  if (ev != MG_EV_HTTP_REQUEST) return;
-  struct http_message *hm = (struct http_message *) ev_data;
+  if (ev != MG_EV_HTTP_MSG) return;
+  auto *hm = static_cast<struct mg_http_message *>(ev_data);
+  const struct mg_str method = mgos_str(hm->method), uri = mgos_str(hm->uri);
   const char *file = nullptr, *type = nullptr;
-  if (mg_vcasecmp(&hm->method, "GET") == 0) {
-    if (mg_vcmp(&hm->uri, "/") == 0 || mg_vcmp(&hm->uri, "/ota") == 0) {
+  if (mg_vcasecmp(&method, "GET") == 0) {
+    if (mg_vcmp(&uri, "/") == 0 || mg_vcmp(&uri, "/ota") == 0) {
       file = "index.html.gz";
-      type = "text/html";
-    } else if (mg_vcmp(&hm->uri, "/favicon.ico") == 0) {
+      type = "gz=text/html";
+    } else if (mg_vcmp(&uri, "/favicon.ico") == 0) {
       file = "favicon.ico.gz";
-      type = "image/x-icon";
+      type = "gz=image/x-icon";
     }
   }
   if (file == nullptr) {
-    mg_http_send_error(nc, 404, nullptr);
-    nc->flags |= MG_F_SEND_AND_CLOSE;
+    mgos_http_send_error(nc, 404, nullptr);
     return;
   }
   {
     char addr[32] = {};
-    mg_sock_addr_to_str(&nc->sa, addr, sizeof(addr), MG_SOCK_STRINGIFY_IP);
-    ReportClientRequest(addr);
+    ReportClientRequest(
+        mgos_mongoose_addr_to_str(&nc->rem, false, addr, sizeof(addr)));
   }
-  mg_http_serve_file(nc, hm, file, mg_mk_str(type),
-                     mg_mk_str("Content-Encoding: gzip\r\nPragma: no-cache"));
+  struct mg_http_serve_opts opts = {};
+  opts.mime_types = type;
+  opts.extra_headers = "Content-Encoding: gzip\r\nPragma: no-cache\r\n";
+  mg_http_serve_file(nc, hm, file, &opts);
   (void) user_data;
 }
 
@@ -723,7 +725,7 @@ void SetIdentifyCB(mgos::hap::Accessory::IdentifyCB cb) {
 }
 
 void InitApp() {
-  struct mg_http_endpoint_opts opts = {};
+  struct mgos_http_endpoint_opts opts = {};
   mgos_register_http_endpoint_opt("/", HTTPHandler, opts);
   // Support /ota?url=... updates a-la stock.
   mgos_register_http_endpoint_opt("/ota", HTTPHandler, opts);

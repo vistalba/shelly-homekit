@@ -25,6 +25,8 @@
 #include <inttypes.h>
 #include <machine/endian.h>
 #include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/time.h>
@@ -42,18 +44,23 @@ typedef struct stat cs_stat_t;
 #define __cdecl
 #define _FILE_OFFSET_BITS 32
 
-#define MG_LWIP 1
-
 /* struct timeval is defined in sys/time.h. */
 #define LWIP_TIMEVAL_PRIVATE 0
 
-#ifndef MG_NET_IF
+/*
+ * LWIP is built without sockets but we want the definitions, such as
+ * struct sockaddr_in.
+ */
 #include <lwip/opt.h>
-#if LWIP_SOCKET /* RTOS SDK has LWIP sockets */
-#define MG_NET_IF MG_NET_IF_SOCKET
+#include <lwip/inet.h>
+#if LWIP_SOCKET
+#include <lwip/sockets.h>
 #else
-#define MG_NET_IF MG_NET_IF_LWIP_LOW_LEVEL
-#endif
+#undef LWIP_SOCKET
+#define LWIP_SOCKET 1
+#include <lwip/sockets.h>
+#undef LWIP_SOCKET
+#define LWIP_SOCKET 0
 #endif
 
 #ifndef CS_ENABLE_STDIO

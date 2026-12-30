@@ -21,7 +21,6 @@
 
 #include "mgos_event.h"
 #include "mgos_features.h"
-#include "mgos_mongoose.h"
 #include "mgos_mongoose_internal.h"
 #include "mgos_system.h"
 #include "mgos_time.h"
@@ -51,14 +50,13 @@ struct timer_info {
 
 struct timer_data {
   struct timer_info *current;
-  struct mg_connection *nc;
   LIST_HEAD(timers, timer_info) timers;
 };
 
 static struct timer_data *s_timer_data = NULL;
 static struct mgos_rlock_type *s_timer_data_lock = NULL;
 
-static void schedule_next_timer(struct timer_data *td, double now) {
+static void schedule_next_timer(struct timer_data *td) {
   struct timer_info *ti;
   struct timer_info *min_ti = NULL;
   LIST_FOREACH(ti, &td->timers, entries) {
@@ -67,24 +65,21 @@ static void schedule_next_timer(struct timer_data *td, double now) {
     }
   }
   td->current = min_ti;
-  if (min_ti != NULL) {
-    double diff = min_ti->next_invocation - now;
-    td->nc->ev_timer_time = mg_time() + diff;
-  } else {
-    td->nc->ev_timer_time = 0;
-  }
 }
 
-static void mgos_timer_ev(struct mg_connection *nc, int ev, void *ev_data,
-                          void *user_data) {
-  if (ev != MG_EV_TIMER) return;
+/*
+ * Fires at most one timer. This way network events and callbacks get a chance
+ * to run between timers. Returns true if a timer was fired.
+ */
+bool mgos_timers_poll(void) {
   timer_callback cb = NULL;
   void *cb_arg = NULL;
+  struct timer_info *to_free = NULL;
+  if (s_timer_data == NULL) return false;
   {
     mgos_rlock(s_timer_data_lock);
-    struct timer_data *td = (struct timer_data *) user_data;
+    struct timer_data *td = s_timer_data;
     struct timer_info *ti = td->current;
-    /* Current can be NULL if it was the first to fire but was cleared. */
     const double now = mgos_uptime();
     if (ti != NULL && ti->next_invocation <= now) {
       cb = ti->cb;
@@ -94,20 +89,36 @@ static void mgos_timer_ev(struct mg_connection *nc, int ev, void *ev_data,
         ti->next_invocation += intvl;
         /* Polling loop was delayed, re-sync the invocation. */
         if (ti->next_invocation < now) ti->next_invocation = now + intvl;
-        ti = NULL;
       } else {
         LIST_REMOVE(ti, entries);
+        to_free = ti;
       }
-    } else {
-      ti = NULL;
+      schedule_next_timer(td);
     }
-    schedule_next_timer(td, now);
     mgos_runlock(s_timer_data_lock);
-    if (ti != NULL) free(ti);
+    free(to_free);
   }
-  if (cb != NULL) cb(cb_arg);
-  (void) ev_data;
-  (void) nc;
+  if (cb == NULL) return false;
+  cb(cb_arg);
+  return true;
+}
+
+int mgos_timers_get_next_ms(void) {
+  int res = -1;
+  if (s_timer_data == NULL) return res;
+  mgos_rlock(s_timer_data_lock);
+  if (s_timer_data->current != NULL) {
+    double diff = s_timer_data->current->next_invocation - mgos_uptime();
+    if (diff <= 0) {
+      res = 0;
+    } else if (diff > 1000000) {
+      res = 1000000000;
+    } else {
+      res = (int) (diff * 1000.0);
+    }
+  }
+  mgos_runlock(s_timer_data_lock);
+  return res;
 }
 
 mgos_timer_id mgos_set_timer(int msecs, int flags, timer_callback cb,
@@ -127,7 +138,7 @@ mgos_timer_id mgos_set_timer(int msecs, int flags, timer_callback cb,
   {
     mgos_rlock(s_timer_data_lock);
     LIST_INSERT_HEAD(&s_timer_data->timers, ti, entries);
-    schedule_next_timer(s_timer_data, now);
+    schedule_next_timer(s_timer_data);
     mgos_runlock(s_timer_data_lock);
   }
   mongoose_schedule_poll(false /* from_isr */);
@@ -147,7 +158,7 @@ static void mgos_clear_sw_timer(mgos_timer_id id) {
   }
   LIST_REMOVE(ti, entries);
   if (s_timer_data->current == ti) {
-    schedule_next_timer(s_timer_data, mgos_uptime());
+    schedule_next_timer(s_timer_data);
     /* Removing a timer can only push back invocation, no need to do a poll. */
   }
   mgos_runlock(s_timer_data_lock);
@@ -185,33 +196,12 @@ bool mgos_get_timer_info(mgos_timer_id id, struct mgos_timer_info *info) {
   return true;
 }
 
-static void mgos_poll_cb(void *arg) {
-  struct timer_data *td = (struct timer_data *) arg;
-  mgos_rlock(s_timer_data_lock);
-  schedule_next_timer(td, mgos_uptime());
-  mgos_runlock(s_timer_data_lock);
-}
-
-static void mgos_time_change_cb(int ev, void *evd, void *arg) {
-  mgos_poll_cb(arg);
-  (void) evd;
-  (void) ev;
-}
-
 enum mgos_init_result mgos_hw_timers_init(void);
 
 enum mgos_init_result mgos_timers_init(void) {
   struct timer_data *td = (struct timer_data *) calloc(1, sizeof(*td));
-  struct mg_add_sock_opts opts;
-  memset(&opts, 0, sizeof(opts));
-  td->nc =
-      mg_add_sock_opt(mgos_get_mgr(), INVALID_SOCKET, mgos_timer_ev, td, opts);
-  if (td->nc == NULL) {
-    return MGOS_INIT_TIMERS_INIT_FAILED;
-  }
-  s_timer_data = td;
+  if (td == NULL) return MGOS_INIT_TIMERS_INIT_FAILED;
   s_timer_data_lock = mgos_rlock_create();
-  mgos_event_add_handler(MGOS_EVENT_TIME_CHANGED, mgos_time_change_cb, td);
-  mgos_add_poll_cb(mgos_poll_cb, td);
+  s_timer_data = td;
   return mgos_hw_timers_init();
 }

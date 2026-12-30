@@ -19,6 +19,8 @@
 
 #include <strings.h>
 
+#include "common/queue.h"
+
 #include "mgos.h"
 #include "mgos_wifi.h"
 #include "mgos_wifi_hal.h"

@@ -20,6 +20,8 @@
 #include <errno.h>
 #include <stdio.h>
 
+#include "common/queue.h"
+
 #include "mgos.h"
 #include "mgos_vfs.h"
 

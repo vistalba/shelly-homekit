@@ -121,9 +121,7 @@ include $(MGOS_PATH)/tools/mk/mgos_config.mk
 include $(MGOS_PATH)/tools/mk/mgos_ffi_exports.mk
 include $(MGOS_PATH)/tools/mk/mgos_mkfs.mk
 
-MGOS_FEATURES += $(MG_FEATURES_TINY) \
-                 -DMG_ENABLE_FILESYSTEM -DMG_ENABLE_DIRECTORY_LISTING \
-                 -DMG_NET_IF=MG_NET_IF_LWIP_LOW_LEVEL
+MGOS_FEATURES += $(MG_FEATURES_TINY)
 MGOS_IPATH += $(MGOS_ESP_PATH) $(MGOS_ESP32XX_PATH)
 
 # -fno-jump-tables -fno-tree-switch-conversion:
@@ -135,7 +133,6 @@ export EXTRA_CPPFLAGS = -pipe -Wall -Werror -Wno-error=strict-aliasing \
           -DMGOS_ROOT_FS_OPTS=$(MGOS_ROOT_FS_OPTS) \
           -DMGOS_APP="$(APP)" -DFW_ARCHITECTURE=$(APP_PLATFORM) \
           -include mgos_iram.h $(MGOS_FEATURES) $(MGOS_ESP_CPPFLAGS) \
-          -DMG_ENABLE_FILESYSTEM -DMG_ENABLE_DIRECTORY_LISTING \
           $(addprefix -I,$(APP_INCLUDES) $(MGOS_IPATH) $(GEN_DIR) $(APP_SOURCE_DIRS)) \
           -I$(IDF_PATH)/components/freertos/include/freertos
 export EXTRA_CFLAGS = $(APP_CFLAGS)
@@ -164,6 +161,7 @@ MGOS_SRCS += mgos_config_util.c mgos_core_dump.c mgos_dlsym.c mgos_event.c \
              mgos_file_utils.c mgos_hw_timers.c mgos_system.c mgos_system.cpp \
              mgos_time.c mgos_timers.c mgos_timers.cpp mgos_uart.c mgos_utils.c \
              mgos_json_utils.cpp mgos_utils.cpp error_codes.cpp status.cpp \
+             common/cs_base64.c common/cs_dbg.c common/cs_time.c common/mbuf.c common/mg_str.c common/str_util.c \
              common/cs_crc32.c common/cs_file.c common/cs_hex.c common/cs_rbuf.c common/cs_varint.c common/json_utils.c \
              frozen/frozen.c
 

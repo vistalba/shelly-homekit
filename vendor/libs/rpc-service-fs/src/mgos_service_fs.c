@@ -61,7 +61,7 @@ static void rpc_fs_list_common(const struct mg_str args,
         char fname[MG_MAX_PATH + 2];
         snprintf(fname, sizeof(fname), "%s%s%s", (path ? path : "/"),
                  (path ? "/" : ""), dp->d_name);
-        if (mg_stat(fname, &st) == 0) {
+        if (stat(fname, &st) == 0) {
           json_printf(&out, "{name: %Q, size: %llu}", dp->d_name,
                       (uint64_t) st.st_size);
         } else {

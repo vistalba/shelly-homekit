@@ -15,6 +15,8 @@
  * limitations under the License.
  */
 
+#include "common/cs_base64.h"
+
 #include "mgos.h"
 #include "mgos_hap.h"
 

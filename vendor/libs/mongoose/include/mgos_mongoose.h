@@ -29,10 +29,6 @@
 
 #include "mongoose.h"
 
-#ifndef MGOS_RECV_MBUF_LIMIT
-#define MGOS_RECV_MBUF_LIMIT 3072
-#endif
-
 #ifdef __cplusplus
 extern "C" {
 #endif /* __cplusplus */
@@ -48,6 +44,12 @@ struct mg_mgr *mgos_get_mgr(void);
  * if that feature is enabled (see `mgos_set_enable_min_heap_free_reporting()`)
  */
 int mongoose_poll(int ms);
+
+/*
+ * Returns the number of milliseconds until the next timer is due, but no more
+ * than `max_ms`. To be used if `mongoose_poll()` returned 0.
+ */
+int mongoose_next_poll_ms(int max_ms);
 
 /*
  * On-poll callback; `cb_arg` is an arbitrary pointer given to
@@ -75,6 +77,15 @@ void mgos_wdt_set_feed_on_poll(bool enable);
  * `mongoose_poll()`.
  */
 void mgos_set_enable_min_heap_free_reporting(bool enable);
+
+/*
+ * Print address to the buffer: `1.2.3.4` or `1.2.3.4:567`. Returns `buf`.
+ */
+char *mgos_mongoose_addr_to_str(const struct mg_addr *a, bool port, char *buf,
+                                size_t size);
+
+/* Send pending data, then close. NULL is ok. */
+void mgos_disconnect(struct mg_connection *c);
 
 #ifdef __cplusplus
 }

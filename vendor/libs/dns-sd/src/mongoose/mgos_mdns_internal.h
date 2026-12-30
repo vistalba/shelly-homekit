@@ -29,9 +29,6 @@ extern "C" {
 
 bool mgos_mdns_init(void);
 
-/* Join multicast group. */
-bool mgos_mdns_hal_join_group(const char *mcast_ip);
-
 #ifdef __cplusplus
 }
 #endif

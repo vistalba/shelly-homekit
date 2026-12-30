@@ -23,6 +23,8 @@
 
 #include "common/cs_dbg.h"
 
+#include "mgos_timers.h"
+
 #define MG_RPC_WS_ORIGIN "https://mongoose-os.com"
 #define MG_RPC_WS_PROTOCOL "json-rpc"
 #define MG_RPC_WS_URI "/api"
@@ -37,51 +39,46 @@ struct mg_rpc_channel_ws_data {
   unsigned int free_data : 1;
 };
 
-static void mg_rpc_ws_handler(struct mg_connection *nc, int ev, void *ev_data,
-                              void *user_data) {
-  struct mg_rpc_channel *ch = (struct mg_rpc_channel *) user_data;
+static void mg_rpc_ws_handler(struct mg_connection *nc, int ev, void *ev_data) {
+  struct mg_rpc_channel *ch = (struct mg_rpc_channel *) nc->fn_data;
   if (ch == NULL) {
-    nc->flags |= MG_F_CLOSE_IMMEDIATELY;
+    nc->is_closing = 1;
     return;
   }
   struct mg_rpc_channel_ws_data *chd =
       (struct mg_rpc_channel_ws_data *) ch->channel_data;
   if (chd == NULL) return;
   switch (ev) {
-    case MG_EV_WEBSOCKET_HANDSHAKE_DONE: {
-      struct http_message *hm = (struct http_message *) ev_data;
-      LOG((hm->resp_code == 101 ? LL_INFO : LL_ERROR),
-          ("%p WS handshake resp %d", ch, hm->resp_code));
-      if (hm->resp_code == 101) {
-        chd->is_open = true;
-        ch->ev_handler(ch, MG_RPC_CHANNEL_OPEN, NULL);
-      }
+    case MG_EV_WS_OPEN: {
+      LOG(LL_INFO, ("%p WS handshake done", ch));
+      chd->is_open = true;
+      ch->ev_handler(ch, MG_RPC_CHANNEL_OPEN, NULL);
       break;
     }
-    case MG_EV_WEBSOCKET_FRAME: {
-      struct websocket_message *wm = (struct websocket_message *) ev_data;
-      struct mg_str f = mg_mk_str_n((const char *) wm->data, wm->size);
+    case MG_EV_WS_MSG: {
+      const struct mg_ws_message *wm = (const struct mg_ws_message *) ev_data;
+      struct mg_str f = mgos_str(wm->data);
       ch->ev_handler(ch, MG_RPC_CHANNEL_FRAME_RECD, &f);
       break;
     }
-    case MG_EV_SEND: {
-      if (!chd->sending) break;
-      int num_sent = *((int *) ev_data);
-      if (num_sent < 0) {
-        chd->sending = false;
-        ch->ev_handler(ch, MG_RPC_CHANNEL_FRAME_SENT, (void *) 0);
-      } else if (nc->send_mbuf.len == 0) {
-        chd->sending = false;
-        ch->ev_handler(ch, MG_RPC_CHANNEL_FRAME_SENT, (void *) 1);
-      }
+    case MG_EV_WRITE: {
+      if (!chd->sending || nc->send.len > 0) break;
+      chd->sending = false;
+      ch->ev_handler(ch, MG_RPC_CHANNEL_FRAME_SENT, (void *) 1);
+      break;
+    }
+    case MG_EV_ERROR: {
+      LOG(LL_ERROR, ("%p WS error: %s", ch, (const char *) ev_data));
       break;
     }
     case MG_EV_CLOSE: {
-      nc->user_data = NULL;
+      const bool was_open = chd->is_open, was_sending = chd->sending;
+      nc->fn_data = NULL;
       chd->nc = NULL;
-      if (chd->is_open) {
+      chd->is_open = chd->sending = false;
+      if (was_open) {
         LOG(LL_DEBUG, ("%p CLOSED", ch));
-        if (chd->sending) {
+        if (was_sending) {
           ch->ev_handler(ch, MG_RPC_CHANNEL_FRAME_SENT, (void *) 0);
         }
         ch->ev_handler(ch, MG_RPC_CHANNEL_CLOSED, NULL);
@@ -101,7 +98,7 @@ static bool mg_rpc_channel_ws_send_frame(struct mg_rpc_channel *ch,
       (struct mg_rpc_channel_ws_data *) ch->channel_data;
   if (chd->nc == NULL || chd->sending) return false;
   chd->sending = true;
-  mg_send_websocket_frame(chd->nc, WEBSOCKET_OP_TEXT, f.p, f.len);
+  mg_ws_send(chd->nc, f.p, f.len, WEBSOCKET_OP_TEXT);
   return true;
 }
 
@@ -109,7 +106,7 @@ static void mg_rpc_channel_ws_ch_close(struct mg_rpc_channel *ch) {
   struct mg_rpc_channel_ws_data *chd =
       (struct mg_rpc_channel_ws_data *) ch->channel_data;
   if (chd->nc != NULL) {
-    chd->nc->flags |= MG_F_CLOSE_IMMEDIATELY;
+    chd->nc->is_closing = 1;
   } else {
     ch->ev_handler(ch, MG_RPC_CHANNEL_CLOSED, NULL);
   }
@@ -167,8 +164,8 @@ struct mg_rpc_channel *mg_rpc_channel_ws_in(struct mg_connection *nc,
   chd->free_data = true;
   chd->is_open = true;
   ch->channel_data = chd;
-  nc->user_data = ch;
-  nc->handler = mg_rpc_ws_handler;
+  nc->fn_data = ch;
+  nc->fn = mg_rpc_ws_handler;
   chd->nc = nc;
   return ch;
 }
@@ -180,68 +177,73 @@ struct mg_rpc_channel_ws_out_data {
   struct mg_rpc_channel_ws_out_cfg *cfg;
   struct mg_mgr *mgr;
   int reconnect_interval;
-  struct mg_connection *fake_timer_connection;
+  mgos_timer_id idle_timer_id;
+  mgos_timer_id reconnect_timer_id;
 };
-
-static void reset_idle_timer(struct mg_rpc_channel *ch) {
-  struct mg_rpc_channel_ws_out_data *chd =
-      (struct mg_rpc_channel_ws_out_data *) ch->channel_data;
-  if (chd->cfg->idle_close_timeout > 0 && chd->wsd.nc != NULL) {
-    chd->wsd.nc->ev_timer_time = mg_time() + chd->cfg->idle_close_timeout;
-  }
-}
 
 static void mg_rpc_channel_ws_out_ch_close(struct mg_rpc_channel *ch);
 static void mg_rpc_channel_ws_out_reconnect(struct mg_rpc_channel *ch);
 
+static void idle_timer_cb(void *arg) {
+  struct mg_rpc_channel *ch = (struct mg_rpc_channel *) arg;
+  struct mg_rpc_channel_ws_out_data *chd =
+      (struct mg_rpc_channel_ws_out_data *) ch->channel_data;
+  chd->idle_timer_id = MGOS_INVALID_TIMER_ID;
+  if (chd->wsd.nc == NULL || ch->is_persistent(ch)) return;
+  LOG(LL_INFO, ("%p CLOSING (idle)", ch));
+  mg_rpc_channel_ws_out_ch_close(ch);
+}
+
+static void clear_idle_timer(struct mg_rpc_channel_ws_out_data *chd) {
+  mgos_clear_timer(chd->idle_timer_id);
+  chd->idle_timer_id = MGOS_INVALID_TIMER_ID;
+}
+
+static void reset_idle_timer(struct mg_rpc_channel *ch) {
+  struct mg_rpc_channel_ws_out_data *chd =
+      (struct mg_rpc_channel_ws_out_data *) ch->channel_data;
+  clear_idle_timer(chd);
+  if (chd->cfg->idle_close_timeout > 0 && chd->wsd.nc != NULL) {
+    chd->idle_timer_id = mgos_set_timer(chd->cfg->idle_close_timeout * 1000, 0,
+                                        idle_timer_cb, ch);
+  }
+}
+
 static void mg_rpc_ws_out_handler(struct mg_connection *nc, int ev,
-                                  void *ev_data, void *user_data) {
-#if !MG_ENABLE_CALLBACK_USERDATA
-  void *user_data = nc->user_data;
-#endif
-  struct mg_rpc_channel *ch = (struct mg_rpc_channel *) user_data;
+                                  void *ev_data) {
+  struct mg_rpc_channel *ch = (struct mg_rpc_channel *) nc->fn_data;
+  if (ch == NULL) return;
   struct mg_rpc_channel_ws_out_data *chd =
       (struct mg_rpc_channel_ws_out_data *) ch->channel_data;
   switch (ev) {
     case MG_EV_CONNECT: {
-      int err = *((int *) ev_data);
-      if (err == 0) {
-        LOG(LL_DEBUG, ("%p TCP connected", ch));
-      } else {
-        LOG(LL_ERROR, ("%p TCP connect failed: %d", ch, err));
-      }
+      LOG(LL_DEBUG, ("%p TCP connected", ch));
       chd->wsd.sending = false;
       break;
     }
-    case MG_EV_WEBSOCKET_HANDSHAKE_DONE: {
-      mg_rpc_ws_handler(nc, ev, ev_data, user_data);
+    case MG_EV_WS_OPEN: {
+      mg_rpc_ws_handler(nc, ev, ev_data);
       chd->reconnect_interval = chd->cfg->reconnect_interval_min;
       reset_idle_timer(ch);
       break;
     }
-    case MG_EV_WEBSOCKET_FRAME:
-    case MG_EV_SEND: {
-      mg_rpc_ws_handler(nc, ev, ev_data, user_data);
+    case MG_EV_WS_MSG:
+    case MG_EV_WRITE: {
+      mg_rpc_ws_handler(nc, ev, ev_data);
       reset_idle_timer(ch);
       break;
     }
-    case MG_EV_TIMER: {
-      if (!ch->is_persistent(ch)) {
-        LOG(LL_INFO, ("%p CLOSING (idle)", ch));
-        mg_rpc_channel_ws_out_ch_close(ch);
-      }
+    case MG_EV_ERROR: {
+      mg_rpc_ws_handler(nc, ev, ev_data);
       break;
     }
     case MG_EV_CLOSE: {
       /* If the channel is being closed, we need to be careful because channel
        * data has already been destroyed. */
-      bool is_persistent = ch->is_persistent(ch);
-      mg_rpc_ws_handler(nc, ev, ev_data, user_data);
-      if (is_persistent) {
-        chd->wsd.nc = NULL;
-        chd->wsd.sending = false;
-        mg_rpc_channel_ws_out_reconnect(ch);
-      }
+      const bool is_persistent = ch->is_persistent(ch);
+      clear_idle_timer(chd);
+      mg_rpc_ws_handler(nc, ev, ev_data);
+      if (is_persistent) mg_rpc_channel_ws_out_reconnect(ch);
       break;
     }
   }
@@ -251,44 +253,23 @@ static void mg_rpc_channel_ws_out_ch_connect(struct mg_rpc_channel *ch) {
   struct mg_rpc_channel_ws_out_data *chd =
       (struct mg_rpc_channel_ws_out_data *) ch->channel_data;
   if (chd->wsd.nc != NULL) return;
-  struct mg_connect_opts opts;
-  memset(&opts, 0, sizeof(opts));
-  struct mg_rpc_channel_ws_out_cfg *cfg = chd->cfg;
-#if MG_ENABLE_SSL
-  opts.ssl_cert = cfg->ssl_cert.p;
-  opts.ssl_key = cfg->ssl_key.p;
-  opts.ssl_ca_cert = cfg->ssl_ca_cert.p;
-  opts.ssl_server_name = cfg->ssl_server_name.p;
-#endif
-  LOG(LL_INFO, ("%p Connecting to %s, SSL? %d", ch, cfg->server_address.p,
-#if MG_ENABLE_SSL
-                (opts.ssl_ca_cert != NULL)
-#else
-                0
-#endif
-                    ));
-
-  char *headers = NULL;
-  mg_asprintf(&headers, 0, "Origin: %s\r\n%.*s", MG_RPC_WS_ORIGIN,
-              (int) cfg->handshake_headers.len, cfg->handshake_headers.p);
+  const struct mg_rpc_channel_ws_out_cfg *cfg = chd->cfg;
+  LOG(LL_INFO, ("%p Connecting to %s", ch, cfg->server_address.p));
   chd->wsd.nc =
-      mg_connect_ws_opt(chd->mgr, MG_CB(mg_rpc_ws_out_handler, ch), opts,
-                        cfg->server_address.p, MG_RPC_WS_PROTOCOL, headers);
+      mg_ws_connect(chd->mgr, cfg->server_address.p, mg_rpc_ws_out_handler, ch,
+                    "Origin: %s\r\nSec-WebSocket-Protocol: %s\r\n%.*s",
+                    MG_RPC_WS_ORIGIN, MG_RPC_WS_PROTOCOL,
+                    (int) cfg->handshake_headers.len,
+                    (cfg->handshake_headers.len > 0 ? cfg->handshake_headers.p
+                                                    : ""));
   if (chd->wsd.nc == NULL) {
     mg_rpc_channel_ws_out_reconnect(ch);
   }
-  free(headers);
 }
 
 static const char *mg_rpc_channel_ws_out_get_type(struct mg_rpc_channel *ch) {
-#if MG_ENABLE_SSL
-  struct mg_rpc_channel_ws_out_data *chd =
-      (struct mg_rpc_channel_ws_out_data *) ch->channel_data;
-  return (chd->cfg->ssl_ca_cert.len > 0 ? "WSS_out" : "WS_out");
-#else
   (void) ch;
   return "WS_out";
-#endif
 }
 
 static bool mg_rpc_channel_ws_out_get_authn_info(
@@ -322,27 +303,17 @@ static void mg_rpc_channel_ws_out_ch_destroy(struct mg_rpc_channel *ch) {
   struct mg_rpc_channel_ws_out_data *chd =
       (struct mg_rpc_channel_ws_out_data *) ch->channel_data;
   mg_rpc_channel_ws_out_destroy_cfg(chd->cfg);
-  if (chd->fake_timer_connection != NULL) {
-    chd->fake_timer_connection->ev_timer_time = 0;
-    chd->fake_timer_connection->flags |= MG_F_CLOSE_IMMEDIATELY;
-  }
+  clear_idle_timer(chd);
+  mgos_clear_timer(chd->reconnect_timer_id);
   mg_rpc_channel_ws_ch_destroy(ch);
 }
 
-static void reconnect_ev_handler(struct mg_connection *c, int ev, void *p,
-                                 void *user_data) {
-  if (ev != MG_EV_TIMER) return;
-#if !MG_ENABLE_CALLBACK_USERDATA
-  void *user_data = nc->user_data;
-#endif
-  struct mg_rpc_channel *ch = (struct mg_rpc_channel *) user_data;
+static void reconnect_timer_cb(void *arg) {
+  struct mg_rpc_channel *ch = (struct mg_rpc_channel *) arg;
   struct mg_rpc_channel_ws_out_data *chd =
       (struct mg_rpc_channel_ws_out_data *) ch->channel_data;
-  if (c->flags & MG_F_CLOSE_IMMEDIATELY) return;
-  chd->fake_timer_connection = NULL;
+  chd->reconnect_timer_id = MGOS_INVALID_TIMER_ID;
   mg_rpc_channel_ws_out_ch_connect(ch);
-  c->flags |= MG_F_CLOSE_IMMEDIATELY;
-  (void) p;
 }
 
 static void mg_rpc_channel_ws_out_reconnect(struct mg_rpc_channel *ch) {
@@ -354,22 +325,10 @@ static void mg_rpc_channel_ws_out_reconnect(struct mg_rpc_channel *ch) {
   if (chd->reconnect_interval == 0) return;
   LOG(LL_DEBUG, ("reconnect in %d", chd->reconnect_interval));
 
-  /* Set reconnect timer */
-  {
-    struct mg_add_sock_opts opts;
-    struct mg_connection *c;
-    memset(&opts, 0, sizeof(opts));
-#if !MG_ENABLE_CALLBACK_USERDATA
-    opts.user_data = ch;
-#endif
-    c = mg_add_sock_opt(chd->mgr, INVALID_SOCKET,
-                        MG_CB(reconnect_ev_handler, ch), opts);
-    if (c != NULL) {
-      c->ev_timer_time = mg_time() + chd->reconnect_interval;
-      chd->reconnect_interval *= 2;
-    }
-    chd->fake_timer_connection = c;
-  }
+  mgos_clear_timer(chd->reconnect_timer_id);
+  chd->reconnect_timer_id = mgos_set_timer(chd->reconnect_interval * 1000, 0,
+                                           reconnect_timer_cb, ch);
+  chd->reconnect_interval *= 2;
 }
 
 static struct mg_rpc_channel_ws_out_cfg *mg_rpc_channel_ws_out_copy_cfg(
@@ -380,12 +339,6 @@ static struct mg_rpc_channel_ws_out_cfg *mg_rpc_channel_ws_out_copy_cfg(
   /* These will be passed to mongoose and need to be NUL-terminated. */
   out->server_address = mg_strdup_nul(in->server_address);
   out->handshake_headers = mg_strdup_nul(in->handshake_headers);
-#if MG_ENABLE_SSL
-  out->ssl_cert = mg_strdup_nul(in->ssl_cert);
-  out->ssl_key = mg_strdup_nul(in->ssl_key);
-  out->ssl_ca_cert = mg_strdup_nul(in->ssl_ca_cert);
-  out->ssl_server_name = mg_strdup_nul(in->ssl_server_name);
-#endif
   out->reconnect_interval_min = in->reconnect_interval_min;
   out->reconnect_interval_max = in->reconnect_interval_max;
   out->idle_close_timeout = in->idle_close_timeout;
@@ -396,12 +349,6 @@ static void mg_rpc_channel_ws_out_destroy_cfg(
     struct mg_rpc_channel_ws_out_cfg *cfg) {
   mg_strfree(&cfg->server_address);
   mg_strfree(&cfg->handshake_headers);
-#if MG_ENABLE_SSL
-  mg_strfree(&cfg->ssl_cert);
-  mg_strfree(&cfg->ssl_key);
-  mg_strfree(&cfg->ssl_ca_cert);
-  mg_strfree(&cfg->ssl_server_name);
-#endif
   memset(cfg, 0, sizeof(*cfg));
   free(cfg);
 }

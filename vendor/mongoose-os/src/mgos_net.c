@@ -156,10 +156,8 @@ bool mgos_net_get_ip_info(enum mgos_net_if_type if_type, int if_instance,
 }
 
 char *mgos_net_ip_to_str(const struct sockaddr_in *sin, char *out) {
-  union socket_address sa;
-  sa.sa.sa_family = AF_INET;
-  memcpy(&sa.sin, sin, sizeof(sa.sin));
-  mg_sock_addr_to_str(&sa, out, 16, MG_SOCK_STRINGIFY_IP);
+  const uint8_t *ip = (const uint8_t *) &sin->sin_addr.s_addr;
+  snprintf(out, 16, "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
   return out;
 }
 
@@ -181,7 +179,8 @@ bool mgos_net_str_to_ip_n(struct mg_str ips, struct sockaddr_in *sin) {
 }
 
 static void mgos_update_nameserver(void) {
-  char nameserver[16];
+  static char s_url[32];
+  char nameserver[16], url[32];
   struct mgos_net_ip_info ip_info;
   memset(&ip_info, 0, sizeof(ip_info));
   if (mgos_net_get_ip_info(MGOS_NET_IF_TYPE_ETHERNET, 0, &ip_info) &&
@@ -202,11 +201,13 @@ static void mgos_update_nameserver(void) {
 out:
   mgos_net_ip_to_str(&ip_info.dns, nameserver);
   struct mg_mgr *mgr = mgos_get_mgr();
-  if (mgr->nameserver != NULL && strcmp(mgr->nameserver, nameserver) == 0) {
-    return;
-  }
+  snprintf(url, sizeof(url), "udp://%s:53", nameserver);
+  if (strcmp(s_url, url) == 0) return;
   LOG(LL_DEBUG, ("Setting %s server to %s", "DNS", nameserver));
-  mg_set_nameserver(mgr, nameserver);
+  strcpy(s_url, url);
+  mgr->dns4.url = s_url;
+  /* If there is a connection to the old server, start afresh. */
+  if (mgr->dns4.c != NULL) mgr->dns4.c->is_closing = 1;
 }
 
 enum mgos_init_result mgos_net_init(void) {

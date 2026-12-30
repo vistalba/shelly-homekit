@@ -24,40 +24,26 @@
 static struct mg_rpc_channel *mgos_rpc_channel_ws_out_factory(
     struct mg_str scheme, struct mg_str dst_uri, struct mg_str fragment,
     void *arg) {
-  char val_buf[MG_MAX_PATH];
+  char val_buf[16];
+  const struct mg7_str params = mgos_str7(fragment);
   struct mg_rpc_channel_ws_out_cfg chcfg;
   memset(&chcfg, 0, sizeof(chcfg));
   chcfg.server_address = dst_uri;
-#if MG_ENABLE_SSL
-  if (mg_get_http_var(&fragment, "ssl_cert", val_buf, sizeof(val_buf)) > 0) {
-    chcfg.ssl_cert = mg_strdup(mg_mk_str(val_buf));
-  }
-  if (mg_get_http_var(&fragment, "key", val_buf, sizeof(val_buf)) > 0) {
-    chcfg.ssl_key = mg_strdup(mg_mk_str(val_buf));
-  }
-  if (mg_get_http_var(&fragment, "ssl_ca_cert", val_buf, sizeof(val_buf)) > 0) {
-    chcfg.ssl_ca_cert = mg_strdup(mg_mk_str(val_buf));
-  }
-  if (mg_get_http_var(&fragment, "ssl_server_name", val_buf, sizeof(val_buf)) >
-      0) {
-    chcfg.ssl_server_name = mg_strdup(mg_mk_str(val_buf));
-  }
-#endif
-  if (mg_get_http_var(&fragment, "reconnect_interval_min", val_buf,
+  if (mg_http_get_var(&params, "reconnect_interval_min", val_buf,
                       sizeof(val_buf)) > 0) {
     chcfg.reconnect_interval_min = atoi(val_buf);
   } else {
     chcfg.reconnect_interval_min =
         mgos_sys_config_get_rpc_ws_reconnect_interval_min();
   }
-  if (mg_get_http_var(&fragment, "reconnect_interval_max", val_buf,
+  if (mg_http_get_var(&params, "reconnect_interval_max", val_buf,
                       sizeof(val_buf)) > 0) {
     chcfg.reconnect_interval_max = atoi(val_buf);
   } else {
     chcfg.reconnect_interval_max =
         mgos_sys_config_get_rpc_ws_reconnect_interval_max();
   }
-  if (mg_get_http_var(&fragment, "idle_close_timeout", val_buf,
+  if (mg_http_get_var(&params, "idle_close_timeout", val_buf,
                       sizeof(val_buf)) > 0) {
     chcfg.idle_close_timeout = atoi(val_buf);
   } else {
@@ -67,12 +53,6 @@ static struct mg_rpc_channel *mgos_rpc_channel_ws_out_factory(
 
   struct mg_rpc_channel *ch = mg_rpc_channel_ws_out(mgos_get_mgr(), &chcfg);
 
-#if MG_ENABLE_SSL
-  mg_strfree(&chcfg.ssl_cert);
-  mg_strfree(&chcfg.ssl_key);
-  mg_strfree(&chcfg.ssl_ca_cert);
-  mg_strfree(&chcfg.ssl_server_name);
-#endif
 
   (void) scheme;
   (void) arg;
@@ -85,12 +65,6 @@ static void mgos_rpc_channel_ws_out_cfg_from_sys(
   const struct mgos_config_rpc_ws *wscfg = &cfg->rpc.ws;
   memset(chcfg, 0, sizeof(*chcfg));
   chcfg->server_address = mg_mk_str(wscfg->server_address);
-#if MG_ENABLE_SSL
-  chcfg->ssl_cert = mg_mk_str(wscfg->ssl_cert);
-  chcfg->ssl_key = mg_mk_str(wscfg->ssl_key);
-  chcfg->ssl_ca_cert = mg_mk_str(wscfg->ssl_ca_cert);
-  chcfg->ssl_server_name = mg_mk_str(wscfg->ssl_server_name);
-#endif
   chcfg->reconnect_interval_min = wscfg->reconnect_interval_min;
   chcfg->reconnect_interval_max = wscfg->reconnect_interval_max;
 }
@@ -110,9 +84,5 @@ bool mgos_rpc_ws_init(void) {
   }
   mg_rpc_add_channel_factory(c, mg_mk_str("ws"),
                              mgos_rpc_channel_ws_out_factory, NULL);
-#if MG_ENABLE_SSL
-  mg_rpc_add_channel_factory(c, mg_mk_str("wss"),
-                             mgos_rpc_channel_ws_out_factory, NULL);
-#endif
   return true;
 }

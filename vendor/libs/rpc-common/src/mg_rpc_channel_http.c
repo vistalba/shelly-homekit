@@ -28,17 +28,19 @@
 #include "frozen.h"
 
 #include "mgos_hal.h"
+#include "mgos_http_util.h"
 #include "mgos_sys_config.h"
 
 static const char *s_headers =
     "Content-Type: application/json\r\n"
     "Access-Control-Allow-Origin: *\r\n"
-    "Access-Control-Allow-Headers: *";
+    "Access-Control-Allow-Headers: *\r\n";
 
 struct mg_rpc_channel_http_data {
   struct mg_mgr *mgr;
   struct mg_connection *nc;
-  struct http_message *hm;
+  unsigned long nc_id;
+  struct mg_http_message *hm; /* Only valid while frame is being handled. */
   struct mg_rpc_channel *ch;
   const char *default_auth_domain;
   const char *default_auth_file;
@@ -51,6 +53,14 @@ struct mg_rpc_channel_http_data {
 
 SLIST_HEAD(s_http_chd, mg_rpc_channel_http_data)
 s_http_chd = SLIST_HEAD_INITIALIZER(&s_http_chd);
+
+static void send_head(struct mg_connection *nc, int code, bool keep_alive,
+                      long content_len) {
+  char headers[200];
+  snprintf(headers, sizeof(headers), "%sConnection: %s\r\n", s_headers,
+           (keep_alive ? "keep-alive" : "close"));
+  mgos_http_send_head(nc, code, headers, content_len);
+}
 
 static void ch_closed(void *arg) {
   struct mg_rpc_channel *ch = arg;
@@ -70,8 +80,8 @@ static bool nc_is_valid(struct mg_rpc_channel *ch) {
   struct mg_connection *c;
   struct mg_rpc_channel_http_data *chd = ch->channel_data;
   if (chd->nc == NULL) return false;
-  for (c = mg_next(chd->mgr, NULL); c != NULL; c = mg_next(chd->mgr, c)) {
-    if (c == chd->nc && !(c->flags & MG_F_CLOSE_IMMEDIATELY)) return true;
+  for (c = chd->mgr->conns; c != NULL; c = c->next) {
+    if (c == chd->nc && c->id == chd->nc_id && !c->is_closing) return true;
   }
   chd->nc = NULL;
   close_ch(ch);
@@ -87,8 +97,7 @@ static void mg_rpc_channel_http_ch_close(struct mg_rpc_channel *ch) {
   if (!nc_is_valid(ch)) {
     return;
   }
-  mg_http_send_error(chd->nc, 400, "Invalid request");
-  chd->nc->flags |= MG_F_SEND_AND_CLOSE;
+  mgos_http_send_error(chd->nc, 400, "Invalid request");
   chd->nc = NULL;
   close_ch(ch);
 }
@@ -97,46 +106,26 @@ static bool mg_rpc_channel_http_get_authn_info(
     struct mg_rpc_channel *ch, const char *auth_domain, const char *auth_file,
     struct mg_rpc_authn_info *authn) {
   struct mg_rpc_channel_http_data *chd = ch->channel_data;
-  bool ret = false;
-  struct mg_str *hdr;
-  char username_buf[50];
-  char *username = username_buf;
-  int algo = mgos_sys_config_get_rpc_auth_algo();
+  struct mg_str username;
 
   if (auth_domain == NULL || auth_file == NULL) {
     auth_domain = chd->default_auth_domain;
     auth_file = chd->default_auth_file;
   }
 
-  if (auth_domain == NULL || auth_file == NULL) {
-    goto clean;
+  if (auth_domain == NULL || auth_file == NULL || chd->hm == NULL) {
+    return false;
   }
 
-  if (!mg_http_is_authorized(
-          chd->hm, chd->hm->uri, auth_domain, auth_file,
-          (MG_AUTH_FLAG_IS_GLOBAL_PASS_FILE | MG_AUTH_FLAG_ALGO(algo)))) {
-    goto clean;
+  if (!mgos_http_is_authorized(
+          chd->hm, auth_domain, auth_file,
+          (enum mg_auth_algo) mgos_sys_config_get_rpc_auth_algo(),
+          &username)) {
+    return false;
   }
 
-  /* Parse "Authorization:" header, fail fast on parse error */
-  if (chd->hm == NULL ||
-      (hdr = mg_get_http_header(chd->hm, "Authorization")) == NULL ||
-      mg_http_parse_header2(hdr, "username", &username, sizeof(username_buf)) ==
-          0) {
-    /* No auth header is present */
-    goto clean;
-  }
-
-  /* Got username from the Authorization header */
-  authn->username = mg_strdup(mg_mk_str(username));
-
-  ret = true;
-
-clean:
-  if (username != username_buf) {
-    free(username);
-  }
-  return ret;
+  authn->username = mg_strdup(username);
+  return true;
 }
 
 static void mg_rpc_channel_http_send_not_authorized(struct mg_rpc_channel *ch,
@@ -155,20 +144,10 @@ static void mg_rpc_channel_http_send_not_authorized(struct mg_rpc_channel *ch,
 
   if (!nc_is_valid(ch)) return;
 
-  mg_send_response_line(chd->nc, 401, s_headers);
-  mg_printf(chd->nc, "Content-Length: %d\r\n", 0);
-  mg_printf(chd->nc, "Connection: %s\r\n", "close");
-  mg_printf(
-      chd->nc,
-      "WWW-Authenticate: Digest "
-      "qop=\"auth\", realm=\"%s\", nonce=\"%lx\", algorithm=%s\r\n"
-      "\r\n",
-      auth_domain, (unsigned long) mg_time(),
-      (mgos_sys_config_get_rpc_auth_algo() == MG_AUTH_ALGO_MD5 ? "MD5"
-                                                               : "SHA-256"));
-
-  /* We sent a response, the channel is no more. */
-  chd->nc->flags |= MG_F_SEND_AND_CLOSE;
+  /* We send a response, the channel is no more. */
+  mgos_http_send_auth_request(
+      chd->nc, auth_domain,
+      (enum mg_auth_algo) mgos_sys_config_get_rpc_auth_algo(), s_headers);
   chd->nc = NULL;
   close_ch(ch);
 }
@@ -204,8 +183,6 @@ static void mg_rpc_channel_http_ch_destroy(struct mg_rpc_channel *ch) {
   free(ch);
 }
 
-extern const char *mg_status_message(int status_code);
-
 static bool mg_rpc_channel_http_send_frame(struct mg_rpc_channel *ch,
                                            const struct mg_str f) {
   struct mg_rpc_channel_http_data *chd = ch->channel_data;
@@ -231,16 +208,12 @@ static bool mg_rpc_channel_http_send_frame(struct mg_rpc_channel *ch,
   } else {
     body = f;
   }
-  mg_send_response_line(nc, code, s_headers);
-  mg_printf(nc, "Content-Length: %d\r\n", (int) body.len + 2);
-  mg_printf(nc, "Connection: %s\r\n",
-            (chd->is_keep_alive ? "keep-alive" : "close"));
-  mg_printf(nc, "\r\n%.*s\r\n", (int) body.len, body.p);
+  send_head(nc, code, chd->is_keep_alive, body.len + 2);
+  mg_send(nc, body.p, body.len);
+  mg_send(nc, "\r\n", 2);
+  mgos_http_response_done(nc, !chd->is_keep_alive /* close */);
 
-  if (!chd->is_keep_alive) {
-    nc->flags |= MG_F_SEND_AND_CLOSE;
-    chd->nc = NULL;
-  }
+  if (!chd->is_keep_alive) chd->nc = NULL;
 
   /*
    * Schedule a callback which will emit SENT and CLOSED events. mg_rpc expects
@@ -252,47 +225,54 @@ static bool mg_rpc_channel_http_send_frame(struct mg_rpc_channel *ch,
   return true;
 }
 
-static bool is_keepalive(struct http_message *hm) {
-  struct mg_str *conn_hdr = mg_get_http_header(hm, "Connection");
-  return (conn_hdr != NULL && mg_vcasecmp(conn_hdr, "keep-alive") == 0);
+static void ch_start_request(struct mg_rpc_channel_http_data *chd,
+                             struct mg_connection *nc,
+                             struct mg_http_message *hm, bool is_rest) {
+  chd->nc = nc;
+  chd->nc_id = nc->id;
+  chd->hm = hm;
+  chd->is_rest = is_rest;
+  chd->is_keep_alive = mgos_http_header_is(hm, "Connection", "keep-alive");
+}
+
+/* Note: channel is always destroyed asynchronously, chd is still valid. */
+static void ch_request_handled(struct mg_rpc_channel_http_data *chd) {
+  chd->hm = NULL;
 }
 
 void mg_rpc_channel_http_recd_frame(struct mg_connection *nc,
-                                    struct http_message *hm,
+                                    struct mg_http_message *hm,
                                     struct mg_rpc_channel *ch,
                                     const struct mg_str frame) {
   struct mg_rpc_channel_http_data *chd = ch->channel_data;
-  chd->nc = nc;
-  chd->hm = hm;
-  chd->is_rest = false;
-  chd->is_keep_alive = is_keepalive(hm);
+  ch_start_request(chd, nc, hm, false /* is_rest */);
 
   if (!chd->is_open) {
     chd->is_open = true;
     ch->ev_handler(ch, MG_RPC_CHANNEL_OPEN, NULL);
   }
   ch->ev_handler(ch, MG_RPC_CHANNEL_FRAME_RECD, (void *) &frame);
+  ch_request_handled(chd);
 }
 
 void mg_rpc_channel_http_recd_parsed_frame(struct mg_connection *nc,
-                                           struct http_message *hm,
+                                           struct mg_http_message *hm,
                                            struct mg_rpc_channel *ch,
                                            const struct mg_str method,
                                            const struct mg_str args) {
   struct mg_rpc_channel_http_data *chd = ch->channel_data;
-  chd->nc = nc;
-  chd->hm = hm;
-  chd->is_rest = true;
-  chd->is_keep_alive = is_keepalive(hm);
+  ch_start_request(chd, nc, hm, true /* is_rest */);
 
-  if (mg_vcasecmp(&hm->method, "OPTIONS") == 0) {
+  const struct mg_str http_method = mgos_str(hm->method);
+  if (mg_vcasecmp(&http_method, "OPTIONS") == 0) {
     // CORS check.
-    mg_send_response_line(chd->nc, 200, s_headers);
-    mg_printf(nc, "Content-Length: %d\r\n", 0);
-    mg_printf(nc, "Connection: %s\r\n",
-              (chd->is_keep_alive ? "keep-alive" : "close"));
-    mg_printf(nc, "\r\n");
-    if (!chd->is_keep_alive) chd->nc->flags |= MG_F_SEND_AND_CLOSE;
+    send_head(nc, 200, chd->is_keep_alive, 0);
+    mgos_http_response_done(nc, !chd->is_keep_alive /* close */);
+    ch_request_handled(chd);
+    if (!chd->is_keep_alive) {
+      chd->nc = NULL;
+      close_ch(ch);
+    }
     return;
   }
 
@@ -305,14 +285,14 @@ void mg_rpc_channel_http_recd_parsed_frame(struct mg_connection *nc,
 
   struct mbuf args_mb;
   mbuf_init(&args_mb, 0);
-  if (mg_vcasecmp(&hm->method, "GET") == 0 && args.len == 0 &&
-      hm->query_string.len > 0) {
+  if (mg_vcasecmp(&http_method, "GET") == 0 && args.len == 0 &&
+      hm->query.len > 0) {
     // Construct args from query string.
     bool first = true;
     mbuf_append(&args_mb, "{", 1);
-    struct mg_str qs = hm->query_string, k, v;
+    struct mg_str qs = mgos_str(hm->query), k, v;
     while ((qs = mg_next_query_string_entry_n(qs, &k, &v)).p != NULL) {
-      if (mg_url_decode_n(k, &k, 1) < 0 || mg_url_decode_n(v, &v, 1) < 0) {
+      if (!mgos_http_url_decode(&k) || !mgos_http_url_decode(&v)) {
         break;
       }
       if (first) {
@@ -340,6 +320,7 @@ void mg_rpc_channel_http_recd_parsed_frame(struct mg_connection *nc,
 
   ch->ev_handler(ch, MG_RPC_CHANNEL_FRAME_RECD_PARSED, &frame);
   mbuf_free(&args_mb);
+  ch_request_handled(chd);
 }
 
 struct mg_rpc_channel *mg_rpc_channel_http(struct mg_connection *nc,
@@ -349,7 +330,7 @@ struct mg_rpc_channel *mg_rpc_channel_http(struct mg_connection *nc,
   struct mg_rpc_channel *ch = NULL;
   struct mg_rpc_channel_http_data *chd, *chdt;
   SLIST_FOREACH_SAFE(chd, &s_http_chd, next, chdt) {
-    if (chd->nc == nc) {
+    if (chd->nc == nc && chd->nc_id == nc->id && !chd->closing) {
       ch = chd->ch;
     } else {
       // Close channels for which connections may have been closed.
@@ -386,6 +367,8 @@ struct mg_rpc_channel *mg_rpc_channel_http(struct mg_connection *nc,
   chd->default_auth_domain = default_auth_domain;
   chd->default_auth_file = default_auth_file;
   chd->mgr = nc->mgr;
+  chd->nc = nc;
+  chd->nc_id = nc->id;
   ch->channel_data = chd;
   chd->ch = ch;
 

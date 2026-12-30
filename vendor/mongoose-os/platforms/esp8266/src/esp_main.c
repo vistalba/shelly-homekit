@@ -33,6 +33,7 @@
 #include "mgos_ota.h"
 #endif
 #include "mgos_uart_internal.h"
+#include "mgos_vfs.h"
 
 #ifdef MGOS_HAVE_ADC
 #include "esp_adc.h"
@@ -76,18 +77,7 @@ static void mgos_mg_poll_cb(void *arg) {
   int timeout_ms = 0;
   if (mongoose_poll(0) == 0) {
     /* Nothing is happening now, see when next timer is due. */
-    double min_timer = mg_mgr_min_timer(mgos_get_mgr());
-    if (min_timer > 0) {
-      /* Note: timeout_ms can get negative if a timer is past due. That's ok. */
-      timeout_ms = (int) ((min_timer - mg_time()) * 1000.0);
-      if (timeout_ms < 0) {
-        timeout_ms = 0; /* Now */
-      } else if (timeout_ms > MGOS_MONGOOSE_MAX_POLL_SLEEP_MS) {
-        timeout_ms = MGOS_MONGOOSE_MAX_POLL_SLEEP_MS;
-      }
-    } else {
-      timeout_ms = MGOS_MONGOOSE_MAX_POLL_SLEEP_MS;
-    }
+    timeout_ms = mongoose_next_poll_ms(MGOS_MONGOOSE_MAX_POLL_SLEEP_MS);
   } else {
     /* Things are happening, we need another poll ASAP. */
   }

@@ -25,6 +25,8 @@
 #include <avahi-common/simple-watch.h>
 #include <avahi-common/strlst.h>
 
+#include "common/queue.h"
+
 #include "mgos.h"
 
 static AvahiClient *s_client = NULL;

@@ -18,7 +18,9 @@
 #include "mgos_sntp.h"
 
 #include <stdbool.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "common/cs_dbg.h"
 
@@ -43,43 +45,30 @@ struct mgos_sntp_state {
 static struct mgos_sntp_state s_state;
 static void mgos_sntp_retry(void);
 
-static void mgos_sntp_ev(struct mg_connection *nc, int ev, void *ev_data,
-                         void *user_data) {
-  char addr[32];
+static void mgos_sntp_ev(struct mg_connection *nc, int ev, void *ev_data) {
   switch (ev) {
-    case MG_EV_CONNECT: {
-      if (*((int *) ev_data) == 0) {
-        mg_sock_addr_to_str(&nc->sa, addr, sizeof(addr), MG_SOCK_STRINGIFY_IP);
-        LOG(LL_DEBUG, ("SNTP sent query to %s", addr));
-        mg_sntp_send_request(nc);
-      }
-      break;
-    }
-    case MG_SNTP_REPLY: {
-      struct mg_sntp_message *m = (struct mg_sntp_message *) ev_data;
-      double now = mg_time();
-      double delta = (m->time - now);
-      mg_sock_addr_to_str(&nc->sa, addr, sizeof(addr), MG_SOCK_STRINGIFY_IP);
-      LOG(LL_INFO, ("SNTP reply from %s: time %lf, local %lf, delta %lf", addr,
-                    m->time, now, delta));
-      if (mgos_settimeofday(m->time, NULL) != 0) {
+    case MG_EV_SNTP_TIME: {
+      char addr[32];
+      const double t = *((const uint64_t *) ev_data) / 1000.0;
+      const double now = mg_time();
+      LOG(LL_INFO,
+          ("SNTP reply from %s: time %lf, local %lf, delta %lf",
+           mgos_mongoose_addr_to_str(&nc->rem, false, addr, sizeof(addr)), t,
+           now, t - now));
+      if (mgos_settimeofday(t, NULL) != 0) {
         LOG(LL_ERROR, ("Failed to set time"));
       }
       s_state.sync_ok = true;
       s_state.retry_timeout_ms = 0;
       s_state.last_synced_uptime = mgos_uptime();
-      nc->flags |= MG_F_CLOSE_IMMEDIATELY;
       if (s_state.retry_timer_id != MGOS_INVALID_TIMER_ID) {
         mgos_clear_timer(s_state.retry_timer_id);
         s_state.retry_timer_id = MGOS_INVALID_TIMER_ID;
       }
-      (void) delta;
       break;
     }
-    case MG_SNTP_MALFORMED_REPLY:
-    case MG_SNTP_FAILED:
-      LOG(LL_ERROR, ("SNTP error: %d", ev));
-      nc->flags |= MG_F_CLOSE_IMMEDIATELY;
+    case MG_EV_ERROR:
+      LOG(LL_ERROR, ("SNTP error: %s", (const char *) ev_data));
       break;
     case MG_EV_CLOSE:
       if (s_state.nc == nc) {
@@ -88,20 +77,24 @@ static void mgos_sntp_ev(struct mg_connection *nc, int ev, void *ev_data,
       }
       break;
   }
-  (void) nc;
-  (void) user_data;
 }
 
 static bool mgos_sntp_query(const char *server) {
+  char url[128];
   if (s_state.nc != NULL) {
-    s_state.nc->flags |= MG_F_CLOSE_IMMEDIATELY;
+    s_state.nc->is_closing = 1;
+    s_state.nc = NULL;
   }
   if (server == NULL) {
     return false;
   }
   s_state.sync_ok = false;
-  s_state.nc = mg_sntp_connect(mgos_get_mgr(), mgos_sntp_ev, NULL, server);
-  LOG(LL_DEBUG, ("SNTP query to %s", server));
+  const char *p = strstr(server, "://");
+  if (p != NULL) server = p + 3;
+  snprintf(url, sizeof(url), "udp://%s%s", server,
+           (strchr(server, ':') == NULL ? ":123" : ""));
+  LOG(LL_DEBUG, ("SNTP query to %s", url));
+  s_state.nc = mg_sntp_connect(mgos_get_mgr(), url, mgos_sntp_ev, NULL);
   return (s_state.nc != NULL);
 }
 
@@ -149,19 +142,6 @@ static void mgos_sntp_retry(void) {
       mgos_set_timer(rt_ms, 0, mgos_sntp_retry_timer_cb, NULL);
 }
 
-static void mgos_time_change_cb(int ev, void *evd, void *arg) {
-  struct mg_mgr *mgr = (struct mg_mgr *) arg;
-  struct mgos_time_changed_arg *ev_data = (struct mgos_time_changed_arg *) evd;
-  struct mg_connection *nc;
-  for (nc = mg_next(mgr, NULL); nc != NULL; nc = mg_next(mgr, nc)) {
-    if (nc->ev_timer_time > 0) {
-      nc->ev_timer_time += ev_data->delta;
-    }
-  }
-
-  (void) ev;
-}
-
 static void mgos_sntp_update_server(void) {
   struct mgos_net_ip_info ip_info;
   memset(&ip_info, 0, sizeof(ip_info));
@@ -205,8 +185,6 @@ double mgos_sntp_get_last_synced_uptime(void) {
 
 bool mgos_sntp_init(void) {
   if (!mgos_sys_config_get_sntp_enable()) return true;
-  mgos_event_add_handler(MGOS_EVENT_TIME_CHANGED, mgos_time_change_cb,
-                         mgos_get_mgr());
   mgos_event_add_group_handler(MGOS_EVENT_GRP_NET, mgos_sntp_net_ev, NULL);
   return true;
 }

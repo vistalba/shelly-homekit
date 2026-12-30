@@ -20,11 +20,6 @@
 #include <errno.h>
 #include <stdlib.h>
 #include <stdio.h>
-// For PPP
-#include "mbedtls/des.h"
-#include "mbedtls/md4.h"
-#include "mbedtls/md5.h"
-#include "mbedtls/sha1.h"
 
 #ifdef __cplusplus
 extern "C" {

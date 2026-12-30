@@ -429,9 +429,6 @@ enum mgos_init_result mgos_sys_config_init(void) {
     cs_log_set_level((enum cs_log_level) mgos_sys_config_get_debug_level());
   }
   cs_log_set_file_level(mgos_sys_config_get_debug_file_level());
-#if MG_SSL_IF == MG_SSL_IF_MBEDTLS
-  mbedtls_debug_set_threshold(mgos_sys_config_get_debug_mbedtls_level());
-#endif
 
   mgos_ro_vars_set_app(&mgos_sys_ro_vars, MGOS_APP);
   mgos_ro_vars_set_arch(&mgos_sys_ro_vars, CS_STRINGIFY_MACRO(FW_ARCHITECTURE));
@@ -478,11 +475,6 @@ enum mgos_init_result mgos_sys_config_init(void) {
   LOG(LL_INFO, ("WDT: %d seconds", mgos_sys_config_get_sys_wdt_timeout()));
   mgos_wdt_set_timeout(mgos_sys_config_get_sys_wdt_timeout());
   mgos_wdt_set_feed_on_poll(true);
-
-#if MG_ENABLE_HEXDUMP
-  mgos_get_mgr()->hexdump_file =
-      mgos_sys_config_get_debug_mg_mgr_hexdump_file();
-#endif
 
   return MGOS_INIT_OK;
 }

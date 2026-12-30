@@ -21,6 +21,8 @@
 #include "HAPPlatformKeyValueStore+SDKDomains.h"
 #include "HAPPlatformMFiTokenAuth+Init.h"
 
+#include "common/cs_base64.h"
+
 #include "mgos.h"
 #include "mgos_hap.h"
 

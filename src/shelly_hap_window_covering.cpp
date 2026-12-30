@@ -28,7 +28,7 @@
 namespace shelly {
 namespace hap {
 
-const int DISPLAY_TYPE_WINDOW_COVERING = 0;
+// 0 is window covering.
 const int DISPLAY_TYPE_WINDOW = 1;
 const int DISPLAY_TYPE_GARAGE_DOOR = 2;
 

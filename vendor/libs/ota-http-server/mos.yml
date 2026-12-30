@@ -12,7 +12,6 @@ config_schema:
 libs:
   - location: https://github.com/mongoose-os-libs/http-server
   - location: https://github.com/mongoose-os-libs/ota-common
-  - location: https://github.com/mongoose-os-libs/ota-http-client
 
 tags:
   - c

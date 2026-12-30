@@ -28,6 +28,7 @@
 #include "common/str_util.h"
 
 #ifdef MGOS_HAVE_MONGOOSE
+#include "mgos_http_util.h"
 #include "mgos_mongoose.h"
 #include "mgos_sys_config.h"
 #include "mgos_time.h"
@@ -135,44 +136,35 @@ static bool mg_rpc_handle_response(struct mg_rpc *c,
 static struct mg_rpc_sent_request_info *mg_rpc_dequeue_request(
     struct mg_rpc *c, struct mg_str id);
 
-#ifdef MGOS_HAVE_MONGOOSE
-static bool canonicalize_dst_uri(const struct mg_str sch,
-                                 const struct mg_str user_info,
-                                 const struct mg_str host, unsigned int port,
-                                 const struct mg_str path,
-                                 const struct mg_str qs, struct mg_str *uri) {
-  return (mg_assemble_uri(&sch, &user_info, &host, port, &path, &qs,
-                          NULL /* fragment */, 1 /* normalize_path */,
-                          uri) == 0);
+/*
+ * Splits destination URI into scheme, URI without the fragment and fragment.
+ * Returns false if it's not an URI but a simple ID.
+ */
+static bool parse_dst_uri(const struct mg_str dst, struct mg_str *scheme,
+                          struct mg_str *uri, struct mg_str *fragment) {
+  const char *p = mg_strstr(dst, mg_mk_str("://"));
+  if (p == NULL || p == dst.p) return false;
+  const char *h = mg_strchr(dst, '#');
+  if (h != NULL && h < p) return false;
+  *scheme = mg_mk_str_n(dst.p, p - dst.p);
+  if (h != NULL) {
+    *uri = mg_mk_str_n(dst.p, h - dst.p);
+    *fragment = mg_mk_str_n(h + 1, dst.p + dst.len - h - 1);
+  } else {
+    *uri = dst;
+    *fragment = mg_mk_str_n(NULL, 0);
+  }
+  return true;
 }
-#endif
 
 static bool dst_is_equal(const struct mg_str d1, const struct mg_str d2) {
-#ifdef MGOS_HAVE_MONGOOSE
-  unsigned int port1, port2;
-  struct mg_str sch1, ui1, host1, path1, qs1, f1;
-  struct mg_str sch2, ui2, host2, path2, qs2, f2;
-  bool iu1, iu2, result = false;
-  iu1 = (mg_parse_uri(d1, &sch1, &ui1, &host1, &port1, &path1, &qs1, &f1) == 0);
-  iu2 = (mg_parse_uri(d2, &sch2, &ui2, &host2, &port2, &path2, &qs2, &f2) == 0);
-  if (!iu1 && !iu2) {
-    result = (mg_strcmp(d1, d2) == 0);
-  } else if (iu1 && iu2) {
-    struct mg_str u1, u2;
-    if (canonicalize_dst_uri(sch1, ui1, host1, port1, path1, qs1, &u1) &&
-        canonicalize_dst_uri(sch2, ui2, host2, port2, path2, qs2, &u2)) {
-      result = (mg_strcmp(u1, u2) == 0);
-    }
-    free((void *) u1.p);
-    free((void *) u2.p);
-  } else {
-    /* URI vs simple ID comparisons remain undefined for now. */
-    result = false;
-  }
-  return result;
-#else
+  struct mg_str sch1, u1, f1, sch2, u2, f2;
+  const bool iu1 = parse_dst_uri(d1, &sch1, &u1, &f1);
+  const bool iu2 = parse_dst_uri(d2, &sch2, &u2, &f2);
+  if (iu1 && iu2) return (mg_strcmp(u1, u2) == 0);
+  /* URI vs simple ID comparisons remain undefined for now. */
+  if (iu1 != iu2) return false;
   return (mg_strcmp(d1, d2) == 0);
-#endif
 }
 
 static struct mg_rpc_channel_info_internal *mg_rpc_find_channel_by_id(
@@ -192,17 +184,8 @@ mg_rpc_get_channel_info_internal_by_dst(struct mg_rpc *c, struct mg_str *dst) {
   struct mg_rpc_channel_info_internal *ci;
   struct mg_rpc_channel_info_internal *default_ch = NULL;
   if (c == NULL) return NULL;
-  bool is_uri = false;
-#ifdef MGOS_HAVE_MONGOOSE
-  unsigned int port;
-  struct mg_str scheme, user_info, host, path, query, fragment;
-  if (dst->len > 0 &&
-      mg_parse_uri(*dst, &scheme, &user_info, &host, &port, &path, &query,
-                   &fragment) == 0 &&
-      scheme.len > 0) {
-    is_uri = true;
-  }
-#endif
+  struct mg_str scheme, uri, fragment;
+  const bool is_uri = parse_dst_uri(*dst, &scheme, &uri, &fragment);
   SLIST_FOREACH(ci, &c->channels, channels) {
     /* For implied destinations we use default route. */
     if (dst->len != 0 && dst_is_equal(*dst, ci->dst)) {
@@ -212,15 +195,12 @@ mg_rpc_get_channel_info_internal_by_dst(struct mg_rpc *c, struct mg_str *dst) {
   }
   /* If destination is a URI, maybe it tells us to open an outgoing channel. */
   if (is_uri) {
-#ifdef MGOS_HAVE_MONGOOSE
     struct mg_rpc_channel_factory_info *cfi;
     SLIST_FOREACH(cfi, &c->channel_factories, next) {
       if (mg_strcmp(cfi->uri_scheme, scheme) == 0) break;
     }
     if (cfi != NULL) {
-      struct mg_str canon_dst = MG_NULL_STR;
-      canonicalize_dst_uri(scheme, user_info, host, port, path, query,
-                           &canon_dst);
+      struct mg_str canon_dst = mg_strdup(uri);
       struct mg_rpc_channel *ch =
           cfi->factory_func(scheme, canon_dst, fragment, cfi->factory_func_arg);
       if (ch != NULL) {
@@ -239,7 +219,6 @@ mg_rpc_get_channel_info_internal_by_dst(struct mg_rpc *c, struct mg_str *dst) {
           ("Unsupported connection scheme in %.*s", (int) dst->len, dst->p));
       ci = NULL;
     }
-#endif
   } else {
     ci = default_ch;
   }
@@ -959,9 +938,13 @@ bool mg_rpc_send_error_jsonf(struct mg_rpc_request_info *ri, int error_code,
   return ret;
 }
 
-static bool mg_rpc_check_nonce(const char *nonce) {
-  double now = mg_time();
-  double val = (double) strtoul(nonce, NULL, 10);
+static bool mg_rpc_check_nonce(const struct mg_str nonce) {
+  char buf[21];
+  if (nonce.len >= sizeof(buf)) return false;
+  memcpy(buf, nonce.p, nonce.len);
+  buf[nonce.len] = '\0';
+  const double now = mg_time();
+  const double val = (double) strtoull(buf, NULL, 10);
   return (now >= val) && (now - val < 60 * 60);
 }
 
@@ -1027,7 +1010,7 @@ bool mg_rpc_check_digest_auth(struct mg_rpc_request_info *ri) {
     return false;
   }
 
-  if (!mg_rpc_check_nonce(nonce.p)) {
+  if (!mg_rpc_check_nonce(nonce)) {
     LOG(LL_DEBUG, ("Old nonce, failing auth"));
     return true;
   }
@@ -1039,7 +1022,7 @@ bool mg_rpc_check_digest_auth(struct mg_rpc_request_info *ri) {
     return false;
   }
 
-  int authenticated = mg_check_digest_auth_algo(
+  const bool authenticated = mgos_http_check_digest(
       mg_mk_str("dummy_method"), mg_mk_str("dummy_uri"), username, cnonce,
       response, mg_mk_str("auth"), mg_mk_str("1"), nonce, realm, algo,
       htdigest_fp);

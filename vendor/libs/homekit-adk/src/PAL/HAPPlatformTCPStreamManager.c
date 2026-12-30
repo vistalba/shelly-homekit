@@ -22,10 +22,25 @@
 #include "mgos.h"
 #include "mgos_mongoose.h"
 
-#define HAP_F_CONN_PENDING MG_F_USER_1
-#define HAP_F_CONN_ACCEPTED MG_F_USER_2
-#define HAP_F_READ_PENDING MG_F_USER_3
-#define HAP_F_WRITE_PENDING MG_F_USER_4
+#include "mgos_http_util.h"
+#include "mgos_mongoose_internal.h"
+
+#define HAP_F_CONN_PENDING  (1 << 0)
+#define HAP_F_CONN_ACCEPTED (1 << 1)
+#define HAP_F_READ_PENDING  (1 << 2)
+#define HAP_F_WRITE_PENDING (1 << 3)
+
+// Per-connection state, stored in the mg_connection itself.
+struct conn_data {
+    HAPPlatformTCPStreamManagerRef tm;
+    HAPPlatformTCPStream* ts;
+    uint8_t flags;
+};
+_Static_assert(sizeof(struct conn_data) <= MG_DATA_SIZE, "MG_DATA_SIZE is too small");
+
+static struct conn_data* CD(struct mg_connection* nc) {
+    return (struct conn_data*) nc->data;
+}
 
 #define HAP_EVICT_MIN_IDLE_SECONDS 3
 // Stagger inbound connections, 1 every 2 seconds.
@@ -42,37 +57,37 @@ bool HAPPlatformTCPStreamManagerIsListenerOpen(HAPPlatformTCPStreamManagerRef tc
 static struct mg_connection* HAPMGListenerGetNextPendingConnection(HAPPlatformTCPStreamManagerRef tm) {
     if (tm->listener == NULL)
         return NULL; // Stopping.
-    struct mg_mgr* mgr = tm->listener->mgr;
     struct mg_connection* result = NULL;
-    for (struct mg_connection* nc = mg_next(mgr, NULL); nc != NULL; nc = mg_next(mgr, nc)) {
-        if (nc->listener != tm->listener) {
+    // New connections are added at the head, find the oldest one.
+    for (struct mg_connection* nc = tm->listener->mgr->conns; nc != NULL; nc = nc->next) {
+        if (nc->is_listening || CD(nc)->tm != tm || nc->is_closing || nc->is_draining) {
             continue;
         }
-        if ((nc->flags & (MG_F_CLOSE_IMMEDIATELY | MG_F_SEND_AND_CLOSE)) != 0) {
-            continue;
-        }
-        if ((nc->flags & HAP_F_CONN_PENDING) != 0) {
+        if ((CD(nc)->flags & HAP_F_CONN_PENDING) != 0) {
             result = nc;
         }
     }
     return result;
 }
 
+static char* HAPMGConnAddr(const struct mg_connection* nc, char addr[32]) {
+    return mgos_mongoose_addr_to_str(&nc->rem, true, addr, 32);
+}
+
 static void HAPMGListenerEvictOldestConnection(HAPPlatformTCPStreamManagerRef tm) {
-    struct mg_mgr* mgr = tm->listener->mgr;
     HAPPlatformTCPStream* tsOldest = NULL;
-    for (struct mg_connection* nc = mg_next(mgr, NULL); nc != NULL; nc = mg_next(mgr, nc)) {
-        if (nc->listener != tm->listener) {
+    for (struct mg_connection* nc = tm->listener->mgr->conns; nc != NULL; nc = nc->next) {
+        if (nc->is_listening || CD(nc)->tm != tm) {
             continue;
         }
-        if (!(nc->flags & HAP_F_CONN_ACCEPTED)) {
+        if (!(CD(nc)->flags & HAP_F_CONN_ACCEPTED)) {
             continue;
         }
-        if ((nc->flags & MG_F_SEND_AND_CLOSE) != 0) {
+        if (nc->is_draining) {
             // Already closing.
             return;
         }
-        HAPPlatformTCPStream* ts = (HAPPlatformTCPStream*) nc->user_data;
+        HAPPlatformTCPStream* ts = CD(nc)->ts;
         if (ts == NULL) {
             LOG(LL_ERROR, ("%p NULL ts", nc));
             continue;
@@ -84,63 +99,67 @@ static void HAPMGListenerEvictOldestConnection(HAPPlatformTCPStreamManagerRef tm
     if (tsOldest == NULL) {
         return;
     }
-    // Wait until connection is inactive for at least 5 seconds.
+    // Wait until connection is inactive for a while.
     if (mgos_uptime_micros() - tsOldest->lastRead < HAP_EVICT_MIN_IDLE_SECONDS * 1000000) {
         return;
     }
     char addr[32];
-    mg_sock_addr_to_str(&tsOldest->nc->sa, addr, sizeof(addr), MG_SOCK_STRINGIFY_IP | MG_SOCK_STRINGIFY_PORT);
-    LOG(LL_WARN, ("%p %s ts %p Evicting HAP connection", tsOldest->nc, addr, tsOldest));
-    tsOldest->nc->flags |= MG_F_SEND_AND_CLOSE;
+    LOG(LL_WARN, ("%p %s ts %p Evicting HAP connection", tsOldest->nc, HAPMGConnAddr(tsOldest->nc, addr), tsOldest));
+    tsOldest->nc->is_draining = 1;
 }
 
 static void HAPMGListenerConnectionClosed(HAPPlatformTCPStreamManagerRef tm, struct mg_connection* nc, int i) {
     char addr[32];
-    if (nc->listener != tm->listener)
-        return;
-    if ((nc->flags & HAP_F_CONN_PENDING) != 0) {
+    if ((CD(nc)->flags & HAP_F_CONN_PENDING) != 0 && tm->numPendingTCPStreams > 0) {
         tm->numPendingTCPStreams--;
     }
-    mg_sock_addr_to_str(&nc->sa, addr, sizeof(addr), MG_SOCK_STRINGIFY_IP | MG_SOCK_STRINGIFY_PORT);
     LOG(LL_INFO,
         ("%p %s HAP connection closed, ns %u/%u/%u i %d",
          nc,
-         addr,
+         HAPMGConnAddr(nc, addr),
          (unsigned) tm->numPendingTCPStreams,
          (unsigned) tm->numActiveTCPStreams,
          (unsigned) tm->maxNumTCPStreams,
          i));
 }
 
-static void HAPMGListenerHandler(struct mg_connection* nc, int ev, void* ev_data, void* userdata) {
+// Limit the amount of data we buffer: stop reading until HAP consumes what we already have.
+static void HAPMGLimitRecv(struct mg_connection* nc) {
+    nc->is_full = (nc->recv.len >= kHAPIPAccessoryServerMaxIOSize);
+}
+
+static void HAPMGListenerHandler(struct mg_connection* nc, int ev, void* ev_data) {
     char addr[32];
-    mg_sock_addr_to_str(&nc->sa, addr, sizeof(addr), MG_SOCK_STRINGIFY_IP | MG_SOCK_STRINGIFY_PORT);
-    HAPPlatformTCPStreamManagerRef tm = (HAPPlatformTCPStreamManagerRef) userdata;
+    HAPPlatformTCPStreamManagerRef tm = (HAPPlatformTCPStreamManagerRef) nc->fn_data;
     switch (ev) {
         case MG_EV_ACCEPT: {
             LOG(LL_INFO,
                 ("%p %s Incoming HAP connection, ns %u/%u/%u",
                  nc,
-                 addr,
+                 HAPMGConnAddr(nc, addr),
                  (unsigned) tm->numPendingTCPStreams,
                  (unsigned) tm->numActiveTCPStreams,
                  (unsigned) tm->maxNumTCPStreams));
-            nc->recv_mbuf_limit = kHAPIPAccessoryServerMaxIOSize;
+            CD(nc)->tm = tm;
             if (tm->numPendingTCPStreams > 0 &&
                 tm->numPendingTCPStreams >= tm->maxNumTCPStreams - tm->numActiveTCPStreams) {
                 LOG(LL_ERROR, ("%p %s Too many pending connections, dropping", nc, addr));
-                mg_send_response_line(nc, 503, "Content-Type: application/hap+json\r\nContent-Length: 17\r\n");
-                mg_printf(nc, "{\"status\":-70407}");
-                nc->flags |= MG_F_SEND_AND_CLOSE;
+                static const char body[] = "{\"status\":-70407}";
+                mgos_http_send_head(nc, 503, "Content-Type: application/hap+json\r\n", sizeof(body) - 1);
+                mg_send(nc, body, sizeof(body) - 1);
+                nc->is_draining = 1;
                 break;
             }
-            nc->flags |= HAP_F_CONN_PENDING;
+            CD(nc)->flags |= HAP_F_CONN_PENDING;
             tm->numPendingTCPStreams++;
         }
             // fallthrough
-        case MG_EV_POLL:
-            // fallthrough
-        case MG_EV_TIMER: {
+        case MG_EV_POLL: {
+            if (tm->listener == NULL) {
+                // Stopped before this connection was accepted.
+                nc->is_closing = 1;
+                break;
+            }
             if (tm->numPendingTCPStreams == 0) {
                 break;
             }
@@ -156,13 +175,22 @@ static void HAPMGListenerHandler(struct mg_connection* nc, int ev, void* ev_data
             }
             break;
         }
+        case MG_EV_READ: {
+            HAPMGLimitRecv(nc);
+            break;
+        }
         case MG_EV_CLOSE: {
-            HAPMGListenerConnectionClosed(tm, nc, 1);
+            if (nc->is_listening) {
+                if (tm->listener == nc) {
+                    tm->listener = NULL;
+                }
+            } else {
+                HAPMGListenerConnectionClosed(tm, nc, 1);
+            }
             break;
         }
     }
     (void) ev_data;
-    (void) nc;
 }
 
 void HAPPlatformTCPStreamManagerOpenListener(
@@ -175,15 +203,14 @@ void HAPPlatformTCPStreamManagerOpenListener(
         static HAPNetworkPort anyPort = 9000; // Kinda hacky, but hey...
         port = anyPort++;
     }
-    snprintf(buf, sizeof(buf), "tcp://:%u", port);
+    snprintf(buf, sizeof(buf), "tcp://0.0.0.0:%u", port);
     tcpStreamManager->listenerCallback = callback;
     tcpStreamManager->listenerCallbackContext = context;
-    tcpStreamManager->listener = mg_bind(mgos_get_mgr(), buf, HAPMGListenerHandler, tcpStreamManager);
+    tcpStreamManager->listener = mg_listen(mgos_get_mgr(), buf, HAPMGListenerHandler, tcpStreamManager);
     if (tcpStreamManager->listener == NULL) {
         LOG(LL_ERROR, ("Failed to create listener on %s!", buf));
         return;
     }
-    tcpStreamManager->listener->recv_mbuf_limit = kHAPIPAccessoryServerMaxIOSize;
     LOG(LL_INFO, ("Listening on %d", port));
     tcpStreamManager->actualPort = port;
 }
@@ -191,33 +218,34 @@ void HAPPlatformTCPStreamManagerOpenListener(
 void HAPPlatformTCPStreamManagerCloseListener(HAPPlatformTCPStreamManagerRef tcpStreamManager) {
     if (tcpStreamManager->listener == NULL)
         return;
-    tcpStreamManager->listener->flags |= MG_F_CLOSE_IMMEDIATELY;
+    tcpStreamManager->listener->is_closing = 1;
     tcpStreamManager->listener = NULL;
 }
 
-static void HAPMGConnHandler(struct mg_connection* nc, int ev, void* ev_data HAP_UNUSED, void* userdata) {
-    HAPPlatformTCPStreamManagerRef tm = (HAPPlatformTCPStreamManagerRef) nc->listener->user_data;
-    HAPPlatformTCPStream* ts = (HAPPlatformTCPStream*) userdata;
+static void HAPMGConnHandler(struct mg_connection* nc, int ev, void* ev_data HAP_UNUSED) {
+    HAPPlatformTCPStreamManagerRef tm = CD(nc)->tm;
+    HAPPlatformTCPStream* ts = CD(nc)->ts;
     HAPPlatformTCPStreamEvent hapEvent = { 0 };
     if (ev == MG_EV_CLOSE) {
         HAPMGListenerConnectionClosed(tm, nc, 2);
     }
     if (ts == NULL) {
-        nc->flags |= MG_F_CLOSE_IMMEDIATELY;
+        // Stream has been closed, pending output is being sent. Discard input.
+        nc->recv.len = 0;
+        nc->is_full = 0;
         return;
     }
     switch (ev) {
-        case MG_EV_RECV:
+        case MG_EV_READ:
+            HAPMGLimitRecv(nc);
             // fallthrough
         case MG_EV_POLL:
             // fallthrough
-        case MG_EV_SEND:
-            // fallthrough
-        case MG_EV_TIMER:
-            if (ts->interests.hasSpaceAvailable && nc->send_mbuf.len == 0 && !(nc->flags & HAP_F_WRITE_PENDING)) {
+        case MG_EV_WRITE:
+            if (ts->interests.hasSpaceAvailable && nc->send.len == 0 && !(CD(nc)->flags & HAP_F_WRITE_PENDING)) {
                 hapEvent.hasSpaceAvailable = true;
             }
-            if (ts->interests.hasBytesAvailable && nc->recv_mbuf.len > 0 && !(nc->flags & HAP_F_READ_PENDING)) {
+            if (ts->interests.hasBytesAvailable && nc->recv.len > 0 && !(CD(nc)->flags & HAP_F_READ_PENDING)) {
                 hapEvent.hasBytesAvailable = true;
             }
             break;
@@ -242,10 +270,10 @@ static void HAPMGConnHandler(struct mg_connection* nc, int ev, void* ev_data HAP
             hapEvent.hasBytesAvailable = false;
         }
         if (hapEvent.hasBytesAvailable) {
-            nc->flags |= HAP_F_READ_PENDING;
+            CD(nc)->flags |= HAP_F_READ_PENDING;
         }
         if (hapEvent.hasSpaceAvailable) {
-            nc->flags |= HAP_F_WRITE_PENDING;
+            CD(nc)->flags |= HAP_F_WRITE_PENDING;
         }
         ts->callback(ts->tm, (HAPPlatformTCPStreamRef) ts, hapEvent, ts->context);
     }
@@ -260,23 +288,22 @@ HAPError HAPPlatformTCPStreamManagerAcceptTCPStream(
     }
     char addr[32];
     HAPPlatformTCPStream* ts = (HAPPlatformTCPStream*) calloc(1, sizeof(*ts));
-    if (tcpStream == NULL) {
+    if (ts == NULL) {
         return kHAPError_OutOfResources;
     }
     ts->nc = nc;
     ts->tm = tm;
-    nc->flags &= ~HAP_F_CONN_PENDING;
-    nc->flags |= HAP_F_CONN_ACCEPTED;
+    CD(nc)->flags &= ~HAP_F_CONN_PENDING;
+    CD(nc)->flags |= HAP_F_CONN_ACCEPTED;
     tm->numPendingTCPStreams--;
     tm->numActiveTCPStreams++;
-    nc->handler = HAPMGConnHandler;
-    nc->user_data = ts;
+    nc->fn = HAPMGConnHandler;
+    CD(nc)->ts = ts;
     *tcpStream = (HAPPlatformTCPStreamRef) ts;
-    mg_sock_addr_to_str(&nc->sa, addr, sizeof(addr), MG_SOCK_STRINGIFY_IP | MG_SOCK_STRINGIFY_PORT);
     LOG(LL_INFO,
         ("%p %s Accepted HAP connection, ns %u/%u/%u ts %p",
          nc,
-         addr,
+         HAPMGConnAddr(nc, addr),
          (unsigned) tm->numPendingTCPStreams,
          (unsigned) tm->numActiveTCPStreams,
          (unsigned) tm->maxNumTCPStreams,
@@ -293,12 +320,17 @@ void HAPPlatformTCPStreamCloseOutput(
     // Mongoose doesn't have the concept of half-closed connections.
 }
 
+static void HAPMGListenerKick(void* arg HAP_UNUSED) {
+    mongoose_schedule_poll(false /* from_isr */);
+}
+
 void HAPPlatformTCPStreamClose(HAPPlatformTCPStreamManagerRef tm, HAPPlatformTCPStreamRef tcpStream) {
     HAPPlatformTCPStream* ts = (HAPPlatformTCPStream*) tcpStream;
     tm->numActiveTCPStreams--;
     tm->lastCloseTS = mgos_uptime_micros();
     if (tm->listener != NULL) {
-        tm->listener->ev_timer_time = mg_time() + 0.06;
+        // Accept the next pending connection, if any.
+        mgos_set_timer(60, 0, HAPMGListenerKick, NULL);
     }
     LOG(LL_INFO,
         ("HAPPlatformTCPStreamClose ts %p nc %p %u/%u/%u",
@@ -311,8 +343,8 @@ void HAPPlatformTCPStreamClose(HAPPlatformTCPStreamManagerRef tm, HAPPlatformTCP
         return;
     }
     if (ts->nc != NULL) {
-        ts->nc->flags |= MG_F_SEND_AND_CLOSE;
-        ts->nc->user_data = NULL;
+        ts->nc->is_draining = 1;
+        CD(ts->nc)->ts = NULL;
         ts->nc = NULL;
     }
     free(ts);
@@ -347,6 +379,9 @@ void HAPPlatformTCPStreamUpdateInterests(
     ts->interests = interests;
     ts->callback = callback;
     ts->context = context;
+    if (interests.hasSpaceAvailable || interests.hasBytesAvailable) {
+        mongoose_schedule_poll(false /* from_isr */);
+    }
     if (ts->nc == NULL) {
         // This is an orphaned session, create an artificial EOF event.
         mgos_invoke_cb(HAPPlatformTCPStreamDeliverEOF, ts, false /* from_isr */);
@@ -368,18 +403,19 @@ HAPError HAPPlatformTCPStreamRead(
         *numBytes = 0;
         return kHAPError_None;
     }
-    nc->flags &= ~HAP_F_READ_PENDING;
-    if (nc->recv_mbuf.len == 0) {
+    CD(nc)->flags &= ~HAP_F_READ_PENDING;
+    if (nc->recv.len == 0) {
         *numBytes = 0;
         return kHAPError_Busy;
     }
-    *numBytes = MIN(maxBytes, nc->recv_mbuf.len);
-    memcpy(bytes, nc->recv_mbuf.buf, *numBytes);
-    mbuf_remove(&nc->recv_mbuf, *numBytes);
+    *numBytes = MIN(maxBytes, nc->recv.len);
+    memcpy(bytes, nc->recv.buf, *numBytes);
+    mg_iobuf_del(&nc->recv, 0, *numBytes);
+    HAPMGLimitRecv(nc);
     ts->lastRead = mgos_uptime_micros();
     // Actively push data.
-    if (nc->recv_mbuf.len > 0) {
-        nc->ev_timer_time = mg_time() + 0.01;
+    if (nc->recv.len > 0) {
+        mongoose_schedule_poll(false /* from_isr */);
     }
     return kHAPError_None;
 }
@@ -395,13 +431,17 @@ HAPError HAPPlatformTCPStreamWrite(
         return kHAPError_Unknown;
     }
     struct mg_connection* nc = ts->nc;
-    nc->flags &= ~HAP_F_WRITE_PENDING;
-    if (nc->send_mbuf.len >= 1024) {
+    CD(nc)->flags &= ~HAP_F_WRITE_PENDING;
+    if (nc->send.len >= 1024) {
         *numBytes = 0;
         return kHAPError_Busy;
     }
-    *numBytes = MIN(maxBytes, (1024 - nc->send_mbuf.len));
-    mbuf_append(&nc->send_mbuf, bytes, *numBytes);
+    *numBytes = MIN(maxBytes, (1024 - nc->send.len));
+    if (!mg_send(nc, bytes, *numBytes)) {
+        *numBytes = 0;
+        return kHAPError_OutOfResources;
+    }
+    mongoose_schedule_poll(false /* from_isr */);
     return kHAPError_None;
 }
 
@@ -424,4 +464,15 @@ HAPError HAPPlatformTCPStreamManagerGetStats(
     stats->numPendingTCPStreams = tcpStreamManager->numPendingTCPStreams;
     stats->numActiveTCPStreams = tcpStreamManager->numActiveTCPStreams;
     return kHAPError_None;
+}
+
+bool HAPPlatformTCPStreamManagerGetConnectionInfo(
+        HAPPlatformTCPStreamManagerRef tm,
+        struct mg_connection* nc,
+        const HAPPlatformTCPStream* _Nullable* _Nonnull stream) {
+    if (nc->is_listening || (nc->fn != HAPMGListenerHandler && nc->fn != HAPMGConnHandler) || CD(nc)->tm != tm) {
+        return false;
+    }
+    *stream = CD(nc)->ts;
+    return true;
 }

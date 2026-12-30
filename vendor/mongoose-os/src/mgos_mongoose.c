@@ -17,10 +17,14 @@
 
 #include "mgos_mongoose_internal.h"
 
+#include <stdio.h>
+#include <stdlib.h>
+
 #include "common/cs_dbg.h"
 #include "common/queue.h"
 
 #include "mgos_hal.h"
+#include "mgos_mongoose_net.h"
 #include "mgos_sys_config.h"
 #include "mgos_timers_internal.h"
 #include "mgos_utils.h"
@@ -58,7 +62,10 @@ int mongoose_poll(int ms) {
 
   if (s_feed_wdt) mgos_wdt_feed();
 
-  ret = mg_mgr_poll(&s_mgr, ms);
+  if (mgos_timers_poll()) ret = 1;
+
+  mg_mgr_poll(&s_mgr, ms);
+  if (mgos_mongoose_net_was_active()) ret = 1;
 
   if (s_min_free_heap_size > 0 &&
       mgos_get_min_free_heap_size() < s_min_free_heap_size) {
@@ -67,6 +74,12 @@ int mongoose_poll(int ms) {
   }
 
   return ret;
+}
+
+int mongoose_next_poll_ms(int max_ms) {
+  const int next_timer_ms = mgos_timers_get_next_ms();
+  return (next_timer_ms >= 0 && next_timer_ms < max_ms ? next_timer_ms
+                                                       : max_ms);
 }
 
 void mgos_add_poll_cb(mgos_poll_cb_t cb, void *cb_arg) {
@@ -96,150 +109,23 @@ void mgos_set_enable_min_heap_free_reporting(bool enable) {
   s_min_free_heap_size = (enable ? mgos_get_min_free_heap_size() : 0);
 }
 
-static void oplya(struct mg_connection *c, int ev, void *ev_data,
-                  void *user_data) {
-  mg_event_handler_t f = (mg_event_handler_t) c->priv_1.f;
-  if (c->flags & MG_F_LISTENING) return;
-  if (c->listener != NULL) f = (mg_event_handler_t) c->listener->priv_1.f;
-  if (f != NULL) f(c, ev, ev_data, user_data);
-}
-
-struct mg_connection *mgos_bind(const char *addr, mg_event_handler_t f,
-                                void *ud) {
-  struct mg_connection *c = mg_bind(mgos_get_mgr(), addr, oplya, ud);
-  if (c != NULL) {
-    c->priv_1.f = (mg_event_handler_t) f;
-  }
-  return c;
-}
-
-struct mg_connection *mgos_connect(const char *addr, mg_event_handler_t f,
-                                   void *ud) {
-  struct mg_connection *c = mg_connect(mgos_get_mgr(), addr, oplya, ud);
-  if (c != NULL) {
-    c->priv_1.f = (mg_event_handler_t) f;
-  }
-  return c;
-}
-
-#if MG_ENABLE_SSL
-struct mg_connection *mgos_connect_ssl(const char *addr, mg_event_handler_t f,
-                                       void *ud, const char *cert,
-                                       const char *key, const char *ca_cert) {
-  struct mg_connect_opts opts;
-  memset(&opts, 0, sizeof(opts));
-  opts.ssl_cert = (cert != NULL && strlen(cert) > 0 ? cert : NULL);
-  opts.ssl_key = (key != NULL && strlen(key) > 0 ? key : NULL);
-  opts.ssl_ca_cert = (ca_cert != NULL && strlen(ca_cert) > 0 ? ca_cert : NULL);
-  struct mg_connection *c =
-      mg_connect_opt(mgos_get_mgr(), addr, oplya, ud, opts);
-  if (c != NULL) {
-    c->priv_1.f = (mg_event_handler_t) f;
-  }
-  return c;
-}
-#endif
-
 void mgos_disconnect(struct mg_connection *c) {
   if (c == NULL) return;
-  c->flags |= MG_F_SEND_AND_CLOSE;
+  c->is_draining = 1;
 }
 
-static void def_http_handler(struct mg_connection *c, int ev, void *p,
-                             void *user_data) {
-  switch (ev) {
-    case MG_EV_ACCEPT: {
-      char addr[32];
-      mg_sock_addr_to_str(&c->sa, addr, sizeof(addr),
-                          MG_SOCK_STRINGIFY_IP | MG_SOCK_STRINGIFY_PORT);
-      LOG(LL_INFO, ("%p HTTP connection from %s", c, addr));
-      break;
-    }
-    case MG_EV_HTTP_REQUEST: {
-#if MG_ENABLE_FILESYSTEM
-      static struct mg_serve_http_opts opts;
-      struct http_message *hm = (struct http_message *) p;
-      LOG(LL_INFO, ("%p %.*s %.*s", c, (int) hm->method.len, hm->method.p,
-                    (int) hm->uri.len, hm->uri.p));
-      memset(&opts, 0, sizeof(opts));
-      mg_serve_http(c, p, opts);
-      (void) hm;
-#else
-      mg_http_send_error(c, 404, NULL);
-#endif
-      break;
-    }
+char *mgos_mongoose_addr_to_str(const struct mg_addr *a, bool port, char *buf,
+                                size_t size) {
+  const uint8_t *ip = a->addr.ip;
+  int n = snprintf(buf, size, "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
+  if (port && n > 0 && (size_t) n < size) {
+    snprintf(buf + n, size - n, ":%u", (unsigned) mg_ntohs(a->port));
   }
-
-  (void) user_data;
-  (void) p;
-}
-
-struct mg_connection *mgos_bind_http(const char *addr) {
-  struct mg_mgr *mgr = mgos_get_mgr();
-  struct mg_connection *c = mg_bind(mgr, addr, def_http_handler, NULL);
-  if (c != NULL) mg_set_protocol_http_websocket(c);
-  return c;
-}
-
-struct mg_connection *mgos_connect_http(const char *addr, mg_event_handler_t f,
-                                        void *ud) {
-  struct mg_connection *c = mgos_connect(addr, f, ud);
-  if (c != NULL) mg_set_protocol_http_websocket(c);
-  return c;
-}
-
-#if MG_ENABLE_SSL
-struct mg_connection *mgos_connect_http_ssl(const char *addr,
-                                            mg_event_handler_t f, void *ud,
-                                            const char *cert, const char *key,
-                                            const char *ca_cert) {
-  struct mg_connection *c = mgos_connect_ssl(addr, f, ud, cert, key, ca_cert);
-  if (c != NULL) mg_set_protocol_http_websocket(c);
-  return c;
-}
-#endif
-
-/* For FFI. Return recv mbuf for the connection. */
-struct mbuf *mgos_get_recv_mbuf(struct mg_connection *c) {
-  return &c->recv_mbuf;
-}
-
-/* For FFI. */
-void *mgos_get_mbuf_ptr(struct mbuf *m) {
-  return m->buf;
-}
-
-/* For FFI. */
-int mgos_get_mbuf_len(struct mbuf *m) {
-  return m->len;
-}
-
-/* For FFI. */
-void *mgos_get_mgstr_ptr(struct mg_str *s) {
-  return (void *) (s == NULL ? NULL : s->p);
-}
-
-/* For FFI. */
-int mgos_get_mgstr_len(struct mg_str *s) {
-  return s == NULL ? 0 : s->len;
-}
-
-/* For FFI. */
-void *mgos_get_msg_ptr(struct http_message *m) {
-  return &m->message;
-}
-
-/* For FFI. */
-void *mgos_get_body_ptr(struct http_message *m) {
-  return &m->body;
-}
-
-bool mgos_is_inbound(struct mg_connection *c) {
-  return c->listener != NULL;
+  return buf;
 }
 
 bool mgos_mongoose_init(void) {
-  mg_mgr_init(&s_mgr, NULL);
+  mgos_mongoose_net_init();
+  mg_mgr_init(&s_mgr);
   return mgos_timers_init() == MGOS_INIT_OK;
 }

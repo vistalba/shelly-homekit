@@ -17,6 +17,7 @@
 
 #include "HAPPlatformLog.h"
 
+#include "mgos_http_util.h"
 #include "mgos.h"
 #include "mongoose.h"
 
