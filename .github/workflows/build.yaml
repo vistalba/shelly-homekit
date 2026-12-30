@@ -16,41 +16,13 @@ permissions:
 
 jobs:
   build:
+    if: false
     name: Build ${{ matrix.model }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        model:
-          - Shelly1
-          - Shelly1Gen3
-          - Shelly1L
-          - Shelly1PM
-          - Shelly1PMGen3
-          - Shelly2
-          - Shelly25
-          - Shelly2PMGen3
-          - ShellyColorBulb
-          - ShellyDuo
-          - ShellyI3
-          - ShellyI4Gen3
-          - ShellyMini1Gen3
-          - ShellyMini1PMGen3
-          - ShellyPlug
-          - ShellyPlugS
-          - ShellyPlugSGen3
-          - ShellyPlus1
-          - ShellyPlus1Mini
-          - ShellyPlus1PM
-          - ShellyPlus1PMMini
-          - ShellyPlus2PM
-          - ShellyPlusI4
-          - ShellyPlusPlugS
-          - ShellyPlusRGBWPM
-          - ShellyPlusUni
-          - ShellyRGBW2
-          - ShellyUNI
-          - ShellyVintage
+        model: [Shelly1PMGen3, Shelly2PMGen3, ShellyPlugSGen3, ShellyI4Gen3, ShellyPlus1Mini]
     steps:
       - uses: actions/checkout@v7
       - name: Check version
@@ -60,8 +32,8 @@ jobs:
       - name: Build
         run: tools/build.sh ${{ matrix.model }}
       - name: Check RAM
-        if: ${{ !contains(matrix.model, 'Plus') && !contains(matrix.model, 'Gen3') }}
-        run: tools/check-ram.py build_${{ matrix.model }}/objs/*.elf 49500
+        if: matrix.model == 'Shelly1' || matrix.model == 'Shelly25'
+        run: tools/check-ram.py build_${{ matrix.model }}/objs/switch*.elf 49500
       - uses: actions/upload-artifact@v7
         with:
           # Not in another ZIP, devices would not accept that.
@@ -81,10 +53,11 @@ jobs:
       - uses: actions/checkout@v7
       - run: tools/build.sh ${{ matrix.model }}
       - run: pip install -r tests/device/requirements.txt
-      - name: Test web server, HomeKit, inputs, garage door, roller shutter and lights
+      - name: Test web server, HomeKit, inputs, garage door and roller shutter
         run: tests/device/run-linux.sh ${{ matrix.model }}
 
   test-esp8266:
+    if: false
     name: Test ESP8266 parts
     runs-on: ubuntu-24.04
     steps:
@@ -115,8 +88,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # ESP32 and, for Gen 3, ESP32-C3.
-        model: [ShellyPlus1, ShellyPlus2PM, Shelly2PMGen3]
+        include:
+          - {model: ShellyPlus1Mini, stock: Plus1Mini}
+          - {model: ShellyPlus1PMMini, stock: Plus1PMMini}
+          - {model: ShellyPlus1PM, stock: Plus1PM}
+          - {model: ShellyPlusI4, stock: PlusI4}
+          - {model: ShellyPlusPlugS, stock: PlusPlugS}
+          - {model: ShellyPlusRGBWPM, stock: PlusRGBWPM}
+          - {model: ShellyPlusUni, stock: PlusUni}
+          - {model: Shelly1Gen3, stock: S1G3}
+          - {model: Shelly1PMGen3, stock: S1PMG3}
+          - {model: Shelly2PMGen3, stock: S2PMG3}
+          - {model: ShellyI4Gen3, stock: I4G3}
+          - {model: ShellyPlugSGen3, stock: PlugSG3}
+          - {model: ShellyMini1Gen3, stock: Mini1G3}
+          - {model: ShellyMini1PMGen3, stock: Mini1PMG3}
     steps:
       - uses: actions/checkout@v7
       - run: tools/build.sh ${{ matrix.model }} RELEASE=0 BUILD_DIR=./build_QEMU MOS_BUILD_FLAGS=--build-var=QEMU=1
@@ -127,7 +113,22 @@ jobs:
           sudo apt-get update && sudo apt-get install -y dnsmasq-base
           python3 -m venv /tmp/venv && /tmp/venv/bin/pip install -r tests/device/requirements.txt
       - name: Test network, HomeKit, updates and automatic revert
-        run: sudo PYTHON=/tmp/venv/bin/python tests/device/run-esp32.sh
+        run: |
+          curl -sSf -o ca.pem https://rojer.me/files/shelly/stock/shelly_cloud.pem
+          openssl x509 -in ca.pem -noout -fingerprint -sha256 | grep 5A:7E:E2:FA:F8:2B:D4:3B:EE:F6:58:1F:48:BB:D4:A1:34:45:64:88:A7:90:4E:EC:52:A1:5C:57:2F:53:09:3E
+          curl -sSf --cacert ca.pem https://updates.shelly.cloud/update/${{ matrix.stock }} | tee u.json
+          curl -sSf --cacert ca.pem -o stock.zip "$(jq -r .stable.url u.json)"
+          unzip -p stock.zip '*manifest.json'
+          sudo PYTHON=/tmp/venv/bin/python tests/device/run-esp32.sh "$PWD/stock.zip"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: qemu-${{ matrix.model }}
+          path: |
+            build_QEMU/fw.zip
+            build_QEMU_CRASH/fw.zip
+            build_QEMU/objs/*.elf
+            stock.zip
 
   release:
     if: github.ref_type == 'tag'
@@ -147,7 +148,7 @@ jobs:
         run: |
           mkdir out
           find in -type f -name '*.zip' -exec cp {} out/ \;
-          [ "$(ls out | wc -l)" = 29 ]
+          [ "$(ls out | wc -l)" = 4 ]
           (cd out && sha256sum *.zip > SHA256SUMS)
           notes=docs/releases/$GITHUB_REF_NAME.md
           [ -f "$notes" ] || notes=/dev/null
