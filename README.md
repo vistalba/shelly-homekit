@@ -98,6 +98,8 @@ This is a maintained fork: see [releases](https://github.com/vistalba/shelly-hom
 | Shelly 2.5 | `shelly-homekit-Shelly25.zip` |
 | Shelly Plus 2PM | `shelly-homekit-ShellyPlus2PM.zip` |
 
+Other models are not covered yet. ESP32-C3 based ones (Gen 3, Plus Mini) do not build currently.
+
 Everything is done in the web interface of the device.
 
 #### From an earlier version of Shelly-HomeKit

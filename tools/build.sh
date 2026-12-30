@@ -10,7 +10,7 @@ MOS_IMAGE=ghcr.io/markirb/mos@sha256:286d1b6aad443325842566db3cbc58e0484a5edcdf8
 MODEL=${1:?Usage: $0 <model> [make variables...]}
 shift
 case $MODEL in
-  *Gen3) SDK=vendor/mongoose-os/platforms/esp32c3/sdk.version ;;
+  *Gen3 | ShellyPlus1Mini | ShellyPlus1PMMini) SDK=vendor/mongoose-os/platforms/esp32c3/sdk.version ;;
   ShellyPlus*) SDK=vendor/mongoose-os/platforms/esp32/sdk.version ;;
   *) SDK= ;;
 esac
