@@ -227,7 +227,7 @@ static const char *check_source(struct mg_http_message *hm) {
   const struct mg_str hn = strip_port(host);
   if (is_local_host(hn) || is_configured_host(hn)) return NULL;
   return "Unknown host name. Use IP address of the device, set a password or "
-         "add the name to http.allowed_hosts";
+         "add the name to allowed hosts";
 }
 
 /*

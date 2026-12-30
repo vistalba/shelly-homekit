@@ -99,6 +99,7 @@ static void AppendBasicInfoExt(std::string *res) {
     hap_cn = 0;
   }
   bool debug_en = mgos_sys_config_get_file_logger_enable();
+  const char *allowed_hosts = mgos_sys_config_get_http_allowed_hosts();
   int flags = GetServiceFlags();
   mgos::JSONAppendStringf(
       res,
@@ -108,7 +109,7 @@ static void AppendBasicInfoExt(std::string *res) {
       "hap_cn: %d, hap_running: %B, hap_paired: %B, "
       "hap_ip_conns_pending: %u, hap_ip_conns_active: %u, "
       "hap_ip_conns_max: %u, sys_mode: %d, wc_avail: %B, gdo_avail: %B, "
-      "debug_en: %B, ",
+      "debug_en: %B, allowed_hosts: %Q, ",
       device_id, mgos_sys_config_get_shelly_name(), MGOS_APP,
       CS_STRINGIFY_MACRO(PRODUCT_MODEL), CS_STRINGIFY_MACRO(STOCK_FW_MODEL),
       mgos_dns_sd_get_host_name(), mgos_sys_ro_vars_get_fw_version(),
@@ -128,7 +129,7 @@ static void AppendBasicInfoExt(std::string *res) {
 #else
       false,
 #endif
-      debug_en);
+      debug_en, (allowed_hosts != nullptr ? allowed_hosts : ""));
   auto sys_temp = GetSystemTemperature();
   if (sys_temp.ok()) {
     mgos::JSONAppendStringf(res, "sys_temp: %d, overheat_on: %B, ",
@@ -215,6 +216,17 @@ static void GetInfoExtHandler(struct mg_rpc_request_info *ri,
   mg_rpc_send_responsef(ri, "{%s}", res.c_str());
 }
 
+// Comma-separated list of names, see http.allowed_hosts.
+static bool CheckAllowedHosts(const std::string &hosts) {
+  if (hosts.length() > 256) return false;
+  for (char c : hosts) {
+    if (!std::isalnum((unsigned char) c) && strchr("-_.*, ", c) == nullptr) {
+      return false;
+    }
+  }
+  return true;
+}
+
 static void SetConfigHandler(struct mg_rpc_request_info *ri, void *cb_arg,
                              struct mg_rpc_frame_info *fi, struct mg_str args) {
   int id = -1;
@@ -232,13 +244,19 @@ static void SetConfigHandler(struct mg_rpc_request_info *ri, void *cb_arg,
   bool restart_required = false;
   if (id == -1 && type == -1) {
     // System settings.
-    char *name_c = nullptr;
+    char *name_c = nullptr, *allowed_hosts_c = nullptr;
     int sys_mode = -1;
     int8_t debug_en = -1;
     json_scanf(config_tok.ptr, config_tok.len,
-               "{name: %Q, sys_mode: %d, debug_en: %B}", &name_c, &sys_mode,
-               &debug_en);
+               "{name: %Q, sys_mode: %d, debug_en: %B, allowed_hosts: %Q}",
+               &name_c, &sys_mode, &debug_en, &allowed_hosts_c);
     mgos::ScopedCPtr name_owner(name_c);
+    mgos::ScopedCPtr allowed_hosts_owner(allowed_hosts_c);
+
+    if (allowed_hosts_c != nullptr && !CheckAllowedHosts(allowed_hosts_c)) {
+      mg_rpc_send_errorf(ri, 400, "invalid %s", "allowed_hosts");
+      return;
+    }
 
     if (sys_mode >= (int) Mode::kDefault && sys_mode < (int) Mode::kMax) {
       if (sys_mode != mgos_sys_config_get_shelly_mode()) {
@@ -272,6 +290,9 @@ static void SetConfigHandler(struct mg_rpc_request_info *ri, void *cb_arg,
         PublishHTTP();
         restart_required = true;
       }
+    }
+    if (allowed_hosts_c != nullptr) {
+      mgos_sys_config_set_http_allowed_hosts(allowed_hosts_c);
     }
     if (debug_en != -1) {
       SetDebugEnable(debug_en);

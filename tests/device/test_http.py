@@ -80,6 +80,12 @@ source('allowed proxy',200,'POST','/rpc/Shelly.GetInfoExt',Host='10.1.1.1',Origi
 source('not allowed host',403,'POST','/rpc/Shelly.GetInfoExt',Host='xmy.example')
 source('not allowed site',403,'POST','/rpc/Shelly.GetInfoExt',Origin='https://notdash.example')
 rpc('Config.Set',{'config':{'http':{'allowed_hosts':''}}}); source('not allowed anymore',403,'POST','/rpc/Shelly.GetInfoExt',Origin='https://dash.example')
+s,r=rpc('Shelly.SetConfig',{'config':{'allowed_hosts':'a.example,*.b.example'}}); ck('set allowed hosts in UI',s==200,(s,r))
+s,r=rpc('Shelly.GetInfoExt'); ck('allowed hosts in info',r['allowed_hosts']=='a.example,*.b.example',r)
+source('allowed site from UI',200,'POST','/rpc/Shelly.GetInfoExt',Origin='http://x.b.example')
+s,r=rpc('Shelly.SetConfig',{'config':{'allowed_hosts':'http://a/"x'}}); ck('invalid allowed hosts',s!=200,(s,r))
+s,r=rpc('Shelly.SetConfig',{'config':{'debug_en':False}}); s,r=rpc('Shelly.GetInfoExt'); ck('allowed hosts not changed',r['allowed_hosts']=='a.example,*.b.example',r)
+s,r=rpc('Shelly.SetConfig',{'config':{'allowed_hosts':''}}); ck('remove allowed hosts',s==200,(s,r)); source('not allowed anymore 2',403,'POST','/rpc/Shelly.GetInfoExt',Origin='http://a.example')
 # Passwords and keys.
 rpc('Config.Set',{'config':{'hap':{'salt':'SECRET1','verifier':'SECRET2'}}})
 s,r=rpc('Config.Get'); ck('Config.Get',s==200 and 'http' in r and 'setup_id' in r['hap'],(s,r)); ck('no secrets in Config.Get',not any(x in json.dumps(r) for x in ('SECRET','"pass"')),r)
