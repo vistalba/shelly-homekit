@@ -18,6 +18,7 @@
 // Options.
 const maxAuthAge = 24 * 60 * 60;
 const updateCheckInterval = 24 * 60 * 60;
+const updateCheckRetryInterval = 60 * 60;
 // Branch "updates" of the repository, created by the release workflow.
 const updateInfoURL =
     "https://raw.githubusercontent.com/vistalba/shelly-homekit/updates/update.json";
@@ -1753,7 +1754,12 @@ function checkUpdateIfNeeded(info) {
   if (!isNaN(last_update_check)) {
     age = (now.getTime() - last_update_check) / 1000;
   }
-  if (isNaN(last_update_check) || age > updateCheckInterval) {
+  // After a failure try again later, not every time device info is received.
+  let interval =
+      (getVar("update_check_failed") ? updateCheckRetryInterval :
+                                       updateCheckInterval);
+  // Age is negative if clock was set back.
+  if (isNaN(last_update_check) || age > interval || age < 0) {
     console.log(`Last update check: ${last_update_check} age ${
         age}, checking for update`);
     checkUpdate();
@@ -1772,12 +1778,17 @@ function checkUpdate() {
   e.innerText = "";
   se.className = "spin";
   console.log("Model:", model, "Version:", curVersion);
+  // Save these before anything else, so that we remember that we tried
+  // no matter what happens.
+  setVar("last_update_check", (new Date()).getTime());
+  setVar("update_check_failed", true);
   fetch(updateInfoURL, {cache: "no-cache"})
-      .then(resp => resp.json())
       .then((resp) => {
-        // save the cookie before anything else, so that if update not
-        // found we still remember that we tried to check for an update
-        setVar("last_update_check", (new Date()).getTime());
+        if (!resp.ok) throw new Error(`HTTP status ${resp.status}`);
+        return resp.json();
+      })
+      .then((resp) => {
+        setVar("update_check_failed", false);
 
         let cfg, latestVersion, updateURL, relNotesURL;
         for (let i in resp) {
