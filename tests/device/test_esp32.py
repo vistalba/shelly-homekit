@@ -24,6 +24,7 @@ import zipfile
 import requests
 import srp_fix  # noqa: F401
 from aiohomekit import Controller
+from aiohomekit.exceptions import AccessoryDisconnectedError
 from zeroconf.asyncio import AsyncServiceBrowser, AsyncZeroconf
 
 URL = sys.argv[1].rstrip("/")
@@ -215,7 +216,14 @@ async def main():
         slot = boots()[-1]
         check("still paired", info["hap_paired"])
         check("settings are kept", sw(info, 0)["name"] == "Test 1", info)
-        v = await asyncio.wait_for(p.get_characteristics(ons), 30)
+        # The client waits longer and longer between attempts to connect.
+        for attempt in range(10):
+            try:
+                v = await asyncio.wait_for(p.get_characteristics(ons), 30)
+                break
+            except (AccessoryDisconnectedError, asyncio.TimeoutError):
+                if attempt == 9:
+                    raise
         check("HomeKit works after update", len(v) == num_sw and all("value" in x for x in v.values()), v)
         await wait_for(lambda: log().count("Committed slot") > i, 60, "commit")
         rpc("Sys.Reboot")
