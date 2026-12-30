@@ -114,12 +114,12 @@ kept. From then on the device finds new versions by itself.
 
 * Shelly Plus 1 and 2PM: "Settings" → "Firmware" → "Custom upload" (name depends on the version), choose the file.
 * Shelly 1 and 2.5: stock firmware of the first generation does not accept files, only an address, and only one without
-  encryption. So this takes two steps:
-  1. Install the original version by opening this address in the browser, with the address of the device instead of
-     `A.B.C.D`:
-     * Shelly 1: `http://A.B.C.D/ota?url=http://rojer.me/files/shelly/shelly-homekit-Shelly1.zip`
-     * Shelly 2.5: `http://A.B.C.D/ota?url=http://rojer.me/files/shelly/shelly-homekit-Shelly25.zip`
-  2. Continue as described above.
+  encryption, so not one on GitHub. Serve the file from a computer in the same network:
+  1. In the directory with the file, run `python3 -m http.server 8080`.
+  2. Open this address in the browser, with the address of the device instead of `A.B.C.D` and the address of the
+     computer instead of `E.F.G.H`:
+     * Shelly 1: `http://A.B.C.D/ota?url=http://E.F.G.H:8080/shelly-homekit-Shelly1.zip`
+     * Shelly 2.5: `http://A.B.C.D/ota?url=http://E.F.G.H:8080/shelly-homekit-Shelly25.zip`
 
 #### Back to stock firmware
 
