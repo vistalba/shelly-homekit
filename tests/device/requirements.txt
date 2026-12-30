@@ -1,0 +1,4 @@
+aiohomekit
+requests
+websockets
+zeroconf

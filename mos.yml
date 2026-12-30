@@ -148,6 +148,8 @@ build_vars:
   # Enables storing setup info in the config and a simple RPC service to configure it.
   MGOS_HAP_SIMPLE_CONFIG: 1
   MGOS_FW_EXTRA_ATTRS: shelly_hk_model=${build_vars.MODEL}
+  # Set to 1 to build for the emulator, see tests/esp32.
+  QEMU: 0
 
 cdefs:
   PRODUCT_VENDOR: Allterco
@@ -180,6 +182,21 @@ libs:
   # - location: https://github.com/mongoose-os-libs/rpc-service-gpio
 
 conds:
+  - when: build_vars.QEMU == "1"
+    apply:
+      build_vars:
+        ESP_IDF_EXTRA_COMPONENTS: >
+          ${build_vars.ESP_IDF_EXTRA_COMPONENTS}
+          esp_eth
+        ESP_IDF_SDKCONFIG_OPTS: >
+          ${build_vars.ESP_IDF_SDKCONFIG_OPTS}
+          CONFIG_ETH_USE_OPENETH=y
+      cdefs:
+        MGOS_QEMU: 1
+      config_schema:
+        - ["wifi.sta.enable", true]
+        - ["wifi.sta.ssid", "qemu"]
+
   - when: mos.platform == "esp32c3"
     apply:
       libs:

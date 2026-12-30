@@ -161,6 +161,7 @@ struct mp_ctx {
   char *var_name;
   char *file_name;
   size_t remaining; /* Number of bytes that have not been received yet. */
+  bool started;
   size_t delim_len;
   char delim[4 + MAX_BOUNDARY_LEN + 1]; /* \r\n--boundary */
 };
@@ -303,7 +304,9 @@ static void mp_free(struct mp_ctx *ctx) {
 
 static void mp_read(struct mg_connection *c, struct mp_ctx *ctx, size_t len) {
   size_t consumed = 0;
-  ctx->remaining -= MIN(ctx->remaining, len);
+  /* First chunk has been received together with the headers. */
+  if (ctx->started) ctx->remaining -= MIN(ctx->remaining, len);
+  ctx->started = true;
   while (consumed < c->recv.len && !c->is_closing && !c->is_draining &&
          ctx->state != MP_STATE_DONE) {
     const enum mp_state state = ctx->state;
@@ -418,6 +421,7 @@ static void handle_headers(struct mg_connection *c,
     reject(c, hm, 400);
     return;
   }
+  ctx->remaining = remaining;
   ctx->handler = ep->handler;
   ctx->handler_arg = ep->opts.user_data;
   if (mgos_http_header_is(hm, "Expect", "100-continue")) {

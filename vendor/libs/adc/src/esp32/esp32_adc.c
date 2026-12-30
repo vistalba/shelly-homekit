@@ -114,6 +114,9 @@ int mgos_adc_read(int pin) {
   struct esp32_adc_channel_info *ci = esp32_adc_get_channel_info(pin);
   int raw = 0;
   if (ci == NULL || s_unit == NULL) return -1;
+#ifdef MGOS_QEMU /* ADC is not emulated, conversion never completes. */
+  return 1000;
+#endif
   if (adc_oneshot_read(s_unit, ci->ch, &raw) != ESP_OK) return -1;
   return raw;
 }

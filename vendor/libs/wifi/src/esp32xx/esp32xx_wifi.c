@@ -15,6 +15,8 @@
  * limitations under the License.
  */
 
+#ifndef MGOS_QEMU
+
 #include <stdbool.h>
 #include <string.h>
 
@@ -748,3 +750,5 @@ bool mgos_wifi_dev_start_scan(void) {
   }
   return (r == ESP_OK);
 }
+
+#endif /* MGOS_QEMU */

@@ -83,7 +83,7 @@ enum mgos_init_result mgos_freertos_pre_init(void) {
   /* Disable WDT on idle task(s), mgos task WDT should do fine. */
   for (int i = 0; i < configNUM_CORES; i++) {
     TaskHandle_t h = xTaskGetIdleTaskHandleForCore(i);
-    if (h != NULL) esp_task_wdt_delete(h);
+    if (h != NULL && esp_task_wdt_status(h) == ESP_OK) esp_task_wdt_delete(h);
   }
 
 #ifdef CS_MMAP

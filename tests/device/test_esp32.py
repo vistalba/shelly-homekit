@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Tests of the ESP32 firmware running in the emulator, see run-esp32.sh.
+
+Covers pairing, control of outputs, update via the web interface, automatic
+revert if the new version does not work and going back to stock firmware.
+
+Usage: test_esp32.py <url> <serial log> <fw.zip> <broken.zip> [stock.zip]
+
+broken.zip is a version that crashes in the emulator, any regular build does:
+it tries to use WiFi, which is not emulated.
+"""
+import asyncio
+import re
+import sys
+import time
+
+import requests
+from aiohomekit import Controller
+from zeroconf.asyncio import AsyncServiceBrowser, AsyncZeroconf
+
+URL = sys.argv[1].rstrip("/")
+LOG, FW, BROKEN = sys.argv[2:5]
+STOCK = sys.argv[5] if len(sys.argv) > 5 else None
+ON = "00000025-0000-1000-8000-0026BB765291"
+CODE = "111-22-333"
+failed = False
+
+
+def check(name, cond, info=""):
+    global failed
+    failed |= not cond
+    print("PASS" if cond else "FAIL", name, "" if cond else info, flush=True)
+
+
+def rpc(method, args=None, timeout=20):
+    r = requests.post(f"{URL}/rpc/{method}", json=args or {}, timeout=timeout)
+    r.raise_for_status()
+    return r.json()
+
+
+def log():
+    with open(LOG, errors="replace") as f:
+        return f.read()
+
+
+def boots():
+    return re.findall(r"Boot partition: (\w+)", log())
+
+
+async def wait_for(func, timeout, what):
+    end = time.time() + timeout
+    while time.time() < end:
+        try:
+            res = func()
+            if res:
+                return res
+        except requests.RequestException:
+            pass
+        await asyncio.sleep(0.5)
+    print(log()[-3000:])
+    raise TimeoutError(what)
+
+
+async def wait_up(min_boots, timeout=60):
+    await wait_for(lambda: len(boots()) >= min_boots, timeout, "boot")
+    return await wait_for(lambda: rpc("Shelly.GetInfoExt", timeout=5), timeout, "RPC")
+
+
+def update(name):
+    t = time.time()
+    with open(name, "rb") as f:
+        r = requests.post(f"{URL}/update", files={"file": f}, timeout=300)
+    print(f"update: {r.status_code} {r.text.strip()} in {time.time() - t:.1f} s")
+    return r.status_code == 200
+
+
+def sw(info, n):
+    return [c for c in info["components"] if c["type"] == 0][n]
+
+
+async def main():
+    info = await wait_up(1)
+    n0 = len(boots())
+    slot = boots()[-1]
+    rpc("Shelly.SetConfig", {"id": 1, "type": 0, "config": {"name": "Test 1", "valve_type": -1}})
+    rpc("HAP.Setup", {"code": CODE, "id": "ABCD"})
+    await asyncio.sleep(2)
+
+    azc = AsyncZeroconf(interfaces=["10.77.0.1"])
+    browser = AsyncServiceBrowser(
+        azc.zeroconf, ["_hap._tcp.local.", "_hap._udp.local."], handlers=[lambda **kw: None]
+    )
+    ctl = Controller(async_zeroconf_instance=azc)
+    await ctl.async_start()
+    dev = None
+    for _ in range(40):
+        async for d in ctl.async_discover():
+            if info["device_id"] in d.description.name or "Shelly" in d.description.name:
+                dev = d
+        if dev:
+            break
+        await asyncio.sleep(0.5)
+    check("mDNS discovery", dev is not None)
+    t = time.time()
+    p = await (await dev.async_start_pairing("x"))(CODE)
+    check("pairing", True)
+    print(f"paired in {time.time() - t:.1f} s")
+    ons = [
+        (a["aid"], ch["iid"])
+        for a in await p.list_accessories_and_characteristics()
+        for s in a["services"]
+        for ch in s["characteristics"]
+        if ch["type"].upper() == ON
+    ]
+    check("two switches", len(ons) == 2, ons)
+    for i, ch in enumerate(ons):
+        # State cannot be read back, emulator does not implement that.
+        await p.put_characteristics([(*ch, True)])
+        await asyncio.sleep(1)
+        check(f"switch {i + 1} on", f"Output {i + 1}: off -> on (HAP)" in log())
+        await p.put_characteristics([(*ch, False)])
+
+    # Update, twice: both slots, and boot state in both formats.
+    for i in range(2):
+        check(f"update {i + 1} accepted", update(FW))
+        pct = [float(x) for x in re.findall(r"([\d.]+)% total", log())]
+        check("progress", pct and max(pct) <= 100 and max(pct) > 80, pct)
+        info = await wait_up(n0 + 1)
+        n0 = len(boots())
+        check(f"update {i + 1} booted from the other slot", boots()[-1] != slot, boots())
+        slot = boots()[-1]
+        check("still paired", info["hap_paired"])
+        check("settings are kept", sw(info, 0)["name"] == "Test 1", info)
+        v = await asyncio.wait_for(p.get_characteristics(ons), 30)
+        check("HomeKit works after update", len(v) == 2 and all("value" in x for x in v.values()), v)
+        await wait_for(lambda: log().count("Committed slot") > i, 60, "commit")
+        rpc("Sys.Reboot")
+        await wait_up(n0 + 1)
+        n0 = len(boots())
+        check(f"update {i + 1} is permanent", boots()[-1] == slot, boots())
+
+    check("broken update accepted", update(BROKEN))
+    info = await wait_up(n0 + 2, 90)
+    check("reverted automatically", boots()[-1] == slot and boots()[-2] != slot, boots())
+    check("still paired after revert", info["hap_paired"])
+
+    if STOCK:
+        pos = len(log())
+        check("stock firmware accepted", update(STOCK))
+        await wait_for(lambda: "Shelly OS loader" in log()[pos:] or "Booting app" in log()[pos:], 30, "loader")
+        await asyncio.sleep(8)
+        tail = log()[pos:]
+        print("\n".join(l for l in tail.splitlines() if re.search(r"BS\d|Booting|shos|Plus2PM|ESP-IDF|1\.7", l))[:3000])
+        check("stock firmware started", re.search(r"shos_|Plus2PM 1\.|App version: +1\.", tail) is not None)
+    await p.close()
+    await browser.async_cancel()
+    await azc.async_close()
+    print("FAILED" if failed else "ALL OK")
+
+
+asyncio.run(main())
+sys.exit(1 if failed else 0)

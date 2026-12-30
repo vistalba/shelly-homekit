@@ -52,7 +52,7 @@
 #define MG_IO_SIZE 512
 #define MG_MAX_RECV_SIZE (8 * 1024)
 #else
-#define MG_IO_SIZE 1460
+#define MG_IO_SIZE (2 * 1440) /* 2 x MSS, for efficient sending of files. */
 #define MG_MAX_RECV_SIZE (32 * 1024)
 #endif
 
