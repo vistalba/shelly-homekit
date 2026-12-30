@@ -431,9 +431,9 @@ bool mgos_uart_hal_configure(struct mgos_uart_state *us,
     ud->mem_conf.rx_flow_thrhd = cfg->dev.rx_fifo_fc_thresh;
   } else if (cfg->rx_fc_type == MGOS_UART_FC_SW &&
              cfg->dev.rx_fifo_fc_thresh > 0) {
-    ud->swfc_conf0.xoff_char = 0x13;
+    ud->swfc_conf0.xoff_character = 0x13;
     ud->swfc_conf0.xoff_threshold = cfg->dev.rx_fifo_fc_thresh;
-    ud->swfc_conf1.xon_char = 0x11;
+    ud->swfc_conf1.xon_character = 0x11;
     ud->swfc_conf1.xon_threshold = 0;
     // Turn SW FC on. Note: this also sends a XON char to unblock transmitter.
     WRITE_PERI_REG(UART_FLOW_CONF_REG(uart_no), UART_SW_FLOW_CON_EN);
