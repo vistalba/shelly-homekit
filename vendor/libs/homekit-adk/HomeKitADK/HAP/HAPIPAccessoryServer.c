@@ -141,6 +141,12 @@ static const HAPLogObject logObject = { .subsystem = kHAP_LogSubsystem, .categor
 #define kHAPIPSession_MaxIdleTime ((HAPTime)(60 * HAPSecond))
 
 /**
+ * Maximum size of a request. Pair Setup M3, the biggest one without a secure session, needs about 600 bytes.
+ */
+#define kHAPIPAccessoryServer_MaxUnsecuredRequestBytes ((size_t) 1024)
+#define kHAPIPAccessoryServer_MaxRequestBytes          ((size_t) 16384)
+
+/**
  * Maximum delay during which event notifications will be coalesced into a single message.
  */
 #define kHAPIPAccessoryServer_MaxEventNotificationDelay ((HAPTime)(1 * HAPSecond))
@@ -567,7 +573,9 @@ static void prepare_reading_request(HAPIPSessionDescriptor* session) {
 
 static void handle_input(HAPIPSessionDescriptor* session);
 
-static void post_resource(HAPIPSessionDescriptor* session HAP_UNUSED) {
+static void post_resource(HAPIPSessionDescriptor* session) {
+    // Only used by cameras. There has to be a response.
+    write_msg(&session->outboundBuffer, kHAPIPAccessoryServerResponse_ResourceNotFound);
 }
 
 static void put_prepare(HAPIPSessionDescriptor* session) {
@@ -662,13 +670,15 @@ static void write_characteristic_write_response(
                 "Content-Type: application/hap+json\r\n"
                 "Content-Length: %lu\r\n\r\n",
                 (unsigned long) content_length);
-        HAPAssert(!err);
+        HAPAssert(!err || session->outboundBuffer.outOfMemory);
         HAPIPByteBufferEnsureHeadroom(&session->outboundBuffer, content_length);
         if (content_length <= session->outboundBuffer.limit - session->outboundBuffer.position) {
             mark = session->outboundBuffer.position;
             err = HAPIPAccessoryProtocolGetCharacteristicWriteResponseBytes(
                     HAPNonnull(session->server), contexts, contexts_count, &session->outboundBuffer);
-            HAPAssert(!err && (session->outboundBuffer.position - mark == content_length));
+            HAPAssert(
+                        session->outboundBuffer.outOfMemory ||
+                        (!err && (session->outboundBuffer.position - mark == content_length)));
         } else {
             HAPLog(&logObject, "Out of resources (outbound buffer too small).");
             session->outboundBuffer.position = mark;
@@ -933,11 +943,13 @@ static void handle_characteristic_write_request(
                     i++;
                 }
                 HAPAssert(i == session->numEventNotifications);
-                session->eventNotifications =
+                HAPIPEventNotificationRef* eventNotifications =
                         realloc(session->eventNotifications,
                                 session->numEventNotifications * sizeof *session->eventNotifications);
-                // Reducing size, must succeed.
-                HAPAssert(session->eventNotifications != NULL || session->numEventNotifications == 0);
+                // If size could not be reduced, the old block is still there.
+                if (eventNotifications != NULL || session->numEventNotifications == 0) {
+                    session->eventNotifications = eventNotifications;
+                }
                 handle_characteristic_unsubscribe_request(session, characteristic, service, accessory);
             }
         }
@@ -1396,7 +1408,7 @@ static void put_characteristics(HAPIPSessionDescriptor* session) {
     size_t i, contexts_count;
     bool pid_valid;
     uint64_t pid;
-    HAPIPByteBuffer data_buffer;
+    HAPIPByteBuffer data_buffer = { 0 };
     HAPIPWriteContextRef* writeContexts = NULL;
 
     HAPAssert(session->inboundBuffer.data);
@@ -1413,7 +1425,10 @@ static void put_characteristics(HAPIPSessionDescriptor* session) {
                 &pid_valid,
                 &pid);
         if (!err) {
-            if ((session->timedWriteExpirationTime && pid_valid &&
+            if (contexts_count == 0) {
+                write_msg(&session->outboundBuffer, kHAPIPAccessoryServerResponse_NoContent);
+            } else if (
+                (session->timedWriteExpirationTime && pid_valid &&
                  session->timedWriteExpirationTime < HAPPlatformClockGetCurrent()) ||
                 (session->timedWriteExpirationTime && pid_valid && session->timedWritePID != pid) ||
                 (!session->timedWriteExpirationTime && pid_valid)) {
@@ -1428,8 +1443,6 @@ static void put_characteristics(HAPIPSessionDescriptor* session) {
                 }
                 HAPAssert(i == contexts_count);
                 write_characteristic_write_response(session, writeContexts, contexts_count);
-            } else if (contexts_count == 0) {
-                write_msg(&session->outboundBuffer, kHAPIPAccessoryServerResponse_NoContent);
             } else {
                 data_buffer.data = server->ip.storage->scratchBuffer.bytes;
                 data_buffer.capacity = server->ip.storage->scratchBuffer.numBytes;
@@ -1835,7 +1848,7 @@ static void get_characteristics(HAPIPSessionDescriptor* session) {
     HAPIPReadContextRef* readContexts = NULL;
     size_t contexts_count, content_length, mark;
     HAPIPReadRequestParameters parameters;
-    HAPIPByteBuffer data_buffer;
+    HAPIPByteBuffer data_buffer = { 0 };
 
     HAPAssert(
             (session->httpURI.numBytes >= 16) &&
@@ -1872,7 +1885,7 @@ static void get_characteristics(HAPIPSessionDescriptor* session) {
                     err = HAPIPByteBufferAppendStringWithFormat(
                             &session->outboundBuffer, "HTTP/1.1 207 Multi-Status\r\n");
                 }
-                HAPAssert(!err);
+                HAPAssert(!err || session->outboundBuffer.outOfMemory);
                 HAP_DIAGNOSTIC_IGNORED_ICCARM(Pa084)
                 if (content_length <= UINT32_MAX) {
                     err = HAPIPByteBufferAppendStringWithFormat(
@@ -1880,7 +1893,7 @@ static void get_characteristics(HAPIPSessionDescriptor* session) {
                             "Content-Type: application/hap+json\r\n"
                             "Content-Length: %lu\r\n\r\n",
                             (unsigned long) content_length);
-                    HAPAssert(!err);
+                    HAPAssert(!err || session->outboundBuffer.outOfMemory);
                     HAPIPByteBufferEnsureHeadroom(&session->outboundBuffer, content_length);
                     if (content_length <= session->outboundBuffer.limit - session->outboundBuffer.position) {
                         mark = session->outboundBuffer.position;
@@ -1890,7 +1903,9 @@ static void get_characteristics(HAPIPSessionDescriptor* session) {
                                 contexts_count,
                                 &parameters,
                                 &session->outboundBuffer);
-                        HAPAssert(!err && (session->outboundBuffer.position - mark == content_length));
+                        HAPAssert(
+                        session->outboundBuffer.outOfMemory ||
+                        (!err && (session->outboundBuffer.position - mark == content_length)));
                     } else {
                         HAPLog(&logObject, "Out of resources (outbound buffer too small).");
                         session->outboundBuffer.position = mark;
@@ -1951,7 +1966,9 @@ static void handle_accessory_serialization(HAPIPSessionDescriptor* session) {
     if ((session->outboundBuffer.position < session->outboundBuffer.limit) &&
         (session->outboundBuffer.position < kHAPIPSecurityProtocol_MaxFrameBytes) &&
         !HAPIPAccessorySerializationIsComplete(&session->accessorySerializationContext)) {
-        HAPIPByteBufferEnsureHeadroom(&session->outboundBuffer, kHAPIPAccessoryServerMaxIOSize);
+        if (HAPIPByteBufferEnsureHeadroom(&session->outboundBuffer, kHAPIPAccessoryServerMaxIOSize)) {
+            goto out_of_memory;
+        }
         size_t numBytesSerialized;
         size_t maxBytes = session->outboundBuffer.limit - session->outboundBuffer.position - 20;
         size_t minBytes = maxBytes / 2;
@@ -1967,7 +1984,7 @@ static void handle_accessory_serialization(HAPIPSessionDescriptor* session) {
         if (err) {
             HAPAssert(err == kHAPError_OutOfResources);
             HAPLogError(&logObject, "Invalid configuration (outbound buffer too small). %d", (int) maxBytes);
-            HAPFatalError();
+            goto out_of_memory;
         }
         HAPAssert(numBytesSerialized > 0);
         HAPAssert(numBytesSerialized <= maxBytes);
@@ -1985,12 +2002,10 @@ static void handle_accessory_serialization(HAPIPSessionDescriptor* session) {
         HAPIPByteBufferEnsureHeadroom(&session->outboundBuffer, numProtocolBytes + numBytesSerialized);
 
         if (numProtocolBytes > session->outboundBuffer.limit - session->outboundBuffer.position) {
-            HAPLogError(&logObject, "Invalid configuration (outbound buffer too small).");
-            HAPFatalError();
+            goto out_of_memory;
         }
         if (numBytesSerialized > session->outboundBuffer.limit - session->outboundBuffer.position - numProtocolBytes) {
-            HAPLogError(&logObject, "Invalid configuration (outbound buffer too small).");
-            HAPFatalError();
+            goto out_of_memory;
         }
 
         HAPRawBufferCopyBytes(
@@ -2012,8 +2027,7 @@ static void handle_accessory_serialization(HAPIPSessionDescriptor* session) {
         HAPIPByteBufferEnsureHeadroom(&session->outboundBuffer, numProtocolBytes);
 
         if (numProtocolBytes > session->outboundBuffer.limit - session->outboundBuffer.position) {
-            HAPLogError(&logObject, "Invalid configuration (outbound buffer too small).");
-            HAPFatalError();
+            goto out_of_memory;
         }
 
         HAPRawBufferCopyBytes(
@@ -2042,10 +2056,9 @@ static void handle_accessory_serialization(HAPIPSessionDescriptor* session) {
 
             size_t numEncryptedBytes = HAPIPSecurityProtocolGetNumEncryptedBytes(numFrameBytes);
             HAPIPByteBufferEnsureHeadroom(&session->outboundBuffer, numEncryptedBytes + numUnencryptedBytes);
-            if (numEncryptedBytes >
-                session->outboundBuffer.capacity - session->outboundBuffer.position - numUnencryptedBytes) {
-                HAPLogError(&logObject, "Invalid configuration (outbound buffer too small).");
-                HAPFatalError();
+            if (numEncryptedBytes + numUnencryptedBytes >
+                session->outboundBuffer.capacity - session->outboundBuffer.position) {
+                goto out_of_memory;
             }
 
             HAPRawBufferCopyBytes(
@@ -2081,6 +2094,12 @@ static void handle_accessory_serialization(HAPIPSessionDescriptor* session) {
             handle_input(session);
         }
     }
+    return;
+
+out_of_memory:
+    HAPLogError(&logObject, "Not enough memory for the list of accessories, closing connection.");
+    session->accessorySerializationIsInProgress = false;
+    CloseSession(session);
 }
 
 static void get_accessories(HAPIPSessionDescriptor* session) {
@@ -2102,7 +2121,10 @@ static void get_accessories(HAPIPSessionDescriptor* session) {
             "HTTP/1.1 200 OK\r\n"
             "Transfer-Encoding: chunked\r\n"
             "Content-Type: application/hap+json\r\n\r\n");
-    HAPAssert(!err);
+    if (err) {
+        HAPAssert(err == kHAPError_OutOfResources);
+        return; // Handled in handle_http.
+    }
 
     HAPIPAccessoryCreateSerializationContext(&session->accessorySerializationContext);
     handle_accessory_serialization(session);
@@ -2181,7 +2203,7 @@ static void handle_pairing_data(
                                 "Content-Type: application/pairing+tlv8\r\n"
                                 "Content-Length: %lu\r\n\r\n",
                                 (unsigned long) tlv8_length);
-                        HAPAssert(!err);
+                        HAPAssert(!err || session->outboundBuffer.outOfMemory);
                         HAPIPByteBufferEnsureHeadroom(&session->outboundBuffer, tlv8_length);
                         if (tlv8_length <= session->outboundBuffer.limit - session->outboundBuffer.position) {
                             HAPRawBufferCopyBytes(
@@ -2915,6 +2937,9 @@ static void handle_http(HAPIPSessionDescriptor* session) {
                 (const void*) session,
                 (long) requestLen);
         handle_http_request(session);
+        if (session->state == kHAPIPSessionState_Idle) {
+            return; // Closed.
+        }
         if (session->state != kHAPIPSessionState_Processing) {
             HAPIPByteBufferShiftLeft(&session->inboundBuffer, requestLen);
         }
@@ -2930,6 +2955,13 @@ static void handle_http(HAPIPSessionDescriptor* session) {
             HAPAssert(session->outboundBuffer.data || session->outboundBuffer.isDynamic);
             HAPAssert(session->outboundBuffer.position <= session->outboundBuffer.limit);
             HAPAssert(session->outboundBuffer.limit <= session->outboundBuffer.capacity);
+            HAPAssert(session->outboundBuffer.outOfMemory || session->outboundBuffer.position > 0);
+            if (session->outboundBuffer.outOfMemory || session->outboundBuffer.position == 0) {
+                // Response may be incomplete.
+                HAPLogError(&logObject, "Not enough memory for a response, closing connection.");
+                CloseSession(session);
+                return;
+            }
             HAPIPByteBufferFlip(&session->outboundBuffer);
             HAPLogBufferDebug(
                     &logObject,
@@ -2943,14 +2975,9 @@ static void handle_http(HAPIPSessionDescriptor* session) {
                         session->outboundBuffer.limit - session->outboundBuffer.position);
                 HAPIPByteBufferEnsureCapacity(&session->outboundBuffer, encrypted_length);
                 if (encrypted_length > session->outboundBuffer.capacity - session->outboundBuffer.position) {
-                    HAPLog(&logObject, "Out of resources (outbound buffer too small).");
-                    session->outboundBuffer.limit = session->outboundBuffer.capacity;
-                    write_msg(&session->outboundBuffer, kHAPIPAccessoryServerResponse_OutOfResources);
-                    HAPIPByteBufferFlip(&session->outboundBuffer);
-                    encrypted_length = HAPIPSecurityProtocolGetNumEncryptedBytes(
-                            session->outboundBuffer.limit - session->outboundBuffer.position);
-                    HAPIPByteBufferEnsureCapacity(&session->outboundBuffer, encrypted_length);
-                    HAPAssert(encrypted_length <= session->outboundBuffer.capacity - session->outboundBuffer.position);
+                    HAPLogError(&logObject, "Not enough memory for a response, closing connection.");
+                    CloseSession(session);
+                    return;
                 }
                 HAPIPSecurityProtocolEncryptData(
                         HAPNonnull(session->server), &session->securitySession._.hap, &session->outboundBuffer);
@@ -3147,8 +3174,11 @@ static void read_http(HAPIPSessionDescriptor* session) {
             } break;
             case util_HTTP_READER_STATE_COMPLETED_HEADER_VALUE: {
                 update_token(r, &session->httpHeaderFieldValue.bytes, &session->httpHeaderFieldValue.numBytes);
-                HAPAssert(session->httpHeaderFieldName.bytes);
-                if ((session->httpHeaderFieldName.numBytes == 14) &&
+                if (!session->httpHeaderFieldName.bytes) {
+                    // Value continues on the next line, this is obsolete and has to be rejected (RFC 9112, 5.2).
+                    HAPLog(&logObject, "Request has a folded header.");
+                    session->httpParserError = true;
+                } else if ((session->httpHeaderFieldName.numBytes == 14) &&
                     (session->httpHeaderFieldName.bytes[0] == 'C' || session->httpHeaderFieldName.bytes[0] == 'c') &&
                     (session->httpHeaderFieldName.bytes[1] == 'O' || session->httpHeaderFieldName.bytes[1] == 'o') &&
                     (session->httpHeaderFieldName.bytes[2] == 'N' || session->httpHeaderFieldName.bytes[2] == 'n') &&
@@ -3275,7 +3305,6 @@ static void handle_input(HAPIPSessionDescriptor* session) {
             }
         }
     } else {
-        HAPAssert(r == -1);
         HAPLog(&logObject, "Decryption error.");
         CloseSession(session);
     }
@@ -3351,10 +3380,11 @@ static void write_event_notifications(HAPIPSessionDescriptor* session) {
                     HAPIPReadContextRef* readContexts2 =
                             realloc(readContexts, (numReadContexts + 1) * sizeof *readContexts2);
                     if (readContexts2 == NULL) {
+                        // Controller will connect again and get the current state then.
+                        HAPLogError(&logObject, "Not enough memory for events, closing connection.");
                         free(readContexts);
-                        readContexts = NULL;
-                        numReadContexts = 0;
-                        break;
+                        CloseSession(session);
+                        return;
                     }
                     HAPIPReadContext* readContext = (HAPIPReadContext*) &readContexts2[numReadContexts];
                     HAPRawBufferZero(readContext, sizeof *readContext);
@@ -3370,7 +3400,7 @@ static void write_event_notifications(HAPIPSessionDescriptor* session) {
         }
 
         if (numReadContexts > 0) {
-            HAPIPByteBuffer data_buffer;
+            HAPIPByteBuffer data_buffer = { 0 };
             data_buffer.data = server->ip.storage->scratchBuffer.bytes;
             data_buffer.capacity = server->ip.storage->scratchBuffer.numBytes;
             data_buffer.limit = server->ip.storage->scratchBuffer.numBytes;
@@ -3395,16 +3425,26 @@ static void write_event_notifications(HAPIPSessionDescriptor* session) {
                     "Content-Type: application/hap+json\r\n"
                     "Content-Length: %zu\r\n\r\n",
                     content_length);
+            if (!err) {
+                err = HAPIPByteBufferEnsureHeadroom(&session->outboundBuffer, content_length);
+            }
             if (err) {
                 HAPAssert(err == kHAPError_OutOfResources);
-                HAPLog(&logObject, "Invalid configuration (outbound buffer too small).");
-                HAPFatalError();
+                HAPLogError(&logObject, "Not enough memory for events, closing connection.");
+                free(readContexts);
+                CloseSession(session);
+                return;
             }
-            HAPIPByteBufferEnsureHeadroom(&session->outboundBuffer, content_length);
             if (content_length <= session->outboundBuffer.limit - session->outboundBuffer.position) {
                 mark = session->outboundBuffer.position;
                 err = HAPIPAccessoryProtocolGetEventNotificationBytes(
                         HAPNonnull(session->server), readContexts, numReadContexts, &session->outboundBuffer);
+                if (session->outboundBuffer.outOfMemory) {
+                    HAPLogError(&logObject, "Not enough memory for events, closing connection.");
+                    free(readContexts);
+                    CloseSession(session);
+                    return;
+                }
                 HAPAssert(!err && (session->outboundBuffer.position - mark == content_length));
                 HAPIPByteBufferFlip(&session->outboundBuffer);
                 HAPLogBufferDebug(
@@ -3423,8 +3463,10 @@ static void write_event_notifications(HAPIPSessionDescriptor* session) {
                         HAPAssert(encrypted_length == session->outboundBuffer.limit - session->outboundBuffer.position);
                         session->state = kHAPIPSessionState_Writing;
                     } else {
-                        HAPLog(&logObject, "Skipping event notifications (outbound buffer too small).");
-                        HAPIPByteBufferClear(&session->outboundBuffer);
+                        HAPLogError(&logObject, "Not enough memory for events, closing connection.");
+                        free(readContexts);
+                        CloseSession(session);
+                        return;
                     }
                 } else {
                     HAPAssert(kHAPIPAccessoryServer_SessionSecurityDisabled);
@@ -3471,14 +3513,16 @@ static void handle_server_process_timer(HAPPlatformTimerRef timer, void* _Nullab
     HAPPrecondition(timer == server->ip.processTimer);
     server->ip.processTimer = 0;
 
-    if (server->ip.state != kHAPIPAccessoryServerState_Running) {
-        return;
-    }
-
     for (size_t i = 0; i < server->ip.storage->numSessions; i++) {
         HAPIPSession* ipSession = &server->ip.storage->sessions[i];
         HAPIPSessionDescriptor* session = (HAPIPSessionDescriptor*) &ipSession->descriptor;
         if (!session->server || session->state != kHAPIPSessionState_Processing) {
+            continue;
+        }
+
+        if (server->ip.state != kHAPIPAccessoryServerState_Running) {
+            // Otherwise the server would wait for this session forever.
+            CloseSession(session);
             continue;
         }
 
@@ -3611,6 +3655,8 @@ static void WriteOutboundData(HAPIPSessionDescriptor* session) {
             } else if (session->accessorySerializationIsInProgress) {
                 handle_accessory_serialization(session);
             } else {
+                // Has to be empty, the next request may already be there and will be handled right away.
+                HAPIPByteBufferClear(b);
                 handle_output_completion(session);
             }
             if (session->state == kHAPIPSessionState_Reading) {
@@ -3649,6 +3695,13 @@ static void ReadInboundData(HAPIPSessionDescriptor* session) {
     HAPAssert(b->limit <= b->capacity);
 
     if (b->limit - b->position <= 1) {
+        // Anyone in the network can connect, do not let them use up all of the memory.
+        if (b->position >= (session->securitySession.isSecured ? kHAPIPAccessoryServer_MaxRequestBytes :
+                                                                 kHAPIPAccessoryServer_MaxUnsecuredRequestBytes)) {
+            HAPLogError(&logObject, "Request is too big, closing connection.");
+            CloseSession(session);
+            return;
+        }
         char* prevData = b->data;
         err = HAPIPByteBufferEnsureHeadroom(b, kHAPIPAccessoryServerMaxIOSize + 1);
         if (err) {
@@ -3851,6 +3904,16 @@ static HAPError engine_deinit(HAPAccessoryServerRef* server_) {
     HAPAccessoryServer* server = (HAPAccessoryServer*) server_;
 
     HAPAssert(server->ip.state == kHAPIPAccessoryServerState_Idle);
+
+    // Sessions are gone, do not let the timers access them.
+    if (server->ip.eventNotificationTimer) {
+        HAPPlatformTimerDeregister(server->ip.eventNotificationTimer);
+        server->ip.eventNotificationTimer = 0;
+    }
+    if (server->ip.processTimer) {
+        HAPPlatformTimerDeregister(server->ip.processTimer);
+        server->ip.processTimer = 0;
+    }
 
     HAPIPAccessoryServerStorage* storage = HAPNonnull(server->ip.storage);
 

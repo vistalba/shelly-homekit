@@ -141,6 +141,13 @@ typedef struct {
         bool keepSetupInfo : 1; /**< Whether setup info should be kept on disconnect. */
 
         uint8_t srpPMSStage;
+
+        /**
+         * SRP premaster secret, SRP_PREMASTER_SECRET_BYTES, only allocated while it is being computed.
+         * That takes several steps and other sessions can send requests in between,
+         * so it must not be stored in the shared scratch buffer.
+         */
+        uint8_t* _Nullable S;
     } pairSetup;
 
 #if HAP_IP

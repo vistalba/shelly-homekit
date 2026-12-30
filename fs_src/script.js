@@ -22,7 +22,10 @@ const updateCheckRetryInterval = 60 * 60;
 // Branch "updates" of the repository, created by the release workflow.
 const updateInfoURL =
     "https://raw.githubusercontent.com/vistalba/shelly-homekit/updates/update.json";
+// Every second while something is going on, see isActive().
 const uiRefreshInterval = 1;
+const uiIdleRefreshInterval = 5;
+const uiActiveTimeMs = 10000;
 const rpcRequestTimeoutMs = 10000;
 
 // Globals.
@@ -36,6 +39,9 @@ let pauseAutoRefresh = false;
 let pendingGetInfo = false;
 let updateInProgress = false;
 let lastFwBuild = "";
+let lastRefresh = 0;
+let lastUserAction = 0;
+let otaURL = null;  // From /ota?url=, waits for confirmation.
 
 let pendingRequests = {};
 
@@ -1270,6 +1276,7 @@ function getInfo() {
             el("firmware_container").style.display = "block";
             el("notify_failsafe").style.display = "inline";
             pauseAutoRefresh = true;
+            startOTA();
             reject();
             return;
           }
@@ -1703,20 +1710,83 @@ el("allowed_hosts_save_btn").onclick = function() {
 function onLoad() {
   if (location.protocol != "file:") {
     if (location.pathname === "/ota") {
-      let params = new URLSearchParams(location.search.substring(1));
-      return downloadUpdate(
-          params.get("url"), el("fw_spinner"), el("update_status"));
+      otaURL = getOTAURL();
+      if (otaURL === null) return;
     } else if (location.pathname !== "/") {
       reloadPage();
     }
   }
-  setInterval(refreshUI, uiRefreshInterval * 1000);
+  setInterval(() => {
+    if (isRefreshNeeded()) refreshUI();
+  }, uiRefreshInterval * 1000);
+  for (let ev of ["click", "change", "keydown"]) {
+    document.addEventListener(ev, () => lastUserAction = Date.now(), true);
+  }
+  document.addEventListener("visibilitychange", refreshUI);
   el("wifi_ip_en").onchange = el("wifi1_ip_en").onchange = function(ev) {
     updateStaticIPVisibility();
     markInputChanged(ev);
   };
   addInputChangeHandlers(document);
   refreshUI();
+}
+
+// Any web site can open or link to /ota?url=..., so check where it came from
+// as far as possible and ask before anything is installed, see startOTA().
+function getOTAURL() {
+  if (window.top !== window.self) {
+    // Shown inside of another page, which could trick user into confirming.
+    document.body.innerText = "Updates cannot be installed from here.";
+    return null;
+  }
+  let url = null;
+  try {
+    url = new URL(new URLSearchParams(location.search).get("url"));
+  } catch (e) {
+  }
+  if (!url || !["http:", "https:"].includes(url.protocol)) {
+    reloadPage();
+    return null;
+  }
+  return url.href;
+}
+
+// Called when device info is received, user is logged in at this point.
+function startOTA() {
+  let url = otaURL;
+  if (url === null) return false;
+  otaURL = null;
+  if (!confirm(
+          `Install firmware on ${document.title} (${location.host})?\n\n` +
+          `Source: ${new URL(url).host}\n${url}\n\n` +
+          "Cancel if you did not start this update yourself.")) {
+    reloadPage();
+    return true;
+  }
+  downloadUpdate(url, el("fw_spinner"), el("update_status"));
+  return true;
+}
+
+// Is something moving?
+function isMoving(info) {
+  return (info.components || []).some((cd) => {
+    switch (cd.type) {
+      case Component_Type.kGarageDoorOpener:
+        return cd.cur_state == 2 || cd.cur_state == 3;
+      case Component_Type.kWindowCovering:
+        return cd.state >= 10 && cd.state <= 25;
+    }
+    return false;
+  });
+}
+
+function isRefreshNeeded() {
+  let now = Date.now();
+  return (
+      !socket || socket.readyState !== 1 || !lastInfo || updateInProgress ||
+      now - lastUserAction < uiActiveTimeMs || isMoving(lastInfo) ||
+      // Timers are not exact.
+      now - lastRefresh > uiIdleRefreshInterval * 1000 - 500);
 }
 
 let connectStarted = 0;
@@ -1740,8 +1810,10 @@ function refreshUI() {
     return;
   }
   if (pauseAutoRefresh) return;
+  lastRefresh = Date.now();
   getInfo()
       .then(function(info) {
+        if (startOTA()) return;
         if (lastFwBuild && info.fw_build != lastFwBuild) {
           // Firmware changed, reload.
           reloadPage();
@@ -1895,6 +1967,11 @@ async function uploadFW(blob, spinner, status, ar) {
             let authReq =
                 authHeaderToReq("POST", "/update", authHdr, "00000001");
             let authResp = getAuthResp(authReq);
+            if (authResp === null) {
+              spinner.className = "";
+              status.innerText = "Please log in";
+              return;
+            }
             console.log("Retrying with auth...");
             return uploadFW(blob, spinner, status, authResp);
           }

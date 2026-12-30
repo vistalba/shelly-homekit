@@ -736,6 +736,13 @@ static void HTTPHandler(struct mg_connection *nc, int ev, void *ev_data,
   struct mg_http_serve_opts opts = {};
   opts.mime_types = type;
   opts.extra_headers = "Content-Encoding: gzip\r\nPragma: no-cache\r\n";
+  if (mg_vcmp(&uri, "/ota") == 0) {
+    // Must not be shown inside of another web site, see getOTAURL().
+    opts.extra_headers =
+        "Content-Encoding: gzip\r\nPragma: no-cache\r\n"
+        "X-Frame-Options: DENY\r\n"
+        "Content-Security-Policy: frame-ancestors 'none'\r\n";
+  }
   opts.fs = &mgos_mg_fs;
   mg_http_serve_file(nc, hm, file, &opts);
   (void) user_data;

@@ -33,6 +33,7 @@ typedef struct {
     size_t limit;
     char* data;
     bool isDynamic;
+    bool outOfMemory; /**< Buffer could not be enlarged, data may be incomplete. */
 } HAPIPByteBuffer;
 
 /**

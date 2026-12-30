@@ -4,6 +4,8 @@
 // you may not use this file except in compliance with the License.
 // See [CONTRIBUTORS.md] for the list of HomeKit ADK project authors.
 
+#include <stdlib.h>
+
 #include "HAP+Internal.h"
 
 static const HAPLogObject logObject = { .subsystem = kHAP_LogSubsystem, .category = "PairingPairSetup" };
@@ -17,6 +19,10 @@ void HAPPairingPairSetupResetForSession(HAPAccessoryServerRef* server_, HAPSessi
     // Reset session-specific Pair Setup procedure state that is stored in shared memory.
     if (server->pairSetup.sessionThatIsCurrentlyPairing == session_) {
         bool keepSetupInfo = server->pairSetup.keepSetupInfo;
+        if (server->pairSetup.S) {
+            HAPRawBufferZero(HAPNonnull(server->pairSetup.S), SRP_PREMASTER_SECRET_BYTES);
+            free(server->pairSetup.S);
+        }
         HAPRawBufferZero(&server->pairSetup, sizeof server->pairSetup);
         HAPAccessorySetupInfoHandlePairingStop(server_, keepSetupInfo);
     }
@@ -455,8 +461,11 @@ static HAPError HAPPairingPairSetupGetM4(
         HAPTLVWriterGetScratchBytes(responseWriter, &bytes, &maxBytes);
 
         void* u = HAPTLVScratchBufferAlloc(&bytes, &maxBytes, SRP_SCRAMBLING_PARAMETER_BYTES);
-        void* S = HAPTLVScratchBufferAlloc(&bytes, &maxBytes, SRP_PREMASTER_SECRET_BYTES);
         void* M1 = HAPTLVScratchBufferAlloc(&bytes, &maxBytes, SRP_PROOF_BYTES);
+        if (!server->pairSetup.S) {
+            server->pairSetup.S = calloc(1, SRP_PREMASTER_SECRET_BYTES);
+        }
+        uint8_t* S = server->pairSetup.S;
         if (!u || !S || !M1) {
             HAPLog(&logObject, "Pair Setup M4: Not enough memory to allocate u / S / M1.");
             return kHAPError_OutOfResources;
@@ -472,13 +481,7 @@ static HAPError HAPPairingPairSetupGetM4(
         }
         HAPSetupInfo* _Nullable setupInfo = HAPAccessorySetupInfoGetSetupInfo(server_, restorePrevious);
         HAPAssert(setupInfo);
-        /*
-         * S is used to hold SRP PMS generation state between stages it is located in scratch space
-         * and we make use of the fact that scratch buffer is not touched during pairing,
-         * there are no other requests and so exact same location is used during all PMS stages.
-         * This is a valid assumption as long as there is no other activity possible while pairing is ongoing,
-         * which is true, since there can be no other sessions until device is paired to a controller.
-         */
+        // S holds the state of the computation between stages.
         int ss = server->pairSetup.srpPMSStage;
         int e = HAP_srp_premaster_secret_stage(
                 S, server->pairSetup.A, server->pairSetup.b, u, setupInfo->verifier, &server->pairSetup.srpPMSStage);
@@ -497,6 +500,9 @@ static HAPError HAPPairingPairSetupGetM4(
         HAPLogSensitiveBufferDebug(&logObject, S, SRP_PREMASTER_SECRET_BYTES, "Pair Setup M4: S.");
 
         HAP_srp_session_key(server->pairSetup.K, S);
+        HAPRawBufferZero(S, SRP_PREMASTER_SECRET_BYTES);
+        free(S);
+        server->pairSetup.S = NULL;
         HAPLogSensitiveBufferDebug(&logObject, server->pairSetup.K, sizeof server->pairSetup.K, "Pair Setup M4: K.");
 
         static const uint8_t userName[] = "Pair-Setup";

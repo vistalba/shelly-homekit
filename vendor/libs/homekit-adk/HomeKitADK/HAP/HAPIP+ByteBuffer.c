@@ -88,6 +88,9 @@ HAPError HAPIPByteBufferSetCapacity(HAPIPByteBuffer* byteBuffer, size_t newCapac
             byteBuffer->data,
             newData);
     if (newData == NULL && newCapacity != 0) {
+        if (newCapacity > byteBuffer->capacity) {
+            byteBuffer->outOfMemory = true;
+        }
         return kHAPError_OutOfResources;
     }
     byteBuffer->data = newData;

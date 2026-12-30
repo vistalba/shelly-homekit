@@ -980,6 +980,12 @@ HAPError HAPPairingPairVerifyHandleWrite(
 
     HAPError err;
 
+    if (session->hap.active) {
+        // Keys of a session that is already secured cannot be replaced, a new connection is needed.
+        HAPLog(&logObject, "Rejected Pair Verify: Session is already secured.");
+        return kHAPError_InvalidState;
+    }
+
     // Parse request.
     HAPTLV stateTLV, publicKeyTLV, methodTLV, sessionIDTLV, encryptedDataTLV;
     stateTLV.type = kHAPPairingTLVType_State;

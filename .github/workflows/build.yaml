@@ -84,6 +84,36 @@ jobs:
       - name: Test web server, HomeKit, inputs, garage door, roller shutter and lights
         run: tests/device/run-linux.sh ${{ matrix.model }}
 
+  test-host:
+    name: Test HomeKit server and web interface
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test HomeKit server
+        run: |
+          python3 tests/homekit/seeds.py /tmp/seeds
+          for platform in esp8266 esp32; do
+            tests/homekit/build.sh crypto /tmp/crypto $platform
+            /tmp/crypto
+            tests/homekit/build.sh test /tmp/test $platform
+            /tmp/test
+            /tmp/test /tmp/seeds/*
+          done
+      - name: Send random data to HomeKit server
+        run: |
+          set -o pipefail
+          for platform in esp8266 esp32; do
+            tests/homekit/build.sh fuzz /tmp/fuzz $platform
+            mkdir -p /tmp/corpus
+            /tmp/fuzz -fork=4 -close_fd_mask=1 -dict=tests/homekit/dict.txt -max_len=3000 -timeout=20 \
+              -max_total_time=180 -artifact_prefix=/tmp/ /tmp/corpus /tmp/seeds 2>&1 | grep -v NEW_FUNC | tail -40
+          done
+      - name: Test web interface
+        run: |
+          (cd tests/web && npm install --no-save --no-package-lock playwright@1.63.0 && npx playwright install --with-deps chromium)
+          make fs/index.html.gz
+          node tests/web/test_web.js fs/index.html.gz
+
   test-esp8266:
     name: Test ESP8266 parts
     runs-on: ubuntu-24.04
@@ -131,7 +161,7 @@ jobs:
 
   release:
     if: github.ref_type == 'tag'
-    needs: [build, test-linux, test-esp8266, test-esp32]
+    needs: [build, test-host, test-linux, test-esp8266, test-esp32]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

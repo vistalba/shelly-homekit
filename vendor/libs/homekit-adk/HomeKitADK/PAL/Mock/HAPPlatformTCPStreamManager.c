@@ -29,6 +29,9 @@ void HAPPlatformTCPStreamManagerCreate(
             options->numBufferBytes ? options->numBufferBytes : kHAPPlatformTCPStreamManager_NumBufferBytes;
 
     tcpStreamManager->port = _port++;
+    if (_port == 0) {
+        _port = 1024;
+    }
 
     for (size_t i = 0; i < tcpStreamManager->numTCPStreams; i++) {
         HAPPlatformTCPStream* tcpStream = &tcpStreamManager->tcpStreams[i];
@@ -147,6 +150,7 @@ static void Invalidate(HAPPlatformTCPStreamManagerRef tcpStreamManager, HAPPlatf
     free(tcpStream->rx.bytes);
     free(tcpStream->tx.bytes);
     HAPRawBufferZero(tcpStream, sizeof *tcpStream);
+    tcpStream->tcpStreamManager = tcpStreamManager; // Can be used for another connection.
 }
 
 void HAPPlatformTCPStreamCloseOutput(
@@ -278,7 +282,7 @@ HAPError HAPPlatformTCPStreamRead(
             tcpStream->rx.numBytes - *numBytes);
     tcpStream->rx.numBytes -= *numBytes;
 
-    if (!*numBytes && !tcpStream->rx.isClosed) {
+    if (!*numBytes && !tcpStream->rx.isClientClosed) {
         return kHAPError_Busy;
     }
     return kHAPError_None;

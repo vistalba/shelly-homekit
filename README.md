@@ -98,6 +98,10 @@ Everything is done in the web interface of the device.
 Open the web interface, choose the file for your device in "Firmware" and upload it. Settings and HomeKit pairing are
 kept. From then on the device finds new versions by itself.
 
+`http://A.B.C.D/ota?url=<address of the file>` does the same with a file from a web server. Your browser downloads it,
+so the server has to allow that ([CORS](https://developer.mozilla.org/docs/Web/HTTP/Guides/CORS)). You have to log in
+if there is a password, and to confirm the address because other web sites can link to this page too.
+
 #### From stock firmware
 
 **Important:** first update to the latest stock firmware.

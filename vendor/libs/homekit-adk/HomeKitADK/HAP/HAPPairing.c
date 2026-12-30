@@ -16,7 +16,7 @@ uint32_t HAPPairingReadFlags(const HAPTLV* tlv) {
         const uint8_t* b = tlv->value.bytes;
 
         if (i < sizeof value) {
-            value |= (uint32_t)(b[i] << (i * 8));
+            value |= (uint32_t) b[i] << (i * 8);
         } else if (b[i]) {
             HAPLogBuffer(
                     &logObject,

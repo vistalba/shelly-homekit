@@ -59,6 +59,8 @@ r=source('no origin',200,'POST','/rpc/Shelly.GetInfoExt'); ck('no CORS headers w
 r=requests.post(f'{B}/update',files={'f':('x.zip',b'not a zip'*300)},headers={'Origin':EVIL}); ck('source: update',r.status_code==403,(r.status_code,r.text))
 source('link to action',403,'GET','/rpc/Sys.Reboot',**UA)
 source('link to action, other site',403,'GET','/rpc/Sys.Reboot',Referer=EVIL+'/x',**UA)
+r=requests.get(f'{B}/ota?url=http://x/y.zip'); ck('/ota cannot be shown in another page',r.status_code==200 and r.headers.get('X-Frame-Options')=='DENY' and 'frame-ancestors' in r.headers.get('Content-Security-Policy',''),r.headers)
+r=requests.get(f'{B}/'); ck('main page can',r.status_code==200 and 'X-Frame-Options' not in r.headers,r.headers)
 source('link to revert',403,'GET','/update/revert',**UA)
 source('link to information',200,'GET','/rpc/Shelly.GetInfoExt',**UA)
 source('action from own page',200,'GET','/rpc/RPC.Ping',Referer=B+'/',**UA)

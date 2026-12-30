@@ -23,6 +23,17 @@
 #include "mbedtls/ecdh.h"
 #include "mbedtls/bignum.h"
 
+/**
+ * If a computation has failed (invalid data from the other side or not enough memory), result is something
+ * that nobody knows, so that the procedure fails: errors cannot be returned and must not be ignored either,
+ * a result of 0 would be easy to guess.
+ */
+static void RandomizeOnError(int ret, uint8_t* result, size_t size) {
+    if (ret != 0) {
+        HAPPlatformRandomNumberFill(result, size);
+    }
+}
+
 static void sha512_init(mbedtls_sha512_context* ctx) {
     mbedtls_sha512_init(ctx);
     int ret = mbedtls_sha512_starts(ctx, 0);
@@ -116,39 +127,41 @@ void HAP_X25519_scalarmult(
         uint8_t r[X25519_BYTES],
         const uint8_t n[X25519_SCALAR_BYTES],
         const uint8_t p[X25519_BYTES]) {
+    int ret;
     WITH_ECP_KEYPAIR(our_key, {
-        int ret = mbedtls_ecp_read_key(MBEDTLS_ECP_DP_CURVE25519, &our_key, n, X25519_SCALAR_BYTES);
-        HAPAssert(ret == 0);
+        ret = mbedtls_ecp_read_key(MBEDTLS_ECP_DP_CURVE25519, &our_key, n, X25519_SCALAR_BYTES);
         WITH_ECP_KEYPAIR(their_key, {
-            ret = mbedtls_ecp_group_load(&their_key.grp, MBEDTLS_ECP_DP_CURVE25519);
-            HAPAssert(ret == 0);
-            ret = mbedtls_ecp_point_read_binary(&their_key.grp, &their_key.Q, p, X25519_BYTES);
-            HAPAssert(ret == 0);
+            if (ret == 0)
+                ret = mbedtls_ecp_group_load(&their_key.grp, MBEDTLS_ECP_DP_CURVE25519);
+            if (ret == 0)
+                ret = mbedtls_ecp_point_read_binary(&their_key.grp, &their_key.Q, p, X25519_BYTES);
             WITH_ECDH(ecdh, {
-                ret = mbedtls_ecdh_get_params(&ecdh, &their_key, MBEDTLS_ECDH_THEIRS);
-                HAPAssert(ret == 0);
-                ret = mbedtls_ecdh_get_params(&ecdh, &our_key, MBEDTLS_ECDH_OURS);
-                HAPAssert(ret == 0);
+                if (ret == 0)
+                    ret = mbedtls_ecdh_get_params(&ecdh, &their_key, MBEDTLS_ECDH_THEIRS);
+                if (ret == 0)
+                    ret = mbedtls_ecdh_get_params(&ecdh, &our_key, MBEDTLS_ECDH_OURS);
                 size_t out_len;
-                ret = mbedtls_ecdh_calc_secret(&ecdh, &out_len, r, X25519_BYTES, blinding_rng, NULL);
-                HAPAssert(ret == 0);
-                HAPAssert(out_len == X25519_BYTES);
+                // Fails if p is one of the few invalid keys, anyone can send them.
+                if (ret == 0)
+                    ret = mbedtls_ecdh_calc_secret(&ecdh, &out_len, r, X25519_BYTES, blinding_rng, NULL);
             });
         });
     });
+    RandomizeOnError(ret, r, X25519_BYTES);
 }
 
 void HAP_X25519_scalarmult_base(uint8_t r[X25519_BYTES], const uint8_t n[X25519_SCALAR_BYTES]) {
+    int ret;
     WITH_ECP_KEYPAIR(key, {
-        int ret = mbedtls_ecp_read_key(MBEDTLS_ECP_DP_CURVE25519, &key, n, X25519_SCALAR_BYTES);
-        HAPAssert(ret == 0);
-        ret = mbedtls_ecp_mul(&key.grp, &key.Q, &key.d, &key.grp.G, blinding_rng, NULL);
-        HAPAssert(ret == 0);
+        ret = mbedtls_ecp_read_key(MBEDTLS_ECP_DP_CURVE25519, &key, n, X25519_SCALAR_BYTES);
+        if (ret == 0)
+            ret = mbedtls_ecp_mul(&key.grp, &key.Q, &key.d, &key.grp.G, blinding_rng, NULL);
         size_t out_len;
-        ret = mbedtls_ecp_point_write_binary(&key.grp, &key.Q, MBEDTLS_ECP_PF_UNCOMPRESSED, &out_len, r, X25519_BYTES);
-        HAPAssert(ret == 0);
-        HAPAssert(out_len == X25519_BYTES);
+        if (ret == 0)
+            ret = mbedtls_ecp_point_write_binary(
+                    &key.grp, &key.Q, MBEDTLS_ECP_PF_UNCOMPRESSED, &out_len, r, X25519_BYTES);
     });
+    RandomizeOnError(ret, r, X25519_BYTES);
 }
 
 #ifndef CUSTOM_SRP
@@ -242,17 +255,15 @@ static const uint8_t H_Ng[SHA512_BYTES] = {
     0x68, 0x3c, 0x9e, 0x78, 0x32, 0x96, 0xdd, 0x16, 0x93, 0xeb, 0xc7, 0x1c, 0xf5, 0xa5, 0x3d, 0xa3,
 };
 
-#define MPI_READ_BINARY(m, d, n) \
+// These need a variable "ret", nothing is done after an error.
+#define TRY(X) \
     do { \
-        int ret = mbedtls_mpi_read_binary(&m, d, n); \
-        HAPAssert(ret == 0); \
+        if (ret == 0) \
+            ret = (X); \
     } while (0)
 
-#define MPI_WRITE_BINARY(m, d, n) \
-    do { \
-        int ret = mbedtls_mpi_write_binary(&m, d, n); \
-        HAPAssert(ret == 0); \
-    } while (0)
+#define MPI_READ_BINARY(m, d, n)  TRY(mbedtls_mpi_read_binary(&m, d, n))
+#define MPI_WRITE_BINARY(m, d, n) TRY(mbedtls_mpi_write_binary(&m, d, n))
 
 #define WITH_BN(name, X) \
     do { \
@@ -281,42 +292,40 @@ void HAP_srp_verifier(
         size_t user_len,
         const uint8_t* pass,
         size_t pass_len) {
+    int ret = 0;
     uint8_t h[SHA512_BYTES];
     Calc_x(h, salt, user, user_len, pass, pass_len);
     BN_FROM_BYTES(x, h, SHA512_BYTES, {
-        WRAP_BN_BYTES(verifier, v, SRP_VERIFIER_BYTES, {
-            int ret = mbedtls_mpi_exp_mod(&verifier, &g, &x, &N, NULL);
-            HAPAssert(ret == 0);
-        });
+        WRAP_BN_BYTES(verifier, v, SRP_VERIFIER_BYTES, { TRY(mbedtls_mpi_exp_mod(&verifier, &g, &x, &N, NULL)); });
     });
+    RandomizeOnError(ret, v, SRP_VERIFIER_BYTES);
 }
 
-static void Calc_B(mbedtls_mpi* B, const mbedtls_mpi* b, const mbedtls_mpi* v) {
+static int Calc_B(mbedtls_mpi* B, const mbedtls_mpi* b, const mbedtls_mpi* v) {
+    int ret = 0;
     WITH_BN(gb, {
-        int ret = mbedtls_mpi_exp_mod(&gb, &g, b, &N, NULL);
-        HAPAssert(ret == 0);
+        TRY(mbedtls_mpi_exp_mod(&gb, &g, b, &N, NULL));
         WITH_BN(kv, {
-            ret = mbedtls_mpi_mul_mpi(&kv, v, &k);
-            HAPAssert(ret == 0);
-            ret = mbedtls_mpi_mod_mpi(&kv, &kv, &N);
-            HAPAssert(ret == 0);
-            ret = mbedtls_mpi_add_mpi(B, &gb, &kv);
-            HAPAssert(ret == 0);
-            ret = mbedtls_mpi_mod_mpi(B, B, &N);
-            HAPAssert(ret == 0);
+            TRY(mbedtls_mpi_mul_mpi(&kv, v, &k));
+            TRY(mbedtls_mpi_mod_mpi(&kv, &kv, &N));
+            TRY(mbedtls_mpi_add_mpi(B, &gb, &kv));
+            TRY(mbedtls_mpi_mod_mpi(B, B, &N));
         });
     });
+    return ret;
 }
 
 void HAP_srp_public_key(
         uint8_t pub_b[SRP_PUBLIC_KEY_BYTES],
         const uint8_t priv_b[SRP_SECRET_KEY_BYTES],
         const uint8_t v[SRP_VERIFIER_BYTES]) {
+    int ret = 0;
     BN_FROM_BYTES(b, priv_b, SRP_SECRET_KEY_BYTES, {
         BN_FROM_BYTES(verifier, v, SRP_VERIFIER_BYTES, {
-            WRAP_BN_BYTES(B, pub_b, SRP_PUBLIC_KEY_BYTES, { Calc_B(&B, &b, &verifier); });
+            WRAP_BN_BYTES(B, pub_b, SRP_PUBLIC_KEY_BYTES, { TRY(Calc_B(&B, &b, &verifier)); });
         });
     });
+    RandomizeOnError(ret, pub_b, SRP_PUBLIC_KEY_BYTES);
 }
 
 void HAP_srp_scrambling_parameter(
@@ -337,7 +346,7 @@ int HAP_srp_premaster_secret_stage(
         const uint8_t u[SRP_SCRAMBLING_PARAMETER_BYTES],
         const uint8_t v[SRP_VERIFIER_BYTES],
         uint8_t* stage) {
-    int ret;
+    int ret = 0;
     switch (*stage) {
         case 0: {
             break;
@@ -349,9 +358,8 @@ int HAP_srp_premaster_secret_stage(
                 // Section 2.5.4
                 // Fail if A%N == 0
                 WITH_BN(rem, {
-                    ret = mbedtls_mpi_mod_mpi(&rem, &A, &N);
-                    HAPAssert(ret == 0);
-                    isAValid = (mbedtls_mpi_cmp_int(&rem, 0) != 0);
+                    TRY(mbedtls_mpi_mod_mpi(&rem, &A, &N));
+                    isAValid = (ret == 0 && mbedtls_mpi_cmp_int(&rem, 0) != 0);
                 });
             });
             if (!isAValid)
@@ -362,8 +370,7 @@ int HAP_srp_premaster_secret_stage(
             BN_FROM_BYTES(u_, u, SRP_SCRAMBLING_PARAMETER_BYTES, {
                 BN_FROM_BYTES(v_, v, SRP_VERIFIER_BYTES, {
                     WRAP_BN_BYTES(s_, s, SRP_PREMASTER_SECRET_BYTES, {
-                        ret = mbedtls_mpi_exp_mod(&s_, &v_, &u_, &N, NULL);
-                        HAPAssert(ret == 0);
+                        TRY(mbedtls_mpi_exp_mod(&s_, &v_, &u_, &N, NULL));
                     });
                 });
             });
@@ -372,10 +379,8 @@ int HAP_srp_premaster_secret_stage(
         case 3: {
             BN_FROM_BYTES(s_, s, SRP_PREMASTER_SECRET_BYTES, {
                 BN_FROM_BYTES(A, pub_a, SRP_PUBLIC_KEY_BYTES, {
-                    ret = mbedtls_mpi_mul_mpi(&s_, &A, &s_);
-                    HAPAssert(ret == 0);
-                    ret = mbedtls_mpi_mod_mpi(&s_, &s_, &N);
-                    HAPAssert(ret == 0);
+                    TRY(mbedtls_mpi_mul_mpi(&s_, &A, &s_));
+                    TRY(mbedtls_mpi_mod_mpi(&s_, &s_, &N));
                 });
                 MPI_WRITE_BINARY(s_, s, SRP_PREMASTER_SECRET_BYTES);
             });
@@ -384,8 +389,7 @@ int HAP_srp_premaster_secret_stage(
         case 4: {
             BN_FROM_BYTES(s_, s, SRP_PREMASTER_SECRET_BYTES, {
                 BN_FROM_BYTES(b, priv_b, SRP_SECRET_KEY_BYTES, {
-                    ret = mbedtls_mpi_exp_mod(&s_, &s_, &b, &N, NULL);
-                    HAPAssert(ret == 0);
+                    TRY(mbedtls_mpi_exp_mod(&s_, &s_, &b, &N, NULL));
                 });
                 MPI_WRITE_BINARY(s_, s, SRP_PREMASTER_SECRET_BYTES);
             });
@@ -397,6 +401,11 @@ int HAP_srp_premaster_secret_stage(
         default: {
             return 2;
         }
+    }
+    if (ret != 0) {
+        // Not enough memory. Secret would be wrong, possibly even 0.
+        HAPRawBufferZero(s, SRP_PREMASTER_SECRET_BYTES);
+        return 2;
     }
     (*stage)++;
     return HAP_SRP_PREMASTER_SECRET_NEED_MORE;
@@ -533,7 +542,7 @@ void HAP_hkdf_sha512(
         size_t info_len) {
     int ret = mbedtls_hkdf(
             mbedtls_md_info_from_type(MBEDTLS_MD_SHA512), salt, salt_len, key, key_len, info, info_len, r, r_len);
-    HAPAssert(ret == 0);
+    RandomizeOnError(ret, r, r_len);
 }
 
 void HAP_pbkdf2_hmac_sha1(

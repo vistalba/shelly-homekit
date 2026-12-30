@@ -1670,13 +1670,9 @@ HAPError HAPIPAccessoryProtocolGetCharacteristicWriteRequests(
         return kHAPError_InvalidData;
     }
     k += util_json_reader_read(&json_reader, &bytes[k], numBytes - k);
-    if (k < numBytes) {
+    if ((k < numBytes) || ((json_reader.state != util_JSON_READER_STATE_COMPLETED_OBJECT) &&
+                           (json_reader.state != util_JSON_READER_STATE_READING_WHITESPACE))) {
         return kHAPError_InvalidData;
-    } else {
-        HAPAssert(k == numBytes);
-        HAPAssert(
-                (json_reader.state == util_JSON_READER_STATE_COMPLETED_OBJECT) ||
-                (json_reader.state == util_JSON_READER_STATE_READING_WHITESPACE));
     }
     return kHAPError_None;
 }
@@ -2124,13 +2120,9 @@ HAPError HAPIPAccessoryProtocolGetCharacteristicWritePreparation(
         goto error;
     }
     k += util_json_reader_read(&json_reader, &bytes[k], numBytes - k);
-    if (k < numBytes) {
+    if ((k < numBytes) || ((json_reader.state != util_JSON_READER_STATE_COMPLETED_OBJECT) &&
+                           (json_reader.state != util_JSON_READER_STATE_READING_WHITESPACE))) {
         goto error;
-    } else {
-        HAPAssert(k == numBytes);
-        HAPAssert(
-                (json_reader.state == util_JSON_READER_STATE_COMPLETED_OBJECT) ||
-                (json_reader.state == util_JSON_READER_STATE_READING_WHITESPACE));
     }
     if (!hasTTL || !hasPID) {
         HAPLog(&logObject, "TTL or PID missing in request.");
