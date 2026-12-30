@@ -220,8 +220,13 @@ conds:
 
   - when: mos.platform == "esp32c3"
     apply:
+      build_vars:
+        # For downloading stock firmware.
+        ESP_IDF_EXTRA_COMPONENTS: >
+          ${build_vars.ESP_IDF_EXTRA_COMPONENTS}
+          esp_http_client
       libs:
-        - location: https://github.com/markirb/adc
+        - location: https://github.com/mongoose-os-libs/adc
   - when: mos.platform == "esp32"
     apply:
       build_vars:
@@ -1097,7 +1102,7 @@ conds:
       libs:
         - location: https://github.com/mongoose-os-libs/onewire
         - location: https://github.com/mongoose-os-libs/dht
-        - location: https://github.com/markirb/ade7953
+        - location: https://github.com/mongoose-os-libs/ade7953
         - location: https://github.com/mongoose-os-libs/mongoose
       build_vars:
         PARTITION_TABLE_OFFSET: 0x10000

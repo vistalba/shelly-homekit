@@ -28,6 +28,7 @@
 #include "mgos_hal.h"
 
 #include "driver/gpio.h"
+#include "hal/gpio_ll.h"
 #include "soc/dport_access.h"
 #include "soc/gpio_struct.h"
 #include "soc/gpio_periph.h"
@@ -92,8 +93,8 @@ IRAM bool mgos_gpio_set_mode(int pin, enum mgos_gpio_mode mode) {
     return false;
   }
 
-  uint32_t reg = GPIO_PIN_MUX_REG[pin];
-  if (reg != 0) PIN_FUNC_SELECT(reg, PIN_FUNC_GPIO);
+  /* This also disconnects USB from pins 18 and 19. */
+  gpio_ll_func_sel(&GPIO, pin, PIN_FUNC_GPIO);
 
   return true;
 }

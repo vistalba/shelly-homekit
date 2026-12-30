@@ -110,7 +110,7 @@ bool mgos_hw_timers_dev_init(struct mgos_hw_timer_info *ti) {
     case 2: {
       dd->tg = &TIMERG1;
       dd->tgn = 1;
-      dd->tn = ti->id - 3;
+      dd->tn = 0; /* There is one timer in each group. */
       periph_module_enable(PERIPH_TIMG1_MODULE);
       break;
     }
