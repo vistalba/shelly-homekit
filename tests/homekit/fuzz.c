@@ -72,9 +72,11 @@ const char* HAPPlatformGetBuild(void) {
 static uint8_t s_data[256];
 static size_t s_data_len;
 
-#define RW(T, V) \
+/* Data is shared by all types. As in mgos_hap_chars.hpp, only values within the limits are returned. */
+#define RW(T, V, LIMIT) \
     static HAPError Read##T(HAPAccessoryServerRef* s, const HAP##T##CharacteristicReadRequest* r, V* v, void* c) { \
         (void) s, (void) r, (void) c, memcpy(v, s_data, sizeof *v); \
+        LIMIT; \
         return kHAPError_None; \
     } \
     static HAPError Write##T(HAPAccessoryServerRef* s, const HAP##T##CharacteristicWriteRequest* r, V v, void* c) { \
@@ -82,11 +84,11 @@ static size_t s_data_len;
         HAPAccessoryServerRaiseEvent(s, r->characteristic, r->service, r->accessory); \
         return kHAPError_None; \
     }
-RW(UInt8, uint8_t)
-RW(UInt16, uint16_t)
-RW(UInt32, uint32_t)
-RW(UInt64, uint64_t)
-RW(Int, int32_t)
+RW(UInt8, uint8_t, *v %= 101)
+RW(UInt16, uint16_t, *v = (uint16_t)(*v % 101 * 5))
+RW(UInt32, uint32_t, *v %= 3601)
+RW(UInt64, uint64_t, (void) 0)
+RW(Int, int32_t, *v %= 101)
 static HAPError ReadBool(HAPAccessoryServerRef* s, const HAPBoolCharacteristicReadRequest* r, bool* v, void* c) {
     (void) s, (void) r, (void) c, *v = s_data[0] & 1;
     return kHAPError_None;
@@ -97,7 +99,7 @@ static HAPError WriteBool(HAPAccessoryServerRef* s, const HAPBoolCharacteristicW
     return kHAPError_None;
 }
 static HAPError ReadFloat(HAPAccessoryServerRef* s, const HAPFloatCharacteristicReadRequest* r, float* v, void* c) {
-    (void) s, (void) r, (void) c, *v = (float) s_data[0] / 3;
+    (void) s, (void) r, (void) c, *v = (float) s_data[0];
     return kHAPError_None;
 }
 static HAPError WriteFloat(HAPAccessoryServerRef* s, const HAPFloatCharacteristicWriteRequest* r, float v, void* c) {
