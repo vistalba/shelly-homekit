@@ -6,8 +6,7 @@ revert if the new version does not work and going back to stock firmware.
 
 Usage: test_esp32.py <url> <serial log> <fw.zip> <broken.zip> [stock.zip]
 
-broken.zip is a version that crashes in the emulator, any regular build does:
-it tries to use WiFi, which is not emulated.
+broken.zip is a build that crashes at start (QEMU_CRASH=1).
 """
 import asyncio
 import re

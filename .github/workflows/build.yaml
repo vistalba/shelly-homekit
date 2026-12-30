@@ -53,11 +53,20 @@ jobs:
         run: |
           tests/ota/build.sh build_Shelly1/gen /tmp/test_ota
           python3 tests/ota/test_ota.py /tmp/test_ota build_Shelly1/fw.zip
+      - name: Test cryptography
+        run: |
+          sudo apt-get update && sudo apt-get install -y qemu-user
+          tests/crypto/run.sh
       - name: Test TCP/IP stack
         run: |
-          tests/lwip/build.sh /tmp/fuzz
+          tests/lwip/build.sh fuzz /tmp/fuzz
           for seed in 1 2 3 4; do /tmp/fuzz $seed 500000 & pids="$pids $!"; done
           for pid in $pids; do wait $pid; done
+      - name: Test web server on top of it
+        run: |
+          python3 -m venv /tmp/venv && /tmp/venv/bin/pip install -r tests/device/requirements.txt
+          tests/lwip/build.sh http /tmp/http
+          sudo /tmp/venv/bin/python tests/lwip/test_http.py /tmp/http
 
   test-esp32:
     name: Test on emulated ESP32

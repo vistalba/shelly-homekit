@@ -17,6 +17,7 @@ PYTHON=${PYTHON:-python3}
 IMAGE=$(cat vendor/mongoose-os/platforms/esp32/sdk.version)
 IF=shtap0
 TMP=$(mktemp -d)
+export no_proxy=10.77.0.10 NO_PROXY=10.77.0.10
 cleanup() {
   docker rm -f shelly-qemu >/dev/null 2>&1 || true
   kill $(jobs -p) 2>/dev/null || true
@@ -46,7 +47,7 @@ start() {
 }
 
 start
-for i in $(seq 90); do curl -sf -m 2 http://10.77.0.10/rpc/Shelly.GetInfo >/dev/null && break; sleep 1; done
+for _ in $(seq 90); do curl -sf -m 2 http://10.77.0.10/rpc/Shelly.GetInfo >/dev/null && break; sleep 1; done
 "$PYTHON" -u tests/device/test_http.py http://10.77.0.10
 start
 "$PYTHON" -u tests/device/test_esp32.py http://10.77.0.10 "$TMP/serial.log" \

@@ -48,3 +48,7 @@
  */
 #define MBEDTLS_MPI_WINDOW_SIZE 3
 #define MBEDTLS_MPI_MAX_SIZE 512
+
+#if defined(__xtensa__) && !defined(MBEDTLS_TEST_GENERIC_MUL)
+#include "mbedtls/bn_mul_lx106.h"
+#endif

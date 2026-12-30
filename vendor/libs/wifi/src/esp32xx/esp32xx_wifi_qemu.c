@@ -34,8 +34,9 @@
 #include "esp_netif.h"
 #include "esp_netif_net_stack.h"
 #include "esp_private/startup_internal.h"
-#include "esp_rom_sys.h"
 #include "esp_sntp.h"
+#include "soc/dport_reg.h"
+#include "soc/soc.h"
 #include "soc/timer_group_reg.h"
 
 #include "common/cs_dbg.h"
@@ -69,22 +70,18 @@ static void eth_ev_handler(void *arg, esp_event_base_t base, int32_t id,
 }
 
 /*
- * Startup code resets the timer module but the emulator does not implement that:
- * alarm that was set before the restart still fires, before esp_timer is ready.
- * Replace it with another one and wait for that.
+ * In QEMU up to 9.2.2-20260417, a CPU interrupt line that is active when the
+ * device restarts (e.g. a packet has been received) remains so even though
+ * nothing is connected to it anymore. Whoever gets that line then receives an
+ * interrupt before being ready for it. Connect an inactive source to every
+ * line in turn to clear them.
  */
-ESP_SYSTEM_INIT_FN(qemu_timer_reset, SECONDARY, BIT(0), 50) {
-  REG_WRITE(TIMG_INT_ENA_TIMERS_REG(0), 0);
-  REG_WRITE(TIMG_LACTUPDATE_REG(0), 1);
-  esp_rom_delay_us(10);
-  REG_WRITE(TIMG_LACTALARMLO_REG(0), REG_READ(TIMG_LACTLO_REG(0)) + 200);
-  REG_WRITE(TIMG_LACTALARMHI_REG(0), REG_READ(TIMG_LACTHI_REG(0)));
-  REG_SET_BIT(TIMG_LACTCONFIG_REG(0), TIMG_LACT_ALARM_EN);
-  esp_rom_delay_us(2000);
-  REG_CLR_BIT(TIMG_LACTCONFIG_REG(0), TIMG_LACT_ALARM_EN);
-  REG_WRITE(TIMG_LACTALARMHI_REG(0), UINT32_MAX);
-  REG_WRITE(TIMG_LACTALARMLO_REG(0), UINT32_MAX);
-  REG_WRITE(TIMG_INT_CLR_TIMERS_REG(0), UINT32_MAX);
+ESP_SYSTEM_INIT_FN(qemu_clear_interrupts, SECONDARY, BIT(0), 50) {
+  for (int i = 0; i < 32; i++) {
+    REG_WRITE(DPORT_PRO_TG_LACT_LEVEL_INT_MAP_REG, i);
+    REG_WRITE(TIMG_INT_CLR_TIMERS_REG(0), UINT32_MAX);
+  }
+  REG_WRITE(DPORT_PRO_TG_LACT_LEVEL_INT_MAP_REG, ETS_INVALID_INUM);
   return ESP_OK;
 }
 
@@ -167,7 +164,6 @@ bool mgos_wifi_dev_start_scan(void) {
   mgos_wifi_dev_scan_cb(1, res);
   return true;
 }
-
 
 int mgos_wifi_sta_get_rssi(void) {
   return -50;
