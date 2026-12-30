@@ -133,7 +133,8 @@ async def main():
         for ch in s["characteristics"]
         if ch["type"].upper() == ON
     ]
-    check("two switches", len(ons) == 2, ons)
+    num_sw = sum(c["type"] == 0 for c in info["components"])
+    check(f"{num_sw} switches", len(ons) == num_sw > 0, ons)
     for i, ch in enumerate(ons):
         # State cannot be read back, emulator does not implement that.
         await p.put_characteristics([(*ch, True)])
@@ -153,7 +154,7 @@ async def main():
         check("still paired", info["hap_paired"])
         check("settings are kept", sw(info, 0)["name"] == "Test 1", info)
         v = await asyncio.wait_for(p.get_characteristics(ons), 30)
-        check("HomeKit works after update", len(v) == 2 and all("value" in x for x in v.values()), v)
+        check("HomeKit works after update", len(v) == num_sw and all("value" in x for x in v.values()), v)
         await wait_for(lambda: log().count("Committed slot") > i, 60, "commit")
         rpc("Sys.Reboot")
         await wait_up(n0 + 1)
@@ -169,7 +170,7 @@ async def main():
         pos = len(log())
         check("stock firmware accepted", update(STOCK))
         # It starts and imports our settings. It won't get further, there is no WiFi.
-        await wait_for(lambda: re.search(r"Plus2PM 1\.\d+\.\d+ ", log()[pos:]), 90, "stock firmware")
+        await wait_for(lambda: re.search(r"Plus(1|2PM) \d+\.\d+\.\d+ ", log()[pos:]), 90, "stock firmware")
         await wait_for(lambda: "Copying /old/" in log()[pos:], 90, "import of settings")
         check("stock firmware started", True)
     await p.close()

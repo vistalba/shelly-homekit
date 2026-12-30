@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        model: [Shelly1, Shelly25, ShellyPlus2PM]
+        model: [Shelly1, Shelly25, ShellyPlus1, ShellyPlus2PM]
     steps:
       - uses: actions/checkout@v7
       - name: Check version
@@ -73,13 +73,17 @@ jobs:
           sudo /tmp/venv/bin/python tests/lwip/test_http.py /tmp/http
 
   test-esp32:
-    name: Test on emulated ESP32
+    name: Test ${{ matrix.model }} on emulated ESP32
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [ShellyPlus1, ShellyPlus2PM]
     steps:
       - uses: actions/checkout@v7
-      - run: tools/build.sh ShellyPlus2PM RELEASE=0 BUILD_DIR=./build_QEMU MOS_BUILD_FLAGS=--build-var=QEMU=1
+      - run: tools/build.sh ${{ matrix.model }} RELEASE=0 BUILD_DIR=./build_QEMU MOS_BUILD_FLAGS=--build-var=QEMU=1
       - run: |
-          tools/build.sh ShellyPlus2PM RELEASE=0 BUILD_DIR=./build_QEMU_CRASH \
+          tools/build.sh ${{ matrix.model }} RELEASE=0 BUILD_DIR=./build_QEMU_CRASH \
             "MOS_BUILD_FLAGS=--build-var=QEMU=1 --build-var=QEMU_CRASH=1"
       - run: |
           sudo apt-get update && sudo apt-get install -y dnsmasq-base
@@ -105,7 +109,7 @@ jobs:
         run: |
           mkdir out
           find in -type f -name '*.zip' -exec cp {} out/ \;
-          [ "$(ls out | wc -l)" = 3 ]
+          [ "$(ls out | wc -l)" = 4 ]
           (cd out && sha256sum *.zip > SHA256SUMS)
           notes=docs/releases/$GITHUB_REF_NAME.md
           [ -f "$notes" ] || notes=/dev/null

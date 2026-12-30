@@ -3,7 +3,7 @@
 #
 # Usage: sudo tests/device/run-esp32.sh [stock.zip]
 #
-# Needs: docker, dnsmasq, iproute2, Python modules from requirements.txt, and firmware made by
+# Needs: docker, dnsmasq, iproute2, Python modules from requirements.txt, and firmware made by (also with ShellyPlus1)
 #   tools/build.sh ShellyPlus2PM RELEASE=0 BUILD_DIR=./build_QEMU MOS_BUILD_FLAGS=--build-var=QEMU=1
 #   tools/build.sh ShellyPlus2PM RELEASE=0 BUILD_DIR=./build_QEMU_CRASH \
 #     "MOS_BUILD_FLAGS=--build-var=QEMU=1 --build-var=QEMU_CRASH=1"

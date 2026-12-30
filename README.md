@@ -96,6 +96,7 @@ This is a maintained fork: see [releases](https://github.com/vistalba/shelly-hom
 |---|---|
 | Shelly 1 | `shelly-homekit-Shelly1.zip` |
 | Shelly 2.5 | `shelly-homekit-Shelly25.zip` |
+| Shelly Plus 1 | `shelly-homekit-ShellyPlus1.zip` |
 | Shelly Plus 2PM | `shelly-homekit-ShellyPlus2PM.zip` |
 
 Other models are not covered yet. ESP32-C3 based ones (Gen 3, Plus Mini) do not build currently.
@@ -109,9 +110,9 @@ kept. From then on the device finds new versions by itself.
 
 #### From stock firmware
 
-**Important:** first update to the latest stock firmware (2.0.0 on Plus devices).
+**Important:** first update to the latest stock firmware.
 
-* Shelly Plus 2PM: "Settings" → "Firmware" → "Custom upload" (name depends on the version), choose the file.
+* Shelly Plus 1 and 2PM: "Settings" → "Firmware" → "Custom upload" (name depends on the version), choose the file.
 * Shelly 1 and 2.5: stock firmware of the first generation does not accept files, only an address, and only one without
   encryption. So this takes two steps:
   1. Install the original version by opening this address in the browser, with the address of the device instead of
