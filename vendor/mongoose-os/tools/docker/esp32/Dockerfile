@@ -4,7 +4,7 @@
 # Context is the root of the repository:
 #   docker build -f vendor/mongoose-os/tools/docker/esp32/Dockerfile .
 
-ARG IDF_VERSION=v5.5.7
+ARG IDF_VERSION=v5.5.6
 
 FROM espressif/idf:${IDF_VERSION} AS tools
 COPY vendor/mongoose-os/src/frozen /src/frozen

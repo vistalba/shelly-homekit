@@ -72,16 +72,10 @@ int mbedtls_platform_entropy_poll(void *data, unsigned char *output, size_t len,
 
 /*
  * Test for Linux getrandom() support.
- * Use the generic syscall wrapper when sys/syscall.h is available.
+ * Since there is no wrapper in the libc yet, use the generic syscall wrapper
+ * available in GNU libc and compatible libc's (eg uClibc).
  */
-#if defined(__linux__) && defined(__has_include)
-#if __has_include(<sys/syscall.h>)
-#define MBEDTLS_PLATFORM_HAS_SYS_SYSCALL_H
-#endif
-#endif
-
-#if defined(MBEDTLS_PLATFORM_HAS_SYS_SYSCALL_H) || \
-    (defined(__linux__) && defined(__GLIBC__)) || defined(__midipix__)
+#if ((defined(__linux__) && defined(__GLIBC__)) || defined(__midipix__))
 #include <unistd.h>
 #include <sys/syscall.h>
 #if defined(SYS_getrandom)
@@ -99,9 +93,7 @@ static int getrandom_wrapper(void *buf, size_t buflen, unsigned int flags)
     return (int) syscall(SYS_getrandom, buf, buflen, flags);
 }
 #endif /* SYS_getrandom */
-#endif /* sys/syscall.h or a known generic syscall wrapper */
-
-#undef MBEDTLS_PLATFORM_HAS_SYS_SYSCALL_H
+#endif /* __linux__ || __midipix__ */
 
 #if defined(__FreeBSD__) || defined(__DragonFly__)
 #include <sys/param.h>

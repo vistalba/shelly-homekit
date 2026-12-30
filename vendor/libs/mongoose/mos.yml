@@ -1,7 +1,7 @@
 author: mongoose-os
 description: Mongoose 7 networking library and its integration into Mongoose OS
 type: lib
-version: 7.24
+version: 7.23
 
 sources:  [ src ]
 includes: [ include ]
