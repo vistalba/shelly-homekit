@@ -216,7 +216,9 @@ void LightBulb::SetHue(int hue, const std::string &source) {
 
   cfg_->hue = hue;
   dirty_ = true;
-  hue_characteristic->RaiseEvent();
+  if (hue_characteristic != nullptr) {
+    hue_characteristic->RaiseEvent();
+  }
 
   controller_->UpdateOutput(cfg_, true);
 }
@@ -331,7 +333,8 @@ Status LightBulb::SetConfig(const std::string &config_json,
     return mgos::Errorf(STATUS_INVALID_ARGUMENT, "invalid %s", "initial_state");
   }
   // Now copy over.
-  if (cfg_->name != nullptr && strcmp(cfg_->name, cfg.name) != 0) {
+  if (cfg.name != nullptr &&
+      (cfg_->name == nullptr || strcmp(cfg_->name, cfg.name) != 0)) {
     mgos_conf_set_str(&cfg_->name, cfg.name);
     *restart_required = true;
   }

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs firmware as a Linux process, with address and undefined behavior sanitizers, and tests it.
 #
-# Usage: tests/device/run-linux.sh [ShellyU|ShellyU25]
+# Usage: tests/device/run-linux.sh [ShellyU|ShellyU25|ShellyURGBW2]
 #
 # Needs: docker, Python modules from requirements.txt and firmware made by tools/build.sh <model>
 set -eo pipefail
@@ -10,6 +10,7 @@ PYTHON=${PYTHON:-python3}
 MODEL=${1:-ShellyU}
 case $MODEL in
   ShellyU25) TESTS="inputs window_covering" ;;
+  ShellyURGBW2) TESTS="light" ;;
   *) TESTS="http garage_door pairing" ;;
 esac
 URL=http://127.0.0.1:8080
