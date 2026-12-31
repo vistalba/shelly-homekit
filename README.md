@@ -135,8 +135,19 @@ one: "Settings" → "Network" → "Hotspot". The web interface reminds you until
 The web interface of a new device asks for your WiFi, a password and a name. The password protects the web interface and
 is used for the hotspot from then on.
 
-The hotspot is turned off 15 minutes after power on, or after it was last used. To turn it on again, disconnect the
-device from power for a moment. If you want to use it all the time, turn on "Enable permanently" in the same place.
+Once the device is connected to your WiFi, the hotspot is turned off. It stays off after a power outage, and also if the
+WiFi is not available. It comes back only if the WiFi settings are reset:
+
+* Hold the button on the device for 10 seconds, if it has one, or
+* within 30 seconds after power on, change the state of the input (switch) 10 times, or
+* disconnect the device from power 6 times in a row, each time less than 10 seconds after power on.
+
+This also removes the password of the web interface. HomeKit pairing, other settings and the password of the hotspot are
+kept.
+
+As long as WiFi is not configured, the hotspot is turned off 15 minutes after power on, or after it was last used.
+Disconnect the device from power for a moment to turn it on again. If you want to use it all the time, turn on "Enable
+permanently" in the same place.
 
 ### Access to the web interface
 

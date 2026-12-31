@@ -23,6 +23,15 @@ r=requests.get(f'{B}/conf9.json'); ck('config not served',r.status_code==404,r.s
 se=requests.Session()
 for _ in range(20): r=se.get(B+'/'); assert r.status_code==200 and len(r.content)>50000,(r.status_code,len(r.content))
 ck('keepalive x20',True)
+# Log: there has to be something at once, and browsers must not wait for more.
+with requests.get(f'{B}/debug/log?follow=1', stream=True, timeout=20) as r:
+    ck('log is not delayed by browsers',r.headers.get('X-Content-Type-Options')=='nosniff',r.headers)
+    t=time.time(); log=''; data=r.iter_content(1)
+    while 'Uptime:' not in log and time.time()-t<20: log+=next(data).decode('latin1')
+    ck('log starts at once',log.startswith('App: ') and time.time()-t<5,(time.time()-t,log))
+    requests.get(f'{B}/rpc/Shelly.GetInfo')
+    while 'shelly_main.cpp' not in log and time.time()-t<20: log+=next(data).decode('latin1')
+    ck('log continues','shelly_main.cpp' in log,log)
 async def ws():
     async with websockets.connect(B.replace('http','ws',1)+'/rpc') as w:
         for n in range(30):

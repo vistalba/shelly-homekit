@@ -255,8 +255,11 @@ static void DebugLogHandler(struct mg_connection *nc, int ev, void *ev_data,
     return;
   }
   // Length is not known, connection is closed at the end.
+  // Without "nosniff" browsers show nothing until there is about 1 KB, that can
+  // take more than a minute.
   mgos_http_send_head(nc, 200,
                       "Content-Type: text/plain\r\n"
+                      "X-Content-Type-Options: nosniff\r\n"
                       "Pragma: no-store\r\n"
                       "Connection: close\r\n",
                       -1);
@@ -265,6 +268,11 @@ static void DebugLogHandler(struct mg_connection *nc, int ev, void *ev_data,
   ctx->follow = follow;
   TakeOver(nc, DebugLogSendHandler, ctx);
   if (fp == nullptr) {
+    // Version etc., so that there is something to see at once.
+    std::string info;
+    GetDebugInfo(&info);
+    info.append("\r\n");
+    mg_send(nc, info.data(), info.length());
     LOG(LL_INFO, ("%s log file, sending new entries", "No"));
     s_tail_conns.push_front(nc);
   }
