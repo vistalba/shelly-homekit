@@ -27,6 +27,7 @@ struct mgos_config_wifi {
 };
 extern struct mgos_config {
   mgos_config_wifi wifi;
+  const char *name;
 } mgos_sys_config;
 void mgos_config_wifi_ap_set_defaults(mgos_config_wifi_ap *c);
 void mgos_config_wifi_sta_set_defaults(mgos_config_wifi_sta *c);
@@ -42,6 +43,7 @@ void mgos_conf_set_str(const char **to, const char *s);
 #define GET(type, name, expr) \
   static inline type mgos_sys_config_get_##name() { return expr; }
 GET(bool, wifi_ap_keep_enabled, mgos_sys_config.wifi.ap.keep_enabled)
+GET(const char *, shelly_name, mgos_sys_config.name)
 GET(bool, wifi_ap_enable, mgos_sys_config.wifi.ap.enable)
 GET(const char *, wifi_ap_ssid, mgos_sys_config.wifi.ap.ssid)
 GET(const char *, wifi_ap_pass, mgos_sys_config.wifi.ap.pass)

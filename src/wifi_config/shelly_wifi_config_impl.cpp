@@ -38,6 +38,8 @@ class WifiConfigManager {
 
   Status SetConfig(const WifiConfig &cfg);
   WifiConfig GetConfig();
+  void DeviceNameChanged(const std::string &old_name,
+                         const std::string &new_name);
   void ResetConfig();
   WifiInfo GetInfo();
 
@@ -87,11 +89,29 @@ static constexpr const char *ns(const char *s) {
   return (s != nullptr ? s : "");
 }
 
+// The driver accepts less than 32 characters, name of a device can be longer.
+static std::string APNameFromDeviceName(const std::string &name) {
+  std::string res(name.substr(0, 31));
+  mgos_expand_mac_address_placeholders(const_cast<char *>(res.c_str()));
+  return res;
+}
+
+static std::string DefaultAPName() {
+  std::string res(ns(mgos_config_get_default_wifi_ap_ssid()));
+  mgos_expand_mac_address_placeholders(const_cast<char *>(res.c_str()));
+  return res;
+}
+
 WifiConfigManager::WifiConfigManager()
     : process_timer_(std::bind(&WifiConfigManager::Process, this)) {
   cur_.ap.enable = mgos_sys_config_get_wifi_ap_keep_enabled();
   cur_.ap.ssid = ns(mgos_sys_config_get_wifi_ap_ssid());
   mgos_expand_mac_address_placeholders((char *) cur_.ap.ssid.data());
+  if (cur_.ap.ssid == DefaultAPName()) {
+    DeviceNameChanged("", ns(mgos_sys_config_get_shelly_name()));
+    // It is already on with the old name.
+    ap_config_changed_ = (cur_.ap.ssid != DefaultAPName());
+  }
   cur_.ap.pass = ns(mgos_sys_config_get_wifi_ap_pass());
   ap_running_ = mgos_sys_config_get_wifi_ap_enable();
   STAConfigFromSys(mgos_sys_config.wifi.sta, cur_.sta);
@@ -166,15 +186,25 @@ void WifiConfigManager::ResetConfig() {
   // If called while no STA is configured, reset AP settings as well.
   if (should_reset_ap) {
     LOG(LL_INFO, ("Resetting %s settings", "AP"));
-    cur_.ap.ssid = ns(mgos_config_get_default_wifi_ap_ssid());
-    mgos_expand_mac_address_placeholders(
-        const_cast<char *>(cur_.ap.ssid.c_str()));
+    cur_.ap.ssid = DefaultAPName();
+    DeviceNameChanged("", ns(mgos_sys_config_get_shelly_name()));
     cur_.ap.pass = ns(mgos_config_get_default_wifi_ap_pass());
     ap_config_changed_ = true;
   }
   SaveConfig();
   // AP will be enabled automatically since no STA is configured.
   SetState(State::kDisconnect);
+}
+
+void WifiConfigManager::DeviceNameChanged(const std::string &old_name,
+                                          const std::string &new_name) {
+  if (new_name.empty() || (cur_.ap.ssid != DefaultAPName() &&
+                           cur_.ap.ssid != APNameFromDeviceName(old_name))) {
+    return;
+  }
+  cur_.ap.ssid = new_.ap.ssid = APNameFromDeviceName(new_name);
+  // Not while the hotspot is used for the setup, that would interrupt it.
+  if (cur_.sta.enable || cur_.sta1.enable) ap_config_changed_ = true;
 }
 
 WifiInfo WifiConfigManager::GetInfo() {
@@ -497,6 +527,11 @@ WifiConfig GetWifiConfig() {
 
 Status SetWifiConfig(const WifiConfig &cfg) {
   return s_mgr->SetConfig(cfg);
+}
+
+void DeviceNameChanged(const std::string &old_name,
+                       const std::string &new_name) {
+  s_mgr->DeviceNameChanged(old_name, new_name);
 }
 
 void ResetWifiConfig() {

@@ -892,6 +892,8 @@ const pages = {
                ],
                [ssidField("wifi_ap", "Name", {
                  required: "Please enter a name.",
+                 hint:
+                     "The same as that of the device, as long as you do not change it.",
                })]) +
         (i.ntp_server === undefined ?
              "" :
@@ -1732,7 +1734,7 @@ function compConfig(cd) {
 function wifiConfig(isSetup) {
   let v = (n) => val(`g.${n}`);
   let data = {
-    ap: {enable: !!v("wifi_ap_en"), ssid: v("wifi_ap_ssid")},
+    ap: {enable: !!v("wifi_ap_en")},
     sta_ps_mode: Number(v("wifi_sta_ps_mode")),
   };
   for (let [n, sec] of [["wifi", "sta"], ["wifi1", "sta1"]]) {
@@ -1748,6 +1750,8 @@ function wifiConfig(isSetup) {
     if (v(`${n}_pass`) || `g.${n}_ssid` in edits) d.pass = v(`${n}_pass`);
     data[sec] = d;
   }
+  // Otherwise the device keeps it in sync with its own name.
+  if ("g.wifi_ap_ssid" in edits) data.ap.ssid = v("wifi_ap_ssid");
   let apPass = v(isSetup ? "pass_new" : "wifi_ap_pass");
   if (apPass) data.ap.pass = apPass;
   return data;

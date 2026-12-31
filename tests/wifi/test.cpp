@@ -255,6 +255,56 @@ int main() {
   CHECK(s_ap && s_ap_pass == "shelly-homekit");
   CHECK(GetWifiInfo().ap_default_pass);
 
+  printf("Hotspot has the name of the device\n");
+  Factory();
+  mgos_sys_config.name = "shelly1-??????";
+  Pass(5);
+  DeviceNameChanged("shelly1-A1B2C3", "garage");
+  mgos_sys_config.name = "garage";
+  Pass(5);
+  CHECK(s_ap_ssid.compare(0, 8, "shelly1-") == 0);  // Still used for the setup.
+  CHECK(GetWifiConfig().ap.ssid == "garage");
+  CHECK(Home());
+  Pass(200);
+  CHECK(!s_ap && s_connected);
+  CHECK(!strcmp(mgos_sys_config.wifi.ap.ssid, "garage"));
+  DeviceNameChanged("garage", "a-name-that-is-longer-than-a-network-can-be");
+  Pass(10);
+  CHECK(GetWifiConfig().ap.ssid == "a-name-that-is-longer-than-a-ne");
+  DeviceNameChanged("a-name-that-is-longer-than-a-network-can-be", "door");
+  mgos_sys_config.name = "door";
+  Pass(10);
+  CHECK(!s_ap && s_connected);
+  ResetWifiConfig();
+  Pass(10);
+  CHECK(s_ap && s_ap_ssid == "door");
+  ResetWifiConfig();
+  Pass(10);
+  CHECK(s_ap && s_ap_ssid == "door");
+  {
+    WifiConfig c = GetWifiConfig();
+    c.ap.ssid = "my own";
+    CHECK(SetWifiConfig(c).ok());
+  }
+  Pass(5);
+  DeviceNameChanged("door", "window");
+  Pass(5);
+  Boot();
+  Pass(5);
+  CHECK(s_ap && s_ap_ssid == "my own");
+  Factory();
+  mgos_sys_config.name = "a-name-that-is-longer-than-a-network-can-be";
+  Boot();
+  Pass(5);
+  CHECK(s_ap && s_ap_ssid == "a-name-that-is-longer-than-a-ne");
+  printf("Device that got its name from an older version\n");
+  Factory();
+  mgos_sys_config.name = "garage";
+  Boot();
+  Pass(5);
+  CHECK(s_ap && s_ap_ssid == "garage");
+  mgos_sys_config.name = nullptr;
+
   printf("Password that older versions accepted does not prevent other changes\n");
   Factory();
   mgos_sys_config.wifi.ap.pass = "short";

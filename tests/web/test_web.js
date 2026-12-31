@@ -602,7 +602,7 @@ HAP connection stats: 0/2/5
   check("addresses are checked", await p.isVisible(".err") && sent.length == 0);
   await p.fill("[data-k='g.wifi_netmask']", "255.255.255.0");
   await call("WiFi settings", () => p.click("#save_btn"), [["Shelly.SetWifiConfig", {
-    ap: {enable: false, ssid: realm}, sta_ps_mode: 1,
+    ap: {enable: false}, sta_ps_mode: 1,
     sta: {enable: true, ssid: "home", ...sta, ip: "192.168.1.5", netmask: "255.255.255.0"},
     sta1: {enable: true, ssid: "second", ...sta, pass: "password2"},
   }]]);
@@ -799,7 +799,7 @@ HAP connection stats: 0/2/5
     ["Shelly.SetConfig", {config: {name: "hall"}}],
     ["Shelly.SetAuth", {user: "admin", realm, ha1: sha256(`admin:${realm}:my password`)}],
     ["Shelly.SetWifiConfig", {
-      ap: {enable: false, ssid: realm, pass: "my password"}, sta_ps_mode: 1,
+      ap: {enable: false, pass: "my password"}, sta_ps_mode: 1,
       sta: {enable: true, ssid: "home", ...sta, pass: "wifi password"}, sta1: {enable: false, ssid: "", ...sta},
     }],
   ]), calls);

@@ -58,6 +58,10 @@ Status SetWifiConfig(const WifiConfig &cfg);
 
 void ResetWifiConfig();
 
+// Hotspot has the name of the device, unless the user has set another one.
+void DeviceNameChanged(const std::string &old_name,
+                       const std::string &new_name);
+
 struct WifiInfo {
   bool ap_running = false;
   bool ap_default_pass = false;  // Password has not been changed by the user.

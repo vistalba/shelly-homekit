@@ -128,7 +128,7 @@ older. If the latest one is rejected as "too big" on a Gen 3 device, use the one
 
 ### WiFi setup
 
-A device without WiFi settings opens a hotspot named after its model and ID, e.g. `shelly1-A1B2C3`. The password is
+A device without WiFi settings opens a hotspot with its name, e.g. `shelly1-A1B2C3` as long as you have not changed it. The password is
 **`shelly-homekit`**, the web interface is at http://192.168.33.1. Everyone can read this password here, please set your own
 one: "Settings" → "Network" → "Hotspot". The web interface reminds you until you have done so.
 

@@ -34,6 +34,12 @@ Status SetWifiConfig(const WifiConfig &cfg) {
   return Status::OK();
 }
 
+void DeviceNameChanged(const std::string &old_name,
+                       const std::string &new_name) {
+  (void) old_name;
+  (void) new_name;
+}
+
 void ResetWifiConfig() {
   s_cfg = WifiConfig();
 }
