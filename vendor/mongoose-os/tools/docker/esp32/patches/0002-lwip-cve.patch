@@ -1,6 +1,8 @@
-Fixes of lwIP that are not in ESP-IDF yet, unchanged:
+Fixes of lwIP that are not in ESP-IDF yet. Unchanged:
 - CVE-2026-147166: 3b94c1abb752ae416be47452b9c8c4a62a7eba22
 - CVE-2026-147165: 01e9026a0b7262ab60d2e2f37df9df8ecca68197
+Our own, there was no fix yet:
+- CVE-2026-133944 (dns_compare_name(), https://savannah.nongnu.org/bugs/?68958)
 Remove when ESP-IDF has them.
 
 diff --git a/components/lwip/lwip/src/core/ipv4/dhcp.c b/components/lwip/lwip/src/core/ipv4/dhcp.c
@@ -73,3 +75,41 @@ index 9af29630..330f9f33 100644
          if (pcb->ooseq == NULL) {
            pcb->ooseq = tcp_seg_copy(&inseg);
  #if LWIP_TCP_SACK_OUT
+diff --git a/components/lwip/lwip/src/core/dns.c b/components/lwip/lwip/src/core/dns.c
+--- a/components/lwip/lwip/src/core/dns.c
++++ b/components/lwip/lwip/src/core/dns.c
+@@ -778,7 +778,8 @@
+         if (c < 0) {
+           return 0xFFFF;
+         }
+-        if (lwip_tolower((*query)) != lwip_tolower((u8_t)c)) {
++        /* the name in the response must not be longer */
++        if ((*query == 0) || (lwip_tolower((*query)) != lwip_tolower((u8_t)c))) {
+           return 0xFFFF;
+         }
+         if (response_offset == 0xFFFF) {
+@@ -789,7 +790,12 @@
+         ++query;
+         --n;
+       }
+-      ++query;
++      /* the labels must end at the same place */
++      if (*query == '.') {
++        ++query;
++      } else if (*query != 0) {
++        return 0xFFFF;
++      }
+     }
+     n = pbuf_try_get_at(p, response_offset);
+     if (n < 0) {
+@@ -797,6 +803,10 @@
+     }
+   } while (n != 0);
+ 
++  if (*query != 0) {
++    /* the name in the response is shorter */
++    return 0xFFFF;
++  }
+   if (response_offset == 0xFFFF) {
+     /* would overflow */
+     return 0xFFFF;

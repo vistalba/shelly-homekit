@@ -4546,6 +4546,13 @@ static int lfs_mount_(lfs_t *lfs, const struct lfs_config *cfg) {
         }
     }
 
+    // CVE-2025-71472: damaged superblock, would divide by zero below
+    if (!lfs->block_count) {
+        LFS_ERROR("Invalid block count (%"PRIu32")", lfs->block_count);
+        err = LFS_ERR_INVAL;
+        goto cleanup;
+    }
+
     // update littlefs with gstate
     if (!lfs_gstate_iszero(&lfs->gstate)) {
         LFS_DEBUG("Found pending gstate 0x%08"PRIx32"%08"PRIx32"%08"PRIx32,
