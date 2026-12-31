@@ -15,6 +15,21 @@ static bool s_connected, s_network = true;  // s_network: WiFi of the user can b
 static bool s_ap;                           // State of the hardware.
 static std::string s_ap_pass, s_ap_ssid;
 static std::vector<std::string> s_sta;
+static std::string s_ssid, s_ntp;  // Connected network, time server that is in use.
+static std::string s_reachable = "home";
+static std::function<void(int)> s_wifi_event;
+void mgos_event_add_group_handler(int, void (*cb)(int, void *, void *), void *arg) {
+  s_wifi_event = [cb, arg](int ev) { cb(ev, nullptr, arg); };
+}
+char *mgos_wifi_get_connected_ssid() {
+  return s_connected ? strdup(s_ssid.c_str()) : nullptr;
+}
+void mgos_sntp_set_server(const char *s) {
+  s_ntp = s;
+}
+const char *mgos_sntp_get_server() {
+  return s_ntp.empty() ? "time.google.com" : s_ntp.c_str();
+}
 
 double mgos_uptime() {
   return s_now;
@@ -55,7 +70,12 @@ bool mgos_wifi_sta_add_cfg(const mgos_config_wifi_sta *c) {
   return true;
 }
 bool mgos_wifi_connect() {
-  for (auto &s : s_sta) s_connected |= s_network && s == "home";
+  for (auto &s : s_sta) {
+    if (s_connected || !s_network || s != s_reachable) continue;
+    s_connected = true;
+    s_ssid = s;
+    if (s_wifi_event) s_wifi_event(MGOS_WIFI_EV_STA_IP_ACQUIRED);
+  }
   return true;
 }
 bool mgos_wifi_disconnect() {
@@ -105,13 +125,18 @@ static void Boot() {
   mgos_wifi_setup_ap(&w.ap);
   mgos_wifi_sta_clear_cfgs();
   if (w.sta.enable) mgos_wifi_sta_add_cfg(&w.sta);
+  if (w.sta1.enable) mgos_wifi_sta_add_cfg(&w.sta1);
   s_connected = false;
-  mgos_wifi_connect();
+  s_ntp = "";
+  s_wifi_event = nullptr;
   InitWifiConfigManager();
+  mgos_wifi_connect();
   StartWifiConfigManager();
 }
 static void Factory() {
   mgos_config_wifi_set_defaults(&mgos_sys_config.wifi);
+  mgos_sys_config.sntp_server = "time.google.com";
+  mgos_sys_config.sntp_dhcp = true;
   s_network = true;
   Boot();
 }
@@ -313,7 +338,7 @@ int main() {
   printf("Password that older versions accepted does not prevent other changes\n");
   Factory();
   mgos_sys_config.wifi.ap.pass = "short";
-  mgos_sys_config.wifi.sta = {true, "home", "12345678", "", "", "", ""};
+  mgos_sys_config.wifi.sta = {true, "home", "12345678", "", "", "", "", ""};
   Boot();
   Pass(60);
   CHECK(Home("home"));
@@ -334,6 +359,59 @@ int main() {
   CHECK(Home());
   Pass(100000);
   CHECK(s_ap && s_connected);
+
+  printf("Each network has its own time server\n");
+  Factory();
+  Pass(10);
+  {
+    WifiConfig c = GetWifiConfig();
+    c.sta.enable = c.sta1.enable = true;
+    c.sta.ssid = "home";
+    c.sta1.ssid = "garden";
+    c.sta.ntp_server = "192.168.1.1";
+    CHECK(SetWifiConfig(c).ok());
+  }
+  Pass(10);
+  CHECK(s_connected && s_ntp == "192.168.1.1");
+  CHECK(GetWifiInfo().sta_ntp == "192.168.1.1");
+  CHECK(GetWifiInfo().sta_auth_mode == 3 && GetWifiInfo().sta_channel == 6);
+  Boot();
+  Pass(10);
+  CHECK(s_connected && s_ntp == "192.168.1.1");
+  s_reachable = "garden";
+  Boot();
+  Pass(10);
+  CHECK(s_connected && s_ssid == "garden" && s_ntp.empty());
+  CHECK(GetWifiInfo().sta_ntp == "time.google.com");
+  {
+    WifiConfig c = GetWifiConfig();
+    c.sta1.ntp_server = "ntp.example.com";
+    CHECK(SetWifiConfig(c).ok());
+  }
+  Pass(10);
+  CHECK(s_connected && s_ntp == "ntp.example.com");
+  s_reachable = "home";
+
+  printf("Time server of an older version is used for both networks\n");
+  Factory();
+  mgos_sys_config.wifi.sta = {true, "home", "12345678", "", "", "", "", ""};
+  mgos_sys_config.sntp_server = "ntp.example.com";
+  mgos_sys_config.sntp_dhcp = false;
+  Boot();
+  Pass(10);
+  CHECK(s_connected && s_ntp == "ntp.example.com");
+  CHECK(GetWifiConfig().sta.ntp_server == "ntp.example.com");
+  CHECK(GetWifiConfig().sta1.ntp_server == "ntp.example.com");
+  CHECK(!strcmp(mgos_sys_config.sntp_server, "time.google.com") && mgos_sys_config.sntp_dhcp);
+  {
+    WifiConfig c = GetWifiConfig();
+    c.sta.ntp_server = "";
+    CHECK(SetWifiConfig(c).ok());
+  }
+  Pass(10);
+  Boot();
+  Pass(10);
+  CHECK(s_connected && s_ntp.empty() && GetWifiConfig().sta.ntp_server.empty());
 
   printf(s_failed ? "%d FAILED\n" : "All tests passed\n", s_failed);
   return s_failed != 0;

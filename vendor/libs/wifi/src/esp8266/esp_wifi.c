@@ -48,6 +48,8 @@ struct ieee80211_conn;
 #include "netif/wlan_lwip_if.h"
 
 static uint8_t s_cur_mode = NULL_MODE;
+static struct mgos_wifi_scan_result s_ap_info;
+static uint8_t s_ap_info_scans = 0; /* Remaining attempts. */
 
 void wifi_changed_cb(System_Event_t *evt) {
   struct mgos_wifi_dev_event_info dei = {0};
@@ -64,6 +66,11 @@ void wifi_changed_cb(System_Event_t *evt) {
       dei.ev = MGOS_WIFI_EV_STA_CONNECTED;
       memcpy(dei.sta_connected.bssid, evt->event_info.connected.bssid, 6);
       dei.sta_connected.channel = evt->event_info.connected.channel;
+      memcpy(s_ap_info.ssid, evt->event_info.connected.ssid, 32);
+      memcpy(s_ap_info.bssid, evt->event_info.connected.bssid, 6);
+      s_ap_info.channel = evt->event_info.connected.channel;
+      s_ap_info.auth_mode = (enum mgos_wifi_auth_mode) -1;
+      s_ap_info_scans = 3;
       break;
     case EVENT_STAMODE_GOT_IP:
       dei.ev = MGOS_WIFI_EV_STA_IP_ACQUIRED;
@@ -466,6 +473,11 @@ bool mgos_wifi_dev_get_ip_info(int if_instance,
       struct dhcp *dhcp = sta_if->dhcp;
       const struct mgos_config_wifi_sta *cfg =
           mgos_wifi_get_connected_sta_cfg();
+      /* Values from DHCP can be there from another network. */
+      if (cfg != NULL && !mgos_conf_str_empty(cfg->ip) &&
+          !mgos_conf_str_empty(cfg->netmask)) {
+        dhcp = NULL;
+      }
       if (cfg != NULL && !mgos_conf_str_empty(cfg->nameserver)) {
         mgos_net_str_to_ip(cfg->nameserver, &ip_info->dns);
       } else if (dhcp != NULL) {
@@ -484,6 +496,59 @@ bool mgos_wifi_dev_get_ip_info(int if_instance,
 int mgos_wifi_sta_get_rssi(void) {
   int rssi = wifi_station_get_rssi();
   return (rssi < 0 ? rssi : 0);
+}
+
+static enum mgos_wifi_auth_mode conv_auth_mode(AUTH_MODE mode) {
+  switch (mode) {
+    case AUTH_OPEN:
+      return MGOS_WIFI_AUTH_MODE_OPEN;
+    case AUTH_WEP:
+      return MGOS_WIFI_AUTH_MODE_WEP;
+    case AUTH_WPA_PSK:
+      return MGOS_WIFI_AUTH_MODE_WPA_PSK;
+    case AUTH_WPA2_PSK:
+      return MGOS_WIFI_AUTH_MODE_WPA2_PSK;
+    case AUTH_WPA_WPA2_PSK:
+      return MGOS_WIFI_AUTH_MODE_WPA_WPA2_PSK;
+    case AUTH_MAX:
+      break;
+  }
+  return MGOS_WIFI_AUTH_MODE_OPEN;
+}
+
+static void ap_info_scan_done(void *arg, STATUS status) {
+  if (status != OK) return;
+  for (struct bss_info *p = (struct bss_info *) arg; p != NULL;
+       p = p->next.stqe_next) {
+    if (memcmp(p->bssid, s_ap_info.bssid, sizeof(p->bssid)) != 0) continue;
+    s_ap_info.auth_mode = conv_auth_mode(p->authmode);
+  }
+}
+
+bool mgos_wifi_sta_get_ap_info(struct mgos_wifi_scan_result *res) {
+  if (mgos_wifi_get_status() != MGOS_WIFI_IP_ACQUIRED ||
+      s_ap_info.channel == 0) {
+    return false;
+  }
+  /*
+   * The SDK does not tell the auth mode of the connection, only a scan does.
+   * Look for this AP only, on the channel that is in use anyway.
+   */
+  if ((int) s_ap_info.auth_mode == -1 && s_ap_info_scans > 0) {
+    s_ap_info_scans--;
+    struct scan_config cfg = {
+        .bssid = s_ap_info.bssid,
+        .channel = s_ap_info.channel,
+        .show_hidden = 1,
+        .scan_type = WIFI_SCAN_TYPE_ACTIVE,
+        .scan_time.active.min = 100,
+        .scan_time.active.max = 150,
+    };
+    wifi_station_scan(&cfg, ap_info_scan_done);
+  }
+  *res = s_ap_info;
+  res->rssi = mgos_wifi_sta_get_rssi();
+  return true;
 }
 
 void wifi_scan_done(void *arg, STATUS status) {
@@ -513,25 +578,7 @@ void wifi_scan_done(void *arg, STATUS status) {
     r->ssid[sizeof(r->ssid) - 1] = '\0';
     r->channel = p->channel;
     r->rssi = p->rssi;
-    switch (p->authmode) {
-      case AUTH_OPEN:
-        r->auth_mode = MGOS_WIFI_AUTH_MODE_OPEN;
-        break;
-      case AUTH_WEP:
-        r->auth_mode = MGOS_WIFI_AUTH_MODE_WEP;
-        break;
-      case AUTH_WPA_PSK:
-        r->auth_mode = MGOS_WIFI_AUTH_MODE_WPA_PSK;
-        break;
-      case AUTH_WPA2_PSK:
-        r->auth_mode = MGOS_WIFI_AUTH_MODE_WPA2_PSK;
-        break;
-      case AUTH_WPA_WPA2_PSK:
-        r->auth_mode = MGOS_WIFI_AUTH_MODE_WPA_WPA2_PSK;
-        break;
-      case AUTH_MAX:
-        break;
-    }
+    r->auth_mode = conv_auth_mode(p->authmode);
     r++;
   }
   mgos_wifi_dev_scan_cb(n, res);

@@ -47,6 +47,7 @@ config_schema:
   - ["wifi.sta.netmask", "s", {title: "Static Netmask"}]
   - ["wifi.sta.gw", "s", {title: "Static Default Gateway"}]
   - ["wifi.sta.nameserver", "s", {title: "DNS Server"}]
+  - ["wifi.sta.ntp_server", "s", {title: "Time Server, not used by this library"}]
   - ["wifi.sta.dhcp_hostname", "s", {title: "Host name to include in DHCP requests"}]
   # sta1 and sta2 are exact copies of the above section and are used to support multiple station configurations.
   - ["wifi.sta1", "wifi.sta", {title: "WiFi Station Config 1"}]

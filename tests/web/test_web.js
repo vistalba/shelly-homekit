@@ -176,19 +176,21 @@ async function until(f) {
 // Pictures of sections as they are after opening "Advanced".
 async function makeDocs(open) {
   const system = {
-    name: "kitchen", host: "kitchen.local", version: "2.21.0", fw_build: "20270101-120000/2.21.0", uptime: 270000, auth_en: false,
+    name: "kitchen", host: "kitchen.local", version: "2.22.0", fw_build: "20270101-120000/2.22.0", uptime: 270000, auth_en: false,
     wc_avail: true, gdo_avail: true, model: "ShellyPlus2PM", stock_fw_model: "SNSW-102P16EU", hap_running: true, hap_paired: true,
     hap_ip_conns_active: 2, hap_ip_conns_max: 5, hap_ip_conns_limit: 12, hap_ip_conns_pending: 0, sys_temp: 47, wifi_en: true,
     wifi_ssid: "Home", wifi_conn_ssid: "Home", wifi_pass: "***", wifi1_ssid: "", wifi_conn_rssi: -58, wifi_conn_ip: "192.168.1.20",
-    wifi_status: "got ip", wifi_ap_en: false, wifi_ap_ssid: "kitchen", wifi_ap_pass: "***", mac_address: "A1B2C3D4E5F6",
-    allowed_hosts: "", ntp_server: "", time: 1798790400, device_id: "shelly-plus2pm-A1B2C3", fw_prev: "2.20.0",
+    wifi_conn_gw: "192.168.1.1", wifi_conn_netmask: "255.255.255.0", wifi_conn_dns: "192.168.1.1", wifi_conn_ntp: "time.google.com",
+    wifi_conn_auth: 7, wifi_conn_channel: 6, wifi_conn_bssid: "02:11:22:33:44:55", wifi_ntp: "", wifi1_ntp: "",
+    wifi_status: "Connected", wifi_ap_en: false, wifi_ap_ssid: "kitchen", wifi_ap_pass: "***", mac_address: "A1B2C3D4E5F6",
+    allowed_hosts: "", time: 1798790400, device_id: "shelly-plus2pm-A1B2C3", fw_prev: "2.21.0",
     resets: {reason: "crash", crash: 1, watchdog: 0, brownout: 0, report: true}, hap_max_sessions: 5,
   };
   const c = Object.fromEntries(all().map((c) => [c.type, c]).reverse());
   const lamp = {...c[0], name: "Lamp", state: true, auto_off: true, auto_off_delay: 300};
   const button = {...c[3], name: "Wall button"};
   const tiles = [lamp, {...c[4], name: "Blind"}, {...c[5], name: "Garage"}, {...c[12], name: "Kitchen"}, button];
-  releases = [{tag_name: "2.21.0", draft: false, prerelease: false, assets: []}, {tag_name: "2.20.0", draft: false, prerelease: false,
+  releases = [{tag_name: "2.22.0", draft: false, prerelease: false, assets: []}, {tag_name: "2.21.0", draft: false, prerelease: false,
     assets: [{name: "shelly-homekit-ShellyPlus2PM.zip", browser_download_url: `${web}/fw.zip`}]}];
   // Name, page, components, selector (section number or whole page), changes.
   const list = [
@@ -203,8 +205,8 @@ async function makeDocs(open) {
     ["temperature-sensor", "devices", [{...c[12], name: "Kitchen"}], 1],
     ["homekit", "homekit", [], 0],
     ["wifi", "network", [], 0],
-    ["hotspot", "network", [], 1],
-    ["time", "network", [], 2],
+    ["network", "network", [], 1, {wifi_ip: "192.168.1.20", wifi_netmask: "255.255.255.0", wifi_gw: "192.168.1.1", wifi_nameserver: "192.168.1.1", wifi_ntp: "192.168.1.1"}],
+    ["hotspot", "network", [], 3],
     ["password", "security", [], 0],
     ["allowed-hosts", "security", [], 1],
     ["firmware", "system", [], 0],
@@ -213,7 +215,7 @@ async function makeDocs(open) {
     ["log", "log", [], 0],
     ["crash-report", "log", [], 1],
   ];
-  logStart = `App: ShellyPlus2PM 2.21.0 20270101-120000/2.21.0
+  logStart = `App: ShellyPlus2PM 2.22.0 20270101-120000/2.22.0
 Uptime: 270000.12
 RAM: 141300 free, 118204 min free
 HAP server port: 9000
@@ -597,20 +599,31 @@ HAP connection stats: 0/2/5
   await p.waitForSelector("#save_bar", {state: "hidden"});
 
   // WiFi.
-  const sta = {ip: "", netmask: "", gw: "", nameserver: ""};
+  const sta = {ip: "", netmask: "", gw: "", nameserver: "", ntp_server: ""};
   await p.click("#nav_network");
-  await p.click("#p-network summary >> nth=0");
+  await p.waitForSelector("[data-k='g.wifi1_ssid']");
+  check("only the name is asked if there is no network", !await p.$("[data-k='g.wifi1_pass']"));
   await p.fill("[data-k='g.wifi1_ssid']", "second");
+  await p.waitForSelector("[data-k='g.wifi1_pass']");
+  for (let s of await p.$$("#p-network summary")) await s.click();
+  const holder = (k) => p.getAttribute(`[data-k='g.${k}']`, "placeholder");
+  check("servers from DHCP", await holder("wifi_nameserver") == "From the router" && (await holder("wifi_ntp")).includes("time.google.com"));
   await p.fill("[data-k='g.wifi1_pass']", "password2");
   await p.evaluate(() => document.querySelector("[data-k='g.wifi_ip_en']").click());
   await p.fill("[data-k='g.wifi_ip']", "192.168.1.5");
+  check("servers with a fixed address", await holder("wifi_nameserver") == "None" && await holder("wifi_ntp") == "time.google.com");
+  check("other network is not affected", await holder("wifi1_nameserver") == "From the router");
+  await p.fill("[data-k='g.wifi1_ntp']", "bad server");
   await p.click("#save_btn");
   check("addresses are checked", await p.isVisible(".err") && sent.length == 0);
   await p.fill("[data-k='g.wifi_netmask']", "255.255.255.0");
+  await p.click("#save_btn");
+  check("time server is checked", (await p.innerText(".err")).includes("name or an IP address") && sent.length == 0);
+  await p.fill("[data-k='g.wifi1_ntp']", "ntp.example.com");
   await call("WiFi settings", () => p.click("#save_btn"), [["Shelly.SetWifiConfig", {
     ap: {enable: false}, sta_ps_mode: 1,
     sta: {enable: true, ssid: "home", ...sta, ip: "192.168.1.5", netmask: "255.255.255.0"},
-    sta1: {enable: true, ssid: "second", ...sta, pass: "password2"},
+    sta1: {enable: true, ssid: "second", ...sta, ntp_server: "ntp.example.com", pass: "password2"},
   }]]);
   await p.waitForSelector("#save_bar", {state: "hidden"});
   more.wifi_ap_def_pass = true;
@@ -645,14 +658,13 @@ HAP connection stats: 0/2/5
   check("passwords have to be the same", await p.isVisible(".err") && calls.length == 0);
   await p.fill("[data-k='g.pass_new2']", "secret88");
   await call("password", () => p.click("#save_btn"), [["Shelly.SetAuth", {user: "admin", realm, ha1: sha256(`admin:${realm}:secret88`)}]]);
-  more.ntp_server = "";
-  more.time = 1700000000;
+  Object.assign(more, {time: 1700000000, wifi_conn_auth: 7, wifi_conn_gw: "192.168.1.1", wifi_conn_dns: "", wifi_conn_ntp: "time.google.com"});
   await p.goto(`${dev}/#network`);
-  await p.fill("[data-k='g.ntp_server']", "bad server");
-  await p.click("#save_btn");
-  check("invalid time server", await p.isVisible(".err"));
-  await p.fill("[data-k='g.ntp_server']", "ntp.example.com");
-  await call("time server", () => p.click("#save_btn"), [["Shelly.SetConfig", {config: {ntp_server: "ntp.example.com"}}]]);
+  await p.waitForFunction(() => /WPA2\/WPA3/.test((document.querySelector("#wifi_conn_auth") || {}).textContent));
+  check("details of the connection", await p.textContent("#wifi_conn_dns") == "None" && await p.textContent("#wifi_conn_ntp") == "time.google.com");
+  await shot(p, "network");
+  await p.goto(`${dev}/#system`);
+  await p.waitForSelector("#time");
   check("time", (await p.textContent("#time")).includes("2023"));
   more.auth_en = true;
   await p.goto(`${dev}/#security`);
@@ -849,7 +861,7 @@ HAP connection stats: 0/2/5
     wifi_ssid: "garden", wifi_en: true, wifi_pass: "***", wifi1_ssid: "", wifi_ap_en: true, wifi_ap_ssid: "garage", wifi_ap_pass: "***",
     wifi_ip: "192.168.1.7", wifi_netmask: "255.255.255.0", wifi_gw: "192.168.1.1", wifi_sta_ps_mode: 1, gdo_avail: true,
   };
-  more = {...net, name: "garage", sys_mode: 2, allowed_hosts: "dash.example.com", ntp_server: "ntp.example.com"};
+  more = {...net, name: "garage", sys_mode: 2, allowed_hosts: "dash.example.com", wifi_ntp: "ntp.example.com"};
   components = [garage, {...all()[3], type: 9, name: "Side door", inverted: true, in_mode: 0, idle_time: 60}];
   let ready = components;
   components = [];  // Restarts them at the moment.
@@ -885,7 +897,7 @@ HAP connection stats: 0/2/5
 
   const other = {
     ...net, name: "new", sys_mode: 0, wifi_ssid: "home", wifi_ip: "", wifi_netmask: "", wifi_gw: "", wifi_ap_en: false, allowed_hosts: "",
-    ntp_server: "",
+    wifi_ntp: "",
   };
   modes = {2: [{...all()[5]}, {id: 1, type: 6, inverted: false, name: "Input", in_mode: 0, idle_time: 60}]};
   more = {...other};
@@ -904,7 +916,7 @@ HAP connection stats: 0/2/5
   check("garage door is the same", more.sys_mode == 2 && same(components[0], backup.devices.components[0].config), components[0]);
   check("input is the same", components[1].type == 9 && same(components[1], backup.devices.components[1].config), components[1]);
   check("name is the same", more.name == "garage");
-  check("network and allowed hosts are kept", !calls.some((c) => c[0] != "Shelly.SetConfig") && !more.allowed_hosts && !more.ntp_server, calls);
+  check("network and allowed hosts are kept", !calls.some((c) => c[0] != "Shelly.SetConfig") && !more.allowed_hosts && !more.wifi_ntp, calls);
 
   // Network needs the password.
   calls = [];
@@ -918,13 +930,26 @@ HAP connection stats: 0/2/5
   await p.click("#restore_btn");
   await p.waitForSelector("#restore_result", {timeout: 20000});
   check("network and allowed hosts are restored", JSON.stringify(calls) == JSON.stringify([
-    ["Shelly.SetConfig", {config: {allowed_hosts: "dash.example.com", ntp_server: "ntp.example.com"}}],
+    ["Shelly.SetConfig", {config: {allowed_hosts: "dash.example.com"}}],
     ["Shelly.SetWifiConfig", {
       ap: {enable: true}, sta_ps_mode: 1,
-      sta: {enable: true, ssid: "garden", ip: "192.168.1.7", netmask: "255.255.255.0", gw: "192.168.1.1", nameserver: "", pass: "garden password"},
-      sta1: {enable: false, ssid: "", ip: "", netmask: "", gw: "", nameserver: "", pass: ""},
+      sta: {enable: true, ssid: "garden", ip: "192.168.1.7", netmask: "255.255.255.0", gw: "192.168.1.1", nameserver: "", ntp_server: "ntp.example.com", pass: "garden password"},
+      sta1: {enable: false, ssid: "", ip: "", netmask: "", gw: "", nameserver: "", ntp_server: "", pass: ""},
     }],
   ]), calls);
+  // Version 2.21.0 had one time server for both networks.
+  let old = JSON.parse(file);
+  old.network.ntp_server = "old.example.com";
+  delete old.network.wifi.sta.ntp_server;
+  delete old.network.wifi.sta1.ntp_server;
+  calls = [];
+  await pick(JSON.stringify(old));
+  await p.waitForSelector("#restore");
+  await p.evaluate(() => ["devices", "network"].forEach((n) => document.querySelector(`#rs_${n}`).click()));
+  if (await p.$("#rs_wifi_pass")) await p.fill("#rs_wifi_pass", "garden password");
+  await p.click("#restore_btn");
+  await p.waitForSelector("#restore_result", {timeout: 20000});
+  check("time server of an older backup", calls.length == 1 && ["sta", "sta1"].every((n) => calls[0][1][n].ntp_server == "old.example.com"), calls);
   check("no errors", p.errors.length == 0, p.errors);
   await p.context().close();
 

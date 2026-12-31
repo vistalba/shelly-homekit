@@ -9,7 +9,7 @@
 | Selection | Contains |
 |:--|:--|
 | **Devices** (default) | Name, what the device is used as, all settings of its switches, lights, covers, garage door, inputs and sensors, also how they are shown in the Home app |
-| **Network** | WiFi, second network, fixed IP address, if the hotspot is enabled permanently, time server |
+| **Network** | both networks with fixed IP address, DNS and time server, if the hotspot is enabled permanently |
 | **Allowed hosts** | [Web sites with access to the device](security.md#allowed-hosts) |
 
 ## Not in the file

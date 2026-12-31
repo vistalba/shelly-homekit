@@ -214,6 +214,12 @@ struct mgos_wifi_scan_result {
 };
 
 /*
+ * Details of the AP that the station is connected to. Returns false if it is
+ * not connected. `auth_mode` is what the AP offers, -1 if not known (yet).
+ */
+bool mgos_wifi_sta_get_ap_info(struct mgos_wifi_scan_result *res);
+
+/*
  * Callback prototype for `mgos_wifi_scan()`, called when wifi scan is done.
  * `num_res` is a number of networks found, `res` is a pointer to the first
  * one. `arg` is an arbitrary pointer given to `mgos_wifi_scan()`.

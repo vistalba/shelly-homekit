@@ -438,6 +438,8 @@ bool mgos_wifi_dev_sta_setup(const struct mgos_config_wifi_sta *cfg) {
     LOG(LL_INFO, ("WiFi STA IP: %s/%s gw %s", cfg->ip, cfg->netmask,
                   (cfg->gw ? cfg->gw : "")));
   } else {
+    /* Do not keep the one of another network. */
+    esp_sntp_setserver(0, NULL);
     esp_netif_dhcpc_start(sta_if);
   }
 
@@ -689,6 +691,11 @@ bool mgos_wifi_dev_get_ip_info(int if_instance,
   const struct mgos_config_wifi_sta *cfg = mgos_wifi_get_connected_sta_cfg();
   const char *nameserver = (cfg ? cfg->nameserver : NULL);
   if (!mgos_lwip_if_get_ip_info(nif, nameserver, ip_info)) return false;
+  /* Values from DHCP can be there from another network. */
+  if (if_instance == 0 && cfg != NULL && !mgos_conf_str_empty(cfg->ip) &&
+      !mgos_conf_str_empty(cfg->netmask)) {
+    return true;
+  }
   esp_netif_dns_info_t dns = {0};
   if (if_instance == 0 && mgos_conf_str_empty(nameserver) &&
       esp_netif_get_dns_info(esp_netif, ESP_NETIF_DNS_MAIN, &dns) == ESP_OK &&
@@ -725,6 +732,18 @@ void mgos_wifi_dev_deinit(void) {
     esp_wifi_deinit();
     s_inited = false;
   }
+}
+
+bool mgos_wifi_sta_get_ap_info(struct mgos_wifi_scan_result *res) {
+  wifi_ap_record_t ap;
+  memset(res, 0, sizeof(*res));
+  if (esp_wifi_sta_get_ap_info(&ap) != ESP_OK) return false;
+  strncpy(res->ssid, (const char *) ap.ssid, sizeof(res->ssid) - 1);
+  memcpy(res->bssid, ap.bssid, sizeof(res->bssid));
+  res->auth_mode = (enum mgos_wifi_auth_mode) ap.authmode;
+  res->channel = ap.primary;
+  res->rssi = ap.rssi;
+  return true;
 }
 
 int mgos_wifi_sta_get_rssi(void) {

@@ -89,18 +89,6 @@ static void GetInfoHandler(struct mg_rpc_request_info *ri, void *cb_arg,
   (void) args;
 }
 
-// Server set by the user, empty if it is chosen automatically: from DHCP if
-// there is one, otherwise the default one.
-static const char *GetNTPServer() {
-  const char *server = mgos_sys_config_get_sntp_server();
-  if (server == nullptr ||
-      (mgos_sys_config_get_sntp_use_dhcp_ntp_server() &&
-       strcmp(server, mgos_sys_config_get_default_sntp_server()) == 0)) {
-    return "";
-  }
-  return server;
-}
-
 // Host name or IP address.
 static bool CheckNTPServer(const char *server) {
   if (strlen(server) > 64) return false;
@@ -135,7 +123,7 @@ static void AppendBasicInfoExt(std::string *res) {
       "hap_ip_conns_pending: %u, hap_ip_conns_active: %u, "
       "hap_ip_conns_max: %u, sys_mode: %d, wc_avail: %B, gdo_avail: %B, "
       "debug_en: %B, allowed_hosts: %Q, hap_ip_conns_limit: %d, "
-      "fw_prev: %Q, time: %lu, ntp_server: %Q, "
+      "fw_prev: %Q, time: %lu, "
       "resets: {reason: %Q, crash: %d, watchdog: %d, brownout: %d, "
       "report: %B}, ",
       device_id, mgos_sys_config_get_shelly_name(), MGOS_APP,
@@ -160,8 +148,7 @@ static void AppendBasicInfoExt(std::string *res) {
       debug_en, (allowed_hosts != nullptr ? allowed_hosts : ""),
       MAX_NUM_HAP_SESSIONS, (fw_prev != nullptr ? fw_prev : ""),
       (mgos_sntp_get_last_synced_uptime() > 0 ? (unsigned long) mg_time() : 0),
-      GetNTPServer(), ri.reason, ri.crashes, ri.watchdogs, ri.brownouts,
-      ri.have_report);
+      ri.reason, ri.crashes, ri.watchdogs, ri.brownouts, ri.have_report);
   auto sys_temp = GetSystemTemperature();
   if (sys_temp.ok()) {
     mgos::JSONAppendStringf(res, "sys_temp: %d, overheat_on: %B, ",
@@ -194,23 +181,30 @@ static void AppendWifiInfoExt(std::string *res) {
       "wifi_en: %B, wifi_ssid: %Q, wifi_pass: %Q, "
       "wifi_pass_h: \"%08x%08x%08x%08x\", "
       "wifi_ip: %Q, wifi_netmask: %Q, wifi_gw: %Q, wifi_nameserver: %Q, "
+      "wifi_ntp: %Q, "
       "wifi1_en: %B, wifi1_ssid: %Q, wifi1_pass: %Q, "
       "wifi1_ip: %Q, wifi1_netmask: %Q, wifi1_gw: %Q, wifi1_nameserver: %Q, "
+      "wifi1_ntp: %Q, "
       "wifi_ap_en: %B, wifi_ap_ssid: %Q, wifi_ap_pass: %Q, "
       "wifi_ap_def_pass: %B, "
       "wifi_connecting: %B, wifi_connected: %B, wifi_conn_ssid: %Q, "
-      "wifi_conn_rssi: %d, wifi_conn_ip: %Q, "
+      "wifi_conn_rssi: %d, wifi_conn_ip: %Q, wifi_conn_netmask: %Q, "
+      "wifi_conn_gw: %Q, wifi_conn_dns: %Q, wifi_conn_ntp: %Q, "
+      "wifi_conn_bssid: %Q, wifi_conn_channel: %d, wifi_conn_auth: %d, "
       "wifi_status: %Q, wifi_sta_ps_mode: %d, mac_address: %Q, ",
       wc.sta.enable, wc.sta.ssid.c_str(), wifi_pass.c_str(),
       (unsigned int) digest[0], (unsigned int) digest[2],
       (unsigned int) digest[4], (unsigned int) digest[6], wc.sta.ip.c_str(),
       wc.sta.netmask.c_str(), wc.sta.gw.c_str(), wc.sta.nameserver.c_str(),
-      wc.sta1.enable, wc.sta1.ssid.c_str(), wifi1_pass.c_str(),
-      wc.sta1.ip.c_str(), wc.sta1.netmask.c_str(), wc.sta1.gw.c_str(),
-      wc.sta1.nameserver.c_str(), wc.ap.enable, wc.ap.ssid.c_str(),
+      wc.sta.ntp_server.c_str(), wc.sta1.enable, wc.sta1.ssid.c_str(),
+      wifi1_pass.c_str(), wc.sta1.ip.c_str(), wc.sta1.netmask.c_str(),
+      wc.sta1.gw.c_str(), wc.sta1.nameserver.c_str(),
+      wc.sta1.ntp_server.c_str(), wc.ap.enable, wc.ap.ssid.c_str(),
       wifi_ap_pass.c_str(), wi.ap_default_pass, wi.sta_connecting,
       wi.sta_connected, wi.sta_ssid.c_str(), wi.sta_rssi, wi.sta_ip.c_str(),
-      wi.status.c_str(), wc.sta_ps_mode,
+      wi.sta_netmask.c_str(), wi.sta_gw.c_str(), wi.sta_dns.c_str(),
+      wi.sta_ntp.c_str(), wi.sta_bssid.c_str(), wi.sta_channel,
+      wi.sta_auth_mode, wi.status.c_str(), wc.sta_ps_mode,
       GetMACAddr(true /* sta */, true /* delims */).c_str());
 }
 
@@ -278,23 +272,17 @@ static void SetConfigHandler(struct mg_rpc_request_info *ri, void *cb_arg,
   bool restart_required = false;
   if (id == -1 && type == -1) {
     // System settings.
-    char *name_c = nullptr, *allowed_hosts_c = nullptr, *ntp_c = nullptr;
+    char *name_c = nullptr, *allowed_hosts_c = nullptr;
     int sys_mode = -1;
     int8_t debug_en = -1;
     int hap_max_sessions = -1;
     json_scanf(config_tok.ptr, config_tok.len,
                "{name: %Q, sys_mode: %d, debug_en: %B, allowed_hosts: %Q, "
-               "hap_max_sessions: %d, ntp_server: %Q}",
+               "hap_max_sessions: %d}",
                &name_c, &sys_mode, &debug_en, &allowed_hosts_c,
-               &hap_max_sessions, &ntp_c);
+               &hap_max_sessions);
     mgos::ScopedCPtr name_owner(name_c);
     mgos::ScopedCPtr allowed_hosts_owner(allowed_hosts_c);
-    mgos::ScopedCPtr ntp_owner(ntp_c);
-
-    if (ntp_c != nullptr && !CheckNTPServer(ntp_c)) {
-      mg_rpc_send_errorf(ri, 400, "invalid %s", "ntp_server");
-      return;
-    }
 
     if (allowed_hosts_c != nullptr && !CheckAllowedHosts(allowed_hosts_c)) {
       mg_rpc_send_errorf(ri, 400, "invalid %s", "allowed_hosts");
@@ -346,13 +334,6 @@ static void SetConfigHandler(struct mg_rpc_request_info *ri, void *cb_arg,
     }
     if (allowed_hosts_c != nullptr) {
       mgos_sys_config_set_http_allowed_hosts(allowed_hosts_c);
-    }
-    if (ntp_c != nullptr) {
-      const bool def = (ntp_c[0] == '\0');
-      mgos_sys_config_set_sntp_server(
-          def ? mgos_sys_config_get_default_sntp_server() : ntp_c);
-      mgos_sys_config_set_sntp_use_dhcp_ntp_server(def);
-      mgos_sntp_sync();
     }
     if (debug_en != -1) {
       SetDebugEnable(debug_en);
@@ -628,17 +609,27 @@ static void SetWifiConfigHandler(struct mg_rpc_request_info *ri,
   char *ap_ssid = nullptr, *ap_pass = nullptr;
   char *sta_ssid = nullptr, *sta_pass = nullptr, *sta_ip = nullptr;
   char *sta_netmask = nullptr, *sta_gw = nullptr, *sta_nameserver = nullptr;
+  char *sta_ntp = nullptr, *sta1_ntp = nullptr;
   char *sta1_ssid = nullptr, *sta1_pass = nullptr, *sta1_ip = nullptr;
   char *sta1_netmask = nullptr, *sta1_gw = nullptr, *sta1_nameserver = nullptr;
   json_scanf(args.p, args.len, ri->args_fmt, &ap_enable, &ap_ssid, &ap_pass,
              &sta_enable, &sta_ssid, &sta_pass, &sta_ip, &sta_netmask, &sta_gw,
-             &sta_nameserver, &sta1_enable, &sta1_ssid, &sta1_pass, &sta1_ip,
-             &sta1_netmask, &sta1_gw, &sta1_nameserver, &cfg.sta_ps_mode);
+             &sta_nameserver, &sta_ntp, &sta1_enable, &sta1_ssid, &sta1_pass,
+             &sta1_ip, &sta1_netmask, &sta1_gw, &sta1_nameserver, &sta1_ntp,
+             &cfg.sta_ps_mode);
   mgos::ScopedCPtr o1(ap_ssid), o2(ap_pass);
   mgos::ScopedCPtr o3(sta_ssid), o4(sta_pass), o5(sta_ip);
   mgos::ScopedCPtr o6(sta_netmask), o7(sta_gw), o8(sta_nameserver);
   mgos::ScopedCPtr o9(sta1_ssid), o10(sta1_pass), o11(sta1_ip);
   mgos::ScopedCPtr o12(sta1_netmask), o13(sta1_gw), o14(sta1_nameserver);
+  mgos::ScopedCPtr o15(sta_ntp), o16(sta1_ntp);
+
+  for (const char *ntp : {sta_ntp, sta1_ntp}) {
+    if (ntp != nullptr && !CheckNTPServer(ntp)) {
+      mg_rpc_send_errorf(ri, 400, "invalid %s", "ntp_server");
+      return;
+    }
+  }
 
   if (ap_enable != -1) cfg.ap.enable = ap_enable;
   if (ap_ssid != nullptr) cfg.ap.ssid = ap_ssid;
@@ -651,6 +642,7 @@ static void SetWifiConfigHandler(struct mg_rpc_request_info *ri,
   if (sta_netmask != nullptr) cfg.sta.netmask = sta_netmask;
   if (sta_gw != nullptr) cfg.sta.gw = sta_gw;
   if (sta_nameserver != nullptr) cfg.sta.nameserver = sta_nameserver;
+  if (sta_ntp != nullptr) cfg.sta.ntp_server = sta_ntp;
 
   if (sta1_enable != -1) cfg.sta1.enable = sta1_enable;
   if (sta1_ssid != nullptr) cfg.sta1.ssid = sta1_ssid;
@@ -659,6 +651,7 @@ static void SetWifiConfigHandler(struct mg_rpc_request_info *ri,
   if (sta1_netmask != nullptr) cfg.sta1.netmask = sta1_netmask;
   if (sta1_gw != nullptr) cfg.sta1.gw = sta1_gw;
   if (sta1_nameserver != nullptr) cfg.sta1.nameserver = sta1_nameserver;
+  if (sta1_ntp != nullptr) cfg.sta1.ntp_server = sta1_ntp;
 
   Status st = SetWifiConfig(cfg);
   SendStatusResp(ri, st);
@@ -694,9 +687,11 @@ bool RPCServiceInit(HAPAccessoryServerRef *server,
     mg_rpc_add_handler(c, "Shelly.SetWifiConfig",
                        ("{ap: {enable: %B, ssid: %Q, pass: %Q}, "
                         "sta: {enable: %B, ssid: %Q, pass: %Q, "
-                        "ip: %Q, netmask: %Q, gw: %Q, nameserver: %Q}, "
+                        "ip: %Q, netmask: %Q, gw: %Q, nameserver: %Q, "
+                        "ntp_server: %Q}, "
                         "sta1: {enable: %B, ssid: %Q, pass: %Q, "
-                        "ip: %Q, netmask: %Q, gw: %Q, nameserver: %Q}, "
+                        "ip: %Q, netmask: %Q, gw: %Q, nameserver: %Q, "
+                        "ntp_server: %Q}, "
                         "sta_ps_mode: %d}"),
                        SetWifiConfigHandler, nullptr);
   }

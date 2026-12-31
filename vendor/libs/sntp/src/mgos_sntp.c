@@ -40,6 +40,7 @@ struct mgos_sntp_state {
   unsigned int sync_ok : 1;
   unsigned int idx : 1;
   char local_server[16];
+  char *set_server;
 };
 
 static struct mgos_sntp_state s_state;
@@ -98,14 +99,28 @@ static bool mgos_sntp_query(const char *server) {
   return (s_state.nc != NULL);
 }
 
+const char *mgos_sntp_get_server(void) {
+  if (s_state.set_server != NULL) return s_state.set_server;
+  if (s_state.local_server[0] != '\0' &&
+      mgos_sys_config_get_sntp_use_dhcp_ntp_server()) {
+    return s_state.local_server;
+  }
+  return mgos_sys_config_get_sntp_server();
+}
+
+void mgos_sntp_set_server(const char *server) {
+  if (server == NULL) server = "";
+  if (strcmp(server, s_state.set_server ? s_state.set_server : "") == 0) return;
+  free(s_state.set_server);
+  s_state.set_server = (server[0] != '\0' ? strdup(server) : NULL);
+  mgos_sntp_sync();
+}
+
 static void mgos_sntp_retry_timer_cb(void *user_data) {
   s_state.retry_timer_id = MGOS_INVALID_TIMER_ID;
-  const char *server = mgos_sys_config_get_sntp_server();
-  if (s_state.idx == 0 && s_state.local_server[0] != '\0' &&
-      mgos_sys_config_get_sntp_use_dhcp_ntp_server()) {
-    server = s_state.local_server;
-  }
-  mgos_sntp_query(server);
+  mgos_sntp_query(s_state.idx == 0 || s_state.set_server != NULL
+                      ? mgos_sntp_get_server()
+                      : mgos_sys_config_get_sntp_server());
   /*
    * Response may never arrive, so we schedule a retry immediately.
    * Successful response will clear the timer.

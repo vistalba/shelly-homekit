@@ -169,6 +169,18 @@ bool mgos_wifi_dev_start_scan(void) {
   return true;
 }
 
+bool mgos_wifi_sta_get_ap_info(struct mgos_wifi_scan_result *res) {
+  memset(res, 0, sizeof(*res));
+  if (!s_started) return false;
+  strncpy(res->ssid, mgos_sys_config_get_wifi_sta_ssid(),
+          sizeof(res->ssid) - 1);
+  res->bssid[0] = 2;
+  res->channel = 1;
+  res->rssi = -50;
+  res->auth_mode = MGOS_WIFI_AUTH_MODE_WPA2_PSK;
+  return true;
+}
+
 int mgos_wifi_sta_get_rssi(void) {
   return -50;
 }

@@ -754,26 +754,60 @@ function wifiPassField(n, label) {
 
 const isIP = (v) =>
     /^(\d{1,3}\.){3}\d{1,3}$/.test(v) && v.split(".").every((n) => n < 256);
-const ipField = (key, label, optional) => text(`g.${key}`, label, {
-  check: (v) => isIP(v) || (optional && !v) ?
+const ipField = (key, label, placeholder) => text(`g.${key}`, label, {
+  // Those that can be empty tell what is used then.
+  check: (v) => isIP(v) || (placeholder && !v) ?
       "" :
       "Please enter an address such as 192.168.1.1.",
-  placeholder: optional ? "From the router" : "",
+  placeholder: placeholder || "",
 });
 
-function ipFields(n, label) {
-  return [
-    toggle(`g.${n}_ip_en`, label),
-    ...(val(`g.${n}_ip_en`) ?
-            [
-              ipField(`${n}_ip`, "IP address"),
-              ipField(`${n}_netmask`, "Netmask"),
-              ipField(`${n}_gw`, "Gateway", true),
-            ] :
-            []),
-    ipField(`${n}_nameserver`, "DNS server", true),
-  ];
+const defaultNTP = "time.google.com";
+
+// Settings of one of the two networks.
+function networkHTML(n, title, hint, help) {
+  let fixed = val(`g.${n}_ip_en`), used = !!val(`g.${n}_ssid`);
+  let ssid = ssidField(n, "Network name (SSID)", {placeholder: "None", hint});
+  if (!used) return groupHTML(n, title, [ssid], [], help);
+  return groupHTML(
+      n, title,
+      [
+        ssid,
+        wifiPassField(n, "Password"),
+        toggle(`g.${n}_en`, "Use this network"),
+      ],
+      [
+        toggle(
+            `g.${n}_ip_en`, "Fixed IP address",
+            "Off: the router assigns it (DHCP)."),
+        ...(fixed ?
+                [
+                  ipField(`${n}_ip`, "IP address"),
+                  ipField(`${n}_netmask`, "Netmask"),
+                  ipField(`${n}_gw`, "Gateway", "None"),
+                ] :
+                []),
+        ipField(
+            `${n}_nameserver`, "DNS server",
+            fixed ? "None" : "From the router"),
+        text(`g.${n}_ntp`, "Time server", {
+          placeholder: fixed ? defaultNTP : `From the router or ${defaultNTP}`,
+          check: (v) => /^[A-Za-z0-9.-]{0,64}$/.test(v) ?
+              "" :
+              "Please enter a name or an IP address.",
+          hint: fixed && !val(`g.${n}_nameserver`) ?
+              "Needs an IP address here, names only work with a DNS server." :
+              "",
+        }),
+      ],
+      help);
 }
+
+// Numbers of enum mgos_wifi_auth_mode.
+const authModes = [
+  "None", "WEP", "WPA", "WPA2", "WPA/WPA2", "WPA2 Enterprise", "WPA3",
+  "WPA2/WPA3", "WAPI", "Enhanced Open"
+];
 
 const newPassCheck = (v) => v && v.length < 8 ?
     "At least 8 characters." :
@@ -851,54 +885,46 @@ const pages = {
   },
 
   network: () => {
-    let i = lastInfo, second = !!val("g.wifi1_ssid");
-    let def = i.wifi_ap_def_pass;
-    let ssid =
-        (i.wifi_conn_ssid && i.wifi_conn_ssid != i.wifi_ssid ?
-             `, ${i.wifi_conn_ssid}` :
-             "");
+    let i = lastInfo, def = i.wifi_ap_def_pass;
+    // Only what is known, most of it only if it is connected.
+    let detail = (label, name, v = i[name]) =>
+        i.wifi_conn_ip && v ? info(label, v, name) : null;
     return groupHTML(
-               "wifi", "WiFi",
+               "wifi_info", "WiFi status",
                [
-                 ssidField("wifi", "Network name (SSID)"),
-                 wifiPassField("wifi", "Password"),
-                 info("Status", (i.wifi_status || "-") + ssid, "wifi_status"),
-                 i.wifi_conn_ip ?
-                     info("IP address", i.wifi_conn_ip, "wifi_conn_ip") :
-                     null,
+                 info("Status", i.wifi_status || "-", "wifi_status"),
+                 detail("Connected to", "wifi_conn_ssid"),
+                 detail(
+                     "Encryption", "wifi_conn_auth",
+                     i.wifi_conn_auth >= 0 ?
+                         authModes[i.wifi_conn_auth] || "Other" :
+                         ""),
                  i.wifi_conn_rssi ? info(
                                         "Signal",
                                         `${signalText(i.wifi_conn_rssi)} (${
                                             i.wifi_conn_rssi} dBm)`,
                                         "wifi_conn_rssi") :
                                     null,
+                 detail("IP address", "wifi_conn_ip"),
+                 detail("Gateway", "wifi_conn_gw", i.wifi_conn_gw || "None"),
+                 detail(
+                     "DNS server", "wifi_conn_dns", i.wifi_conn_dns || "None"),
+                 detail("Time server", "wifi_conn_ntp"),
                ],
                [
-                 val("g.wifi_ssid") ?
-                     toggle("g.wifi_en", "Use the first network") :
-                     null,
-                 ...ipFields("wifi", "Fixed IP address"),
-                 ssidField("wifi1", "Second network name (SSID)", {
-                   placeholder: "None",
-                   hint: "Used if the first one is not available.",
-                 }),
-                 ...(second ?
-                         [
-                           wifiPassField(
-                               "wifi1", "Password of the second network"),
-                           toggle("g.wifi1_en", "Use the second network"),
-                           ...ipFields(
-                               "wifi1",
-                               "Fixed IP address in the second network"),
-                         ] :
-                         []),
+                 detail("Netmask", "wifi_conn_netmask"),
+                 detail("Access point (BSSID)", "wifi_conn_bssid"),
+                 detail("Channel", "wifi_conn_channel"),
+                 info("MAC address", i.mac_address || "-", "mac_address"),
                  select(
                      "g.wifi_sta_ps_mode", "Power saving",
                      [[0, "Off"], [1, "A little"], [2, "Maximum"]],
                      "Can delay the reaction of the device."),
-                 info("MAC address", i.mac_address || "-", "mac_address"),
                ],
-               "network") +
+               "network#wifi-status") +
+        networkHTML("wifi", "Network 1", "", "network#network-1-and-2") +
+        networkHTML(
+               "wifi1", "Network 2", "Used if network 1 is not available.") +
         groupHTML(
                "ap", "Hotspot",
                [
@@ -920,27 +946,7 @@ const pages = {
                      "g.wifi_ap_en", "Enable permanently",
                      "Off: only while WiFi is not configured, for 15 minutes after power on or the last use."),
                ],
-               []) +
-        (i.ntp_server === undefined ?
-             "" :
-             groupHTML(
-                 "time", "Time",
-                 [
-                   info(
-                       "Time",
-                       i.time ? new Date(i.time * 1000).toLocaleString() :
-                                "Not known yet",
-                       "time"),
-                   text("g.ntp_server", "Time server", {
-                     placeholder: "Automatic",
-                     check: (v) => /^[A-Za-z0-9.-]{0,64}$/.test(v) ?
-                         "" :
-                         "Please enter a name or an IP address.",
-                     hint:
-                         "Leave empty to use the one of your router, or time.google.com if it does not have any.",
-                   }),
-                 ],
-                 [], "network#time"));
+               []);
   },
 
   security: () =>
@@ -1002,6 +1008,13 @@ const pages = {
       i.uptime !== undefined ?
           info("Running for", durationStr(i.uptime), "uptime") :
           null,
+      i.time !== undefined ?
+          info(
+              "Time of the device",
+              i.time ? new Date(i.time * 1000).toLocaleString() :
+                       "Not known yet",
+              "time") :
+          null,
       ...restartInfo(),
       button("Restart", "Restart", "reboot"),
       button("Factory settings", "Reset", "reset", {
@@ -1051,7 +1064,7 @@ function makeBackup() {
       components: i.components.map(
           (cd) => ({id: cd.id, type: cd.type, config: compConfig(cd)})),
     },
-    network: {wifi: network, ntp_server: i.ntp_server},
+    network: {wifi: network},
     allowed_hosts: i.allowed_hosts,
   };
 }
@@ -1184,6 +1197,10 @@ function restoreWifi(w) {
   for (let [n, sec] of [["wifi", "sta"], ["wifi1", "sta1"]]) {
     let {has_pass, ...net} = w[sec], pass = restore[`${n}_pass`];
     delete net.pass;
+    // Older versions had one for both networks.
+    if (net.ntp_server === undefined) {
+      net.ntp_server = restore.data.network.ntp_server || "";
+    }
     // The device keeps the password if it is not there.
     if (pass || !has_pass || net.ssid != lastInfo[`${n}_ssid`]) net.pass = pass;
     data[sec] = net;
@@ -1227,10 +1244,6 @@ async function runRestore() {
     if (r.devices) res = await restoreDevices(b.devices);
     let cfg = {};
     if (r.hosts) cfg.allowed_hosts = b.allowed_hosts;
-    if (r.network && typeof b.network.ntp_server == "string" &&
-        lastInfo.ntp_server !== undefined) {
-      cfg.ntp_server = b.network.ntp_server;
-    }
     if (r.devices && b.devices.name != lastInfo.name) {
       cfg.name = b.devices.name;
     }
@@ -1287,7 +1300,8 @@ function backupHTML() {
   html += row(
       "network", "Network",
       `WiFi “${w.sta.ssid}”${
-          w.sta1.ssid ? ` and “${w.sta1.ssid}”` : ""}, hotspot, time server.${
+          w.sta1.ssid ? ` and “${w.sta1.ssid}”` :
+                        ""}, hotspot, DNS and time servers.${
           ip.length ? ` Fixed IP address ${
                           ip.join(", ")}: only if no other device uses it.` :
                       ""}`);
@@ -2086,6 +2100,7 @@ function wifiConfig(isSetup) {
       netmask: fixed ? v(`${n}_netmask`) : "",
       gw: fixed ? v(`${n}_gw`) : "",
       nameserver: v(`${n}_nameserver`),
+      ntp_server: v(`${n}_ntp`).trim(),
     };
     // It belongs to the network.
     if (v(`${n}_pass`) || `g.${n}_ssid` in edits) d.pass = v(`${n}_pass`);
@@ -2159,7 +2174,6 @@ async function save() {
   if ("g.allowed_hosts" in edits) {
     cfg.allowed_hosts = parseAllowedHosts(val("g.allowed_hosts"));
   }
-  if ("g.ntp_server" in edits) cfg.ntp_server = val("g.ntp_server").trim();
   draw();
   try {
     for (let c of comps) {
@@ -2170,8 +2184,7 @@ async function save() {
       await setConfig({config: cfg});
       dropEdits(
           (key) =>
-              /^g\.(name|sys_mode|hap_max_sessions|allowed_hosts|ntp_server)$/
-                  .test(key));
+              /^g\.(name|sys_mode|hap_max_sessions|allowed_hosts)$/.test(key));
     }
     let pass = val("g.pass_new");
     if (pass) await setAuth(pass);

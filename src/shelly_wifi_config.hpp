@@ -39,6 +39,7 @@ struct WifiSTAConfig {
   std::string netmask;
   std::string gw;
   std::string nameserver;
+  std::string ntp_server;
 
   bool operator==(const WifiSTAConfig &other) const;
 };
@@ -70,7 +71,14 @@ struct WifiInfo {
   // When connected:
   int sta_rssi = 0;
   std::string sta_ip;
+  std::string sta_netmask;
+  std::string sta_gw;
+  std::string sta_dns;  // Empty if there is none.
+  std::string sta_ntp;
   std::string sta_ssid;
+  std::string sta_bssid;
+  int sta_channel = 0;
+  int sta_auth_mode = -1;  // enum mgos_wifi_auth_mode, -1: not known.
 };
 
 WifiInfo GetWifiInfo();

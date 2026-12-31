@@ -22,6 +22,7 @@
 #include "mgos.hpp"
 #include "mgos_net.h"
 #include "mgos_rpc.h"
+#include "mgos_sntp.h"
 #include "mgos_wifi.h"
 #include "mgos_wifi_sta.h"
 
@@ -67,6 +68,7 @@ class WifiConfigManager {
   void CheckAPEnabled();
   void SetState(State state);
   void WifiEvent(int ev, void *ev_data);
+  void UpdateNTPServer();
 
   State state_ = State::kIdle;
   double last_change_ = 0;
@@ -101,6 +103,21 @@ static std::string DefaultAPName() {
   return res;
 }
 
+// Older versions had one time server for all networks.
+static void MigrateNTPServer() {
+  const char *server = mgos_sys_config_get_sntp_server();
+  const char *def = mgos_sys_config_get_default_sntp_server();
+  if (mgos_sys_config_get_sntp_use_dhcp_ntp_server()) return;
+  if (ns(server)[0] != '\0') {
+    mgos_conf_set_str(&mgos_sys_config.wifi.sta.ntp_server, server);
+    mgos_conf_set_str(&mgos_sys_config.wifi.sta1.ntp_server, server);
+  }
+  mgos_sys_config_set_sntp_server(def);
+  mgos_sys_config_set_sntp_use_dhcp_ntp_server(true);
+  mgos_sys_config_save(&mgos_sys_config, false /* try_once */,
+                       nullptr /* msg */);
+}
+
 WifiConfigManager::WifiConfigManager()
     : process_timer_(std::bind(&WifiConfigManager::Process, this)) {
   cur_.ap.enable = mgos_sys_config_get_wifi_ap_keep_enabled();
@@ -114,6 +131,7 @@ WifiConfigManager::WifiConfigManager()
   }
   cur_.ap.pass = ns(mgos_sys_config_get_wifi_ap_pass());
   ap_running_ = mgos_sys_config_get_wifi_ap_enable();
+  MigrateNTPServer();
   STAConfigFromSys(mgos_sys_config.wifi.sta, cur_.sta);
   STAConfigFromSys(mgos_sys_config.wifi.sta1, cur_.sta1);
   cur_.sta_ps_mode = mgos_sys_config_get_wifi_sta_ps_mode();
@@ -203,6 +221,12 @@ void WifiConfigManager::DeviceNameChanged(const std::string &name) {
   if (cur_.sta.enable || cur_.sta1.enable) ap_config_changed_ = true;
 }
 
+static std::string IPToStr(const struct sockaddr_in &sa) {
+  char buf[16] = {};
+  if (sa.sin_addr.s_addr != 0) mgos_net_ip_to_str(&sa, buf);
+  return buf;
+}
+
 WifiInfo WifiConfigManager::GetInfo() {
   WifiInfo info;
   info.ap_running = ap_running_;
@@ -232,14 +256,23 @@ WifiInfo WifiConfigManager::GetInfo() {
   }
   if (info.sta_connected) {
     info.sta_rssi = mgos_wifi_sta_get_rssi();
-    std::unique_ptr<char> ssid(mgos_wifi_get_connected_ssid());
+    std::unique_ptr<char, decltype(&free)> ssid(mgos_wifi_get_connected_ssid(),
+                                                free);
     if (ssid != nullptr) info.sta_ssid = ssid.get();
-    char ip_str[16] = {};
     struct mgos_net_ip_info ip_info = {};
     if (mgos_net_get_ip_info(MGOS_NET_IF_TYPE_WIFI, MGOS_NET_IF_WIFI_STA,
                              &ip_info)) {
-      mgos_net_ip_to_str(&ip_info.ip, ip_str);
-      info.sta_ip = ip_str;
+      info.sta_ip = IPToStr(ip_info.ip);
+      info.sta_netmask = IPToStr(ip_info.netmask);
+      info.sta_gw = IPToStr(ip_info.gw);
+      info.sta_dns = IPToStr(ip_info.dns);
+    }
+    info.sta_ntp = ns(mgos_sntp_get_server());
+    struct mgos_wifi_scan_result ap;
+    if (mgos_wifi_sta_get_ap_info(&ap)) {
+      info.sta_bssid = FormatMACAddr(ap.bssid, true /* delims */);
+      info.sta_channel = ap.channel;
+      info.sta_auth_mode = (int) ap.auth_mode;
     }
   }
   if (connect_failed_) {
@@ -411,6 +444,7 @@ void WifiConfigManager::STAConfigFromSys(struct mgos_config_wifi_sta &scfg,
   cfg.netmask = ns(scfg.netmask);
   cfg.gw = ns(scfg.gw);
   cfg.nameserver = ns(scfg.nameserver);
+  cfg.ntp_server = ns(scfg.ntp_server);
 }
 
 // static
@@ -427,6 +461,7 @@ bool WifiConfigManager::STAConfigToSys(const WifiSTAConfig &cfg,
   changed |= SetStrIfChanged(cfg.netmask, &scfg.netmask);
   changed |= SetStrIfChanged(cfg.gw, &scfg.gw);
   changed |= SetStrIfChanged(cfg.nameserver, &scfg.nameserver);
+  changed |= SetStrIfChanged(cfg.ntp_server, &scfg.ntp_server);
   return changed;
 }
 
@@ -514,7 +549,21 @@ void WifiConfigManager::WifiEvent(int ev, void *) {
     if (state_ != State::kDisconnect) {
       SetState(State::kConnecting);
     }
+  } else if (ev == MGOS_WIFI_EV_STA_IP_ACQUIRED) {
+    // Before the SNTP client gets to know about the connection.
+    UpdateNTPServer();
   }
+}
+
+// Each network has its own one.
+void WifiConfigManager::UpdateNTPServer() {
+  std::unique_ptr<char, decltype(&free)> ssid(mgos_wifi_get_connected_ssid(),
+                                              free);
+  if (ssid == nullptr) return;
+  const bool is_sta1 = (act_->sta1.enable && act_->sta1.ssid == ssid.get() &&
+                        !(act_->sta.enable && act_->sta.ssid == ssid.get()));
+  const WifiSTAConfig &cfg = (is_sta1 ? act_->sta1 : act_->sta);
+  mgos_sntp_set_server(cfg.ntp_server.c_str());
 }
 
 WifiConfig GetWifiConfig() {

@@ -1,6 +1,6 @@
 # Documentation
 
-For version 2.21.0 and newer. How to install the firmware: [README](../README.md#installation).
+For version 2.22.0 and newer. How to install the firmware: [README](../README.md#installation).
 
 | | |
 |:--|:--|
@@ -13,7 +13,7 @@ For version 2.21.0 and newer. How to install the firmware: [README](../README.md
 | [Inputs](inputs.md) | Buttons, doorbells, sensors |
 | [Input modes](input-modes.md) | What a wall switch does with the output |
 | [Temperature sensors](sensors.md) | Sensors connected to an AddOn |
-| [Network](network.md) | WiFi, hotspot, time server |
+| [Network](network.md) | WiFi, second network, DNS and time server, hotspot |
 | [Security](security.md) | Password, lock after wrong passwords, allowed hosts |
 | [Firmware](firmware.md) | Updates, previous version, back to stock |
 | [Device](device.md) | Restarts and their reasons, factory settings, LED |

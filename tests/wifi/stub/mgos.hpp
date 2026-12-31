@@ -18,7 +18,7 @@ struct mgos_config_wifi_ap {
 };
 struct mgos_config_wifi_sta {
   bool enable;
-  const char *ssid, *pass, *ip, *netmask, *gw, *nameserver;
+  const char *ssid, *pass, *ip, *netmask, *gw, *nameserver, *ntp_server;
 };
 struct mgos_config_wifi {
   mgos_config_wifi_ap ap;
@@ -27,7 +27,8 @@ struct mgos_config_wifi {
 };
 extern struct mgos_config {
   mgos_config_wifi wifi;
-  const char *name;
+  const char *name, *sntp_server;
+  bool sntp_dhcp;
 } mgos_sys_config;
 void mgos_config_wifi_ap_set_defaults(mgos_config_wifi_ap *c);
 void mgos_config_wifi_sta_set_defaults(mgos_config_wifi_sta *c);
@@ -48,12 +49,23 @@ GET(bool, wifi_ap_enable, mgos_sys_config.wifi.ap.enable)
 GET(const char *, wifi_ap_ssid, mgos_sys_config.wifi.ap.ssid)
 GET(const char *, wifi_ap_pass, mgos_sys_config.wifi.ap.pass)
 GET(const char *, wifi_ap_ip, "192.168.33.1")
+GET(const char *, sntp_server, mgos_sys_config.sntp_server)
+GET(const char *, default_sntp_server, "time.google.com")
+GET(bool, sntp_use_dhcp_ntp_server, mgos_sys_config.sntp_dhcp)
 GET(int, wifi_sta_ps_mode, mgos_sys_config.wifi.sta_ps_mode)
 GET(int, wifi_sta_connect_timeout, 15)
 GET(int, shelly_wifi_ap_timeout, AP_TIMEOUT)
 static inline void mgos_sys_config_set_wifi_sta_ps_mode(int m) {
   mgos_sys_config.wifi.sta_ps_mode = m;
 }
+static inline void mgos_sys_config_set_sntp_server(const char *s) {
+  mgos_sys_config.sntp_server = s;
+}
+static inline void mgos_sys_config_set_sntp_use_dhcp_ntp_server(bool v) {
+  mgos_sys_config.sntp_dhcp = v;
+}
+void mgos_sntp_set_server(const char *s);
+const char *mgos_sntp_get_server();
 static inline const char *mgos_config_get_default_wifi_ap_ssid() {
   return "shelly1-??????";
 }
@@ -64,9 +76,8 @@ bool mgos_sys_config_save(const struct mgos_config *, bool, char **);
 void mgos_expand_mac_address_placeholders(char *);
 
 double mgos_uptime();
-enum { MGOS_WIFI_EV_BASE, MGOS_WIFI_EV_STA_CONNECTING };
-static inline void mgos_event_add_group_handler(int, void (*)(int, void *, void *), void *) {
-}
+enum { MGOS_WIFI_EV_BASE, MGOS_WIFI_EV_STA_CONNECTING, MGOS_WIFI_EV_STA_IP_ACQUIRED };
+void mgos_event_add_group_handler(int, void (*cb)(int, void *, void *), void *arg);
 enum { MGOS_WIFI_DISCONNECTED, MGOS_WIFI_IP_ACQUIRED };
 int mgos_wifi_get_status();
 bool mgos_wifi_connect();
@@ -84,17 +95,28 @@ static inline bool mgos_wifi_validate_sta_cfg(const mgos_config_wifi_sta *, char
 static inline int mgos_wifi_sta_get_rssi() {
   return -50;
 }
-static inline char *mgos_wifi_get_connected_ssid() {
-  return nullptr;
+char *mgos_wifi_get_connected_ssid();
+struct mgos_wifi_scan_result {
+  uint8_t bssid[6];
+  int channel, auth_mode;
+};
+static inline bool mgos_wifi_sta_get_ap_info(mgos_wifi_scan_result *r) {
+  *r = {{2, 0, 0, 0, 0, 1}, 6, 3};
+  return true;
 }
 enum { MGOS_NET_IF_TYPE_WIFI, MGOS_NET_IF_WIFI_STA };
+struct sockaddr_in {
+  struct {
+    unsigned s_addr;
+  } sin_addr;
+};
 struct mgos_net_ip_info {
-  int ip;
+  sockaddr_in ip, netmask, gw, dns, ntp;
 };
 static inline bool mgos_net_get_ip_info(int, int, mgos_net_ip_info *) {
   return false;
 }
-static inline void mgos_net_ip_to_str(int *, char *) {
+static inline void mgos_net_ip_to_str(const sockaddr_in *, char *) {
 }
 enum { STATION_IF, SOFTAP_IF };
 static inline void wifi_get_macaddr(int, uint8_t *) {

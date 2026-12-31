@@ -189,8 +189,14 @@ static void mgos_update_nameserver(void) {
   }
   memset(&ip_info, 0, sizeof(ip_info));
   if (mgos_net_get_ip_info(MGOS_NET_IF_TYPE_WIFI, 0, &ip_info) &&
-      ip_info.ip.sin_addr.s_addr != 0 && ip_info.dns.sin_addr.s_addr != 0) {
-    goto out;
+      ip_info.ip.sin_addr.s_addr != 0) {
+    if (ip_info.dns.sin_addr.s_addr != 0) goto out;
+    /* Do not use a public server if the network has none: names do not work. */
+    s_url[0] = '\0';
+    struct mg_dns *dns = &mgos_get_mgr()->dns4;
+    dns->url = NULL;
+    if (dns->c != NULL) dns->c->is_closing = 1;
+    return;
   }
   memset(&ip_info, 0, sizeof(ip_info));
   if (mgos_net_get_ip_info(MGOS_NET_IF_TYPE_PPP, 0, &ip_info) &&
