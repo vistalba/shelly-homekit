@@ -636,6 +636,14 @@ static bool MigrateConfig(bool *reboot_required) {
     mgos_sys_config_set_shelly_cfg_version(6);
     changed = true;
   }
+  // Remember the previous version, web interface offers to go back to it.
+  const char *version = mgos_sys_ro_vars_get_fw_version();
+  const char *last_version = mgos_sys_config_get_shelly_fw_version();
+  if (last_version == nullptr || strcmp(last_version, version) != 0) {
+    mgos_sys_config_set_shelly_fw_prev(last_version);
+    mgos_sys_config_set_shelly_fw_version(version);
+    changed = true;
+  }
   return changed;
 }
 

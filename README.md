@@ -115,6 +115,12 @@ if there is a password, and to confirm the address because other web sites can l
      computer instead of `E.F.G.H`, for Shelly 1:
      `http://A.B.C.D/ota?url=http://E.F.G.H:8080/shelly-homekit-Shelly1.zip`
 
+#### Back to the previous version
+
+"Settings" → "System" → "Firmware" → "Previous version" installs the version that the device had before, if there is a
+release of it. If the device does not know it, for example after the update to 2.19.0, it is the last release before the
+current one. Settings and HomeKit pairing are kept. Other versions can be installed as a file.
+
 #### Back to stock firmware
 
 "Settings" → "System" → "Firmware" → "Advanced" in the web interface: "From Shelly" installs the latest version, "From mirror" a copy that can be

@@ -126,7 +126,7 @@ const site = http.createServer((q, r) => {
 });
 let dev, web;
 
-let updates = [];
+let updates = [], releases = [];
 
 async function shot(p, name) {
   if (shots) await p.screenshot({path: `${shots}/${name}.png`, fullPage: true});
@@ -174,6 +174,7 @@ async function until(f) {
       };
     });
     await p.route(/githubusercontent/, (r) => online ? r.fulfill({json: updates}) : r.abort());
+    await p.route(/api\.github\.com/, (r) => online ? r.fulfill({json: releases}) : r.abort());
     p.sockets = [];
     await p.routeWebSocket(/\/rpc$/, (ws) => {
       p.sockets.push(ws);
@@ -592,6 +593,53 @@ async function until(f) {
   await until(() => uploads.length);
   check("file is installed", uploads.length == 1 && p.dialogs.pop().includes("fw.zip"), uploads);
   await p.context().close();
+  // Previous version.
+  const rel = (tag_name, more) => ({tag_name, draft: false, prerelease: false, ...more});
+  async function previous(what, last, list, expected, files = /./) {
+    more.fw_prev = last;
+    releases = list;
+    p = await open(`${dev}/`, true);
+    let asked = [];
+    await p.route(/githubusercontent.*\.zip/, (r) => {
+      asked.push(`${r.request().method()} ${r.request().url().split("/updates/")[1]}`);
+      return files.test(r.request().url()) ? r.fulfill({body: "PK\x03\x04 previous"}) : r.fulfill({status: 404});
+    });
+    await p.goto(`${dev}/#system`);
+    if (expected) await p.waitForSelector("#previous_btn");
+    else await wait(1000);
+    let btn = await p.$("#previous_btn"), text = btn ? await btn.innerText() : "";
+    check(`previous version: ${what}`, text == (expected ? `Go back to ${expected}` : ""), text);
+    return asked;
+  }
+  let all4 = [rel("2.19.0"), rel("2.18.1"), rel("2.18.0"), rel("2.18.1-beta1", {prerelease: true}), rel("2.17.0")];
+  let asked = await previous("the one that was installed", "2.17.0", all4, "2.17.0");
+  await shot(p, "previous");
+  p.accept = false;
+  await p.click("#previous_btn");
+  await wait(500);
+  check("not installed if cancelled", uploads.length == 0 && p.dialogs.length == 1, p.dialogs);
+  p.accept = true;
+  await p.click("#previous_btn");
+  await until(() => uploads.length);
+  let zip = "2.17.0/shelly-homekit-Shelly1.zip";
+  check("previous version is installed", uploads.length == 1 && JSON.stringify(asked) == JSON.stringify([`HEAD ${zip}`, `GET ${zip}`]), asked);
+  await p.context().close();
+  for (let args of [
+         ["has not been released", "2.16.1", all4, ""],
+         ["not known, last release before", "", all4, "2.18.0"],
+         ["not known by older firmware", undefined, all4, "2.18.0"],
+         ["a newer one was installed", "2.19.0", all4, "2.18.0"],
+         ["no older release", "", [rel("2.18.1")], ""],
+         ["no file for it", "2.18.0", all4, "", /none/],
+         ["not a version", "<img src=x>", all4, "2.18.0"],
+         ["unexpected answer", "2.18.0", {message: "rate limit"}, ""],
+       ]) {
+    await previous(...args);
+    check("no errors", p.errors.length == 0, p.errors);
+    await p.context().close();
+  }
+  delete more.fw_prev;
+  releases = [];
   // Stock firmware.
   p = await open(`${dev}/#system`, true);
   await p.route(/api\.shelly\.cloud/, (r) => r.fulfill({json: {data: {"SHSW-1": {url: `${web}/fw.zip`}}}}));

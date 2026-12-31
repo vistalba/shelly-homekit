@@ -12,7 +12,7 @@ import shutil
 import sys
 
 REPO = "vistalba/shelly-homekit"
-KEEP = 3  # Number of versions to keep.
+KEEP = 10  # Number of versions to keep, devices can go back to the one they had before.
 
 
 def main():

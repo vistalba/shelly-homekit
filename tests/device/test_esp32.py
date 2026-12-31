@@ -207,6 +207,9 @@ async def main():
     # The second time the way it is done with stock firmware.
     for i in range(2):
         if i == 0:
+            # As if there had been another version.
+            check("version is remembered", rpc("Config.Get", {"key": "shelly.fw_version"}) == info["version"])
+            rpc("Config.Set", {"config": {"shelly": {"fw_version": "2.0.0"}}, "save": True})
             check("update 1 accepted", update(FW))
         else:
             with open(os.path.dirname(LOG) + "/ca.pem", "rb") as f:
@@ -222,6 +225,8 @@ async def main():
         check(f"update {i + 1} booted from the other slot", boots()[-1] != slot, boots())
         slot = boots()[-1]
         check("still paired", info["hap_paired"])
+        # The second update does not change the version.
+        check("previous version is known", info["fw_prev"] == "2.0.0", info)
         check("settings are kept", info["components"][0]["name"] == "Test 1", info)
         # The client waits longer and longer between attempts to connect.
         for attempt in range(10):

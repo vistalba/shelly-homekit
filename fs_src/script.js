@@ -6,6 +6,8 @@ const updateCheckRetryInterval = 60 * 60;
 const updateInfoURL =
     "https://raw.githubusercontent.com/vistalba/shelly-homekit/updates/update.json";
 const releasesURL = "https://github.com/vistalba/shelly-homekit/releases";
+const releasesAPI =
+    "https://api.github.com/repos/vistalba/shelly-homekit/releases";
 const wikiURL = "https://github.com/mongoose-os-apps/shelly-homekit/wiki/";
 // Every second while something is going on, see isRefreshNeeded().
 const uiRefreshInterval = 1;
@@ -42,6 +44,7 @@ let revertText = "";
 let pauseAutoRefresh = false;
 let pendingGetInfo = false;
 let updateInProgress = false;
+let previous = null;  // Version to go back to, see findPrevious().
 let lastFwBuild = "";
 let lastComponents = [];
 let lastComponentsTime = 0;
@@ -987,6 +990,15 @@ function firmwareHTML(online) {
                      {id: "update_btn", disabled: update.busy}) :
                  null,
   ];
+  if (online && !previous) findPrevious();
+  if (online && previous && previous.url) {
+    main.push(button(
+        "Previous version", `Go back to ${previous.version}`, "previous", {
+          id: "previous_btn",
+          hint: previous.known ? "Was installed before this one." :
+                                 "Last release before this one.",
+        }));
+  }
   let adv = [
     info("Build", i.fw_build, "fw_build"),
     button("Install a file", "Choose file", "file", {
@@ -1795,7 +1807,19 @@ const actions = {
     errors = {};
     draw();
   },
-  check: () => checkUpdate(),
+  check: () => {
+    previous = null;
+    return checkUpdate();
+  },
+  previous: async () => {
+    let {version, url} = previous;
+    if (await ask(
+            `Go back to version ${version}?`,
+            "Settings and pairing are kept, but corrections and security fixes of newer versions are lost.",
+            "Go back")) {
+      return downloadUpdate(url);
+    }
+  },
   update: () => downloadUpdate(getVar("update_info").url),
   file: () => {
     let e = document.createElement("input");
@@ -2537,6 +2561,34 @@ function checkUpdate() {
         console.log("Error", error);
         if (!updateInProgress) setUpdate("", false, failedHTML);
       });
+}
+
+// Looks for the version that was installed before, if it has been released.
+// Devices know it since 2.19.0. If this one does not, or has a newer version
+// been installed before, it is the last release before the current one.
+async function findPrevious() {
+  let {model, version, fw_prev: last} = lastInfo, found = {};
+  previous = found;  // Only once, or again with "Check".
+  try {
+    let resp = await fetch(releasesAPI);
+    if (!resp.ok) throw new Error(`HTTP status ${resp.status}`);
+    let older = (await resp.json())
+                    .filter((r) => !r.draft && !r.prerelease)
+                    .map((r) => r.tag_name)
+                    .filter((v) => isNewer(version, v));
+    let known = !!last && isNewer(version, last);
+    let v = known ? older.find((v) => v == last) :
+                    older.reduce((a, b) => a && isNewer(a, b) ? a : b, "");
+    if (!v) return;
+    // Files of releases cannot be downloaded by web pages, there is a copy.
+    let url = updateInfoURL.replace(
+        "update.json", `${v}/shelly-homekit-${model}.zip`);
+    if (!(await fetch(url, {method: "HEAD"})).ok) return;
+    Object.assign(found, {version: v, url, known});
+    draw();
+  } catch (error) {
+    console.log("Error looking for the previous version", error);
+  }
 }
 
 // Returns URL of the latest stock firmware for first generation devices.

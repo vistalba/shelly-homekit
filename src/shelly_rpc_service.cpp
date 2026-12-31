@@ -100,6 +100,7 @@ static void AppendBasicInfoExt(std::string *res) {
   }
   bool debug_en = mgos_sys_config_get_file_logger_enable();
   const char *allowed_hosts = mgos_sys_config_get_http_allowed_hosts();
+  const char *fw_prev = mgos_sys_config_get_shelly_fw_prev();
   int flags = GetServiceFlags();
   mgos::JSONAppendStringf(
       res,
@@ -109,7 +110,8 @@ static void AppendBasicInfoExt(std::string *res) {
       "hap_cn: %d, hap_running: %B, hap_paired: %B, "
       "hap_ip_conns_pending: %u, hap_ip_conns_active: %u, "
       "hap_ip_conns_max: %u, sys_mode: %d, wc_avail: %B, gdo_avail: %B, "
-      "debug_en: %B, allowed_hosts: %Q, hap_ip_conns_limit: %d, ",
+      "debug_en: %B, allowed_hosts: %Q, hap_ip_conns_limit: %d, "
+      "fw_prev: %Q, ",
       device_id, mgos_sys_config_get_shelly_name(), MGOS_APP,
       CS_STRINGIFY_MACRO(PRODUCT_MODEL), CS_STRINGIFY_MACRO(STOCK_FW_MODEL),
       mgos_dns_sd_get_host_name(), mgos_sys_ro_vars_get_fw_version(),
@@ -130,7 +132,7 @@ static void AppendBasicInfoExt(std::string *res) {
       false,
 #endif
       debug_en, (allowed_hosts != nullptr ? allowed_hosts : ""),
-      MAX_NUM_HAP_SESSIONS);
+      MAX_NUM_HAP_SESSIONS, (fw_prev != nullptr ? fw_prev : ""));
   auto sys_temp = GetSystemTemperature();
   if (sys_temp.ok()) {
     mgos::JSONAppendStringf(res, "sys_temp: %d, overheat_on: %B, ",
