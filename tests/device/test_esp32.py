@@ -208,7 +208,8 @@ async def main():
     for i in range(2):
         if i == 0:
             # As if there had been another version.
-            check("version is remembered", rpc("Config.Get", {"key": "shelly.fw_version"}) == info["version"])
+            ver = rpc("Config.Get")["shelly"]["fw_version"]
+            check("version is remembered", ver == info["version"], ver)
             rpc("Config.Set", {"config": {"shelly": {"fw_version": "2.0.0"}}, "save": True})
             check("update 1 accepted", update(FW))
         else:
