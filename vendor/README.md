@@ -20,6 +20,11 @@ workflows only run on the default branch. Pull requests that have been closed ar
 
 After that build and run the tests, just push a branch: `.github/workflows/build.yaml`.
 
+## Vulnerabilities
+
+`.github/workflows/check-cves.yaml` runs `tools/check-cves.py` every day: it looks for vulnerabilities of all components,
+including those below, and opens an issue for each that has not been assessed in [CVES.md](CVES.md) yet.
+
 ## Not maintained by anyone else
 
 * **ESP8266 NONOS SDK 3.0.6** (WiFi driver, parts are binary only). There are no updates from Espressif and the binary
