@@ -2398,10 +2398,12 @@ async function runLog() {
   }
 }
 
-// Browsers do not support SHA-256 digest authentication, so do it here.
+// Authentication is done here, not all browsers support SHA-256. Those that do
+// would ask for user and password, "omit" prevents that.
 async function fetchDevice(uri, signal, ar) {
   let resp = await fetch(`http://${host}${uri}`, {
     headers: ar ? {"Authorization": ar.httpAuth} : {},
+    credentials: "omit",
     signal,
   });
   let authHdr = resp.headers.get("www-authenticate");
@@ -2676,6 +2678,7 @@ function uploadFW(blob, ar) {
            headers: hd,
            body: fd,
            cache: "no-cache",
+           credentials: "omit",
          })
       .then(async (resp) => {
         let respText = await resp.text();

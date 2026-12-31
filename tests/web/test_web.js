@@ -909,6 +909,25 @@ HAP connection stats: 0/2/5
   more = {resets: {reason: "crash", crash: 2, watchdog: 1, brownout: 0, report: true}};
   await p.waitForSelector("#crash pre:has-text('PC: 0x40212345')");
   check("crash report with a password", true);
+  // Browsers must not ask for the password themselves. This is not visible in p because of its routes.
+  let ctx = await browser.newContext({storageState: await p.context().storageState()});
+  let q = await ctx.newPage(), cdp = await ctx.newCDPSession(q), asks = [];
+  cdp.on("Fetch.authRequired", (e) => {
+    asks.push(e.request.url);
+    let authChallengeResponse = {response: "CancelAuth"};
+    cdp.send("Fetch.continueWithAuth", {requestId: e.requestId, authChallengeResponse}).catch(() => {});
+  });
+  cdp.on("Fetch.requestPaused", (e) => cdp.send("Fetch.continueRequest", {requestId: e.requestId}).catch(() => {}));
+  await cdp.send("Fetch.enable", {handleAuthRequests: true, patterns: [{urlPattern: `${dev}/*`}]});
+  await q.goto(`${dev}/`);
+  uploads = [];
+  let text = await q.evaluate(async () => {
+    await uploadFW(new Blob(["PK"]));
+    return (await fetchDevice("/debug/crash")).text();
+  });
+  check("requests with a password", text.includes("PC:") && uploads.length == 2 && uploads[0] == 401, [text, uploads]);
+  check("browser does not ask for the password", asks.length == 0, asks);
+  await ctx.close();
   await p.goto(`${dev}/#system`);
   check("restarts", (await p.textContent("#reset_reason")).includes("Crash") && (await p.textContent("#reset_num")).includes("3"));
   await p.goto(`${dev}/#security`);
