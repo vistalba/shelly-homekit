@@ -16,7 +16,7 @@ A fixed address (under "Advanced") is only needed if your router cannot reserve 
 
 ![Hotspot](images/hotspot.png)
 
-As long as WiFi is not configured, the device opens a hotspot with the name of the device, e.g. `shelly1-A1B2C3`. If you rename the device, the hotspot gets that name too, unless you have given it another one under "Advanced". The password is `shelly-homekit`, the address is http://192.168.33.1. It turns off 15 minutes after power on or the last use.
+As long as WiFi is not configured, the device opens a hotspot with the name of the device, e.g. `shelly1-A1B2C3`. If you rename the device, the hotspot gets that name too. The password is `shelly-homekit`, the address is http://192.168.33.1. It turns off 15 minutes after power on or the last use.
 
 Everyone can read this password here, so set your own one. The password that you choose during the first setup is used for the hotspot too.
 

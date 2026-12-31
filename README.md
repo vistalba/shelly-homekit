@@ -96,7 +96,7 @@ Everything is done in the web interface of the device.
 #### From an earlier version of Shelly-HomeKit
 
 Open the web interface and choose the file for your device: "Settings" → "System" → "Firmware" → "Advanced" →
-"Install a file" (before 2.19.0: "Firmware" → "Upload"). Settings and HomeKit pairing are kept. From then on the device
+"Install firmware from a file" (2.19 and 2.20: "Install a file", before 2.19.0: "Firmware" → "Upload"). Settings and HomeKit pairing are kept. From then on the device
 finds new versions by itself.
 
 `http://A.B.C.D/ota?url=<address of the file>` does the same with a file from a web server. Your browser downloads it,
@@ -128,7 +128,7 @@ older. If the latest one is rejected as "too big" on a Gen 3 device, use the one
 
 ### WiFi setup
 
-A device without WiFi settings opens a hotspot with its name, e.g. `shelly1-A1B2C3` as long as you have not changed it. The password is
+A device without WiFi settings opens a hotspot with its name, e.g. `shelly1-A1B2C3`. The password is
 **`shelly-homekit`**, the web interface is at http://192.168.33.1. Everyone can read this password here, please set your own
 one: "Settings" → "Network" → "Hotspot". The web interface reminds you until you have done so.
 

@@ -336,7 +336,7 @@ static void SetConfigHandler(struct mg_rpc_request_info *ri, void *cb_arg,
       if (strcmp(mgos_sys_config_get_shelly_name(), name.c_str()) != 0) {
         LOG(LL_INFO, ("Name change: %s -> %s",
                       mgos_sys_config_get_shelly_name(), name.c_str()));
-        DeviceNameChanged(mgos_sys_config_get_shelly_name(), name);
+        DeviceNameChanged(name);
         mgos_sys_config_set_shelly_name(name.c_str());
         mgos_sys_config_set_dns_sd_host_name(name.c_str());
         mgos_dns_sd_set_host_name(name.c_str());

@@ -38,8 +38,7 @@ class WifiConfigManager {
 
   Status SetConfig(const WifiConfig &cfg);
   WifiConfig GetConfig();
-  void DeviceNameChanged(const std::string &old_name,
-                         const std::string &new_name);
+  void DeviceNameChanged(const std::string &name);
   void ResetConfig();
   WifiInfo GetInfo();
 
@@ -107,8 +106,9 @@ WifiConfigManager::WifiConfigManager()
   cur_.ap.enable = mgos_sys_config_get_wifi_ap_keep_enabled();
   cur_.ap.ssid = ns(mgos_sys_config_get_wifi_ap_ssid());
   mgos_expand_mac_address_placeholders((char *) cur_.ap.ssid.data());
+  // Older versions had a setting for it, keep that until the device is renamed.
   if (cur_.ap.ssid == DefaultAPName()) {
-    DeviceNameChanged("", ns(mgos_sys_config_get_shelly_name()));
+    DeviceNameChanged(ns(mgos_sys_config_get_shelly_name()));
     // It is already on with the old name.
     ap_config_changed_ = (cur_.ap.ssid != DefaultAPName());
   }
@@ -187,7 +187,7 @@ void WifiConfigManager::ResetConfig() {
   if (should_reset_ap) {
     LOG(LL_INFO, ("Resetting %s settings", "AP"));
     cur_.ap.ssid = DefaultAPName();
-    DeviceNameChanged("", ns(mgos_sys_config_get_shelly_name()));
+    DeviceNameChanged(ns(mgos_sys_config_get_shelly_name()));
     cur_.ap.pass = ns(mgos_config_get_default_wifi_ap_pass());
     ap_config_changed_ = true;
   }
@@ -196,13 +196,9 @@ void WifiConfigManager::ResetConfig() {
   SetState(State::kDisconnect);
 }
 
-void WifiConfigManager::DeviceNameChanged(const std::string &old_name,
-                                          const std::string &new_name) {
-  if (new_name.empty() || (cur_.ap.ssid != DefaultAPName() &&
-                           cur_.ap.ssid != APNameFromDeviceName(old_name))) {
-    return;
-  }
-  cur_.ap.ssid = new_.ap.ssid = APNameFromDeviceName(new_name);
+void WifiConfigManager::DeviceNameChanged(const std::string &name) {
+  if (name.empty()) return;
+  cur_.ap.ssid = new_.ap.ssid = APNameFromDeviceName(name);
   // Not while the hotspot is used for the setup, that would interrupt it.
   if (cur_.sta.enable || cur_.sta1.enable) ap_config_changed_ = true;
 }
@@ -529,9 +525,8 @@ Status SetWifiConfig(const WifiConfig &cfg) {
   return s_mgr->SetConfig(cfg);
 }
 
-void DeviceNameChanged(const std::string &old_name,
-                       const std::string &new_name) {
-  s_mgr->DeviceNameChanged(old_name, new_name);
+void DeviceNameChanged(const std::string &name) {
+  s_mgr->DeviceNameChanged(name);
 }
 
 void ResetWifiConfig() {

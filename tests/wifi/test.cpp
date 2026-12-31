@@ -259,7 +259,7 @@ int main() {
   Factory();
   mgos_sys_config.name = "shelly1-??????";
   Pass(5);
-  DeviceNameChanged("shelly1-A1B2C3", "garage");
+  DeviceNameChanged("garage");
   mgos_sys_config.name = "garage";
   Pass(5);
   CHECK(s_ap_ssid.compare(0, 8, "shelly1-") == 0);  // Still used for the setup.
@@ -268,10 +268,10 @@ int main() {
   Pass(200);
   CHECK(!s_ap && s_connected);
   CHECK(!strcmp(mgos_sys_config.wifi.ap.ssid, "garage"));
-  DeviceNameChanged("garage", "a-name-that-is-longer-than-a-network-can-be");
+  DeviceNameChanged("a-name-that-is-longer-than-a-network-can-be");
   Pass(10);
   CHECK(GetWifiConfig().ap.ssid == "a-name-that-is-longer-than-a-ne");
-  DeviceNameChanged("a-name-that-is-longer-than-a-network-can-be", "door");
+  DeviceNameChanged("door");
   mgos_sys_config.name = "door";
   Pass(10);
   CHECK(!s_ap && s_connected);
@@ -287,11 +287,16 @@ int main() {
     CHECK(SetWifiConfig(c).ok());
   }
   Pass(5);
-  DeviceNameChanged("door", "window");
-  Pass(5);
   Boot();
   Pass(5);
-  CHECK(s_ap && s_ap_ssid == "my own");
+  CHECK(s_ap && s_ap_ssid == "my own");  // From an older version.
+  DeviceNameChanged("window");
+  mgos_sys_config.name = "window";
+  CHECK(Home());
+  Pass(200);
+  ResetWifiConfig();
+  Pass(5);
+  CHECK(s_ap && s_ap_ssid == "window");
   Factory();
   mgos_sys_config.name = "a-name-that-is-longer-than-a-network-can-be";
   Boot();

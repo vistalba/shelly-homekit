@@ -836,7 +836,7 @@ const pages = {
     return groupHTML(
                "wifi", "WiFi",
                [
-                 ssidField("wifi", "Network"),
+                 ssidField("wifi", "Network name (SSID)"),
                  wifiPassField("wifi", "Password"),
                  info("Status", (i.wifi_status || "-") + ssid, "wifi_status"),
                  i.wifi_conn_ip ?
@@ -850,10 +850,11 @@ const pages = {
                                     null,
                ],
                [
-                 val("g.wifi_ssid") ? toggle("g.wifi_en", "Use this network") :
-                                      null,
+                 val("g.wifi_ssid") ?
+                     toggle("g.wifi_en", "Use the first network") :
+                     null,
                  ...ipFields("wifi", "Fixed IP address"),
-                 ssidField("wifi1", "Second network", {
+                 ssidField("wifi1", "Second network name (SSID)", {
                    placeholder: "None",
                    hint: "Used if the first one is not available.",
                  }),
@@ -877,6 +878,11 @@ const pages = {
         groupHTML(
                "ap", "Hotspot",
                [
+                 i.wifi_ap_ssid ?
+                     info(
+                         "Network name (SSID)", i.wifi_ap_ssid, "wifi_ap_ssid",
+                         "Is always the name of the device.") :
+                     null,
                  password("g.wifi_ap_pass", "Password", {
                    check: apPassCheck,
                    placeholder: def ? `Default: ${defaultAPPass}` :
@@ -890,11 +896,7 @@ const pages = {
                      "g.wifi_ap_en", "Enable permanently",
                      "Off: only while WiFi is not configured, for 15 minutes after power on or the last use."),
                ],
-               [ssidField("wifi_ap", "Name", {
-                 required: "Please enter a name.",
-                 hint:
-                     "The same as that of the device, as long as you do not change it.",
-               })]) +
+               []) +
         (i.ntp_server === undefined ?
              "" :
              groupHTML(
@@ -1081,8 +1083,9 @@ function firmwareHTML(online) {
   }
   let adv = [
     info("Build", i.fw_build, "fw_build"),
-    button("Install a file", "Choose file", "file", {
-      hint: `ZIP for ${i.model}, do not unpack it.`,
+    button("Install firmware from a file", "Choose file", "file", {
+      hint: `ZIP of this firmware for ${
+          i.model}, do not unpack it. Settings and pairing are kept.`,
       id: "fw_file_btn",
     }),
     online ? button("Revert to stock firmware", "From Shelly", "stock", {
@@ -1408,7 +1411,7 @@ function setupHTML() {
     device. Three things, then it is ready.</p>${
       sec("1. Connect to your WiFi",
           fieldHTML(ssidField(
-              "wifi", "Network",
+              "wifi", "Network name (SSID)",
               {required: "Please enter the name of your network."})) +
               fieldHTML(password("g.wifi_pass", "Password", {
                 check: (v) => v && (v.length < 8 || v.length > 63) ?
@@ -1750,8 +1753,6 @@ function wifiConfig(isSetup) {
     if (v(`${n}_pass`) || `g.${n}_ssid` in edits) d.pass = v(`${n}_pass`);
     data[sec] = d;
   }
-  // Otherwise the device keeps it in sync with its own name.
-  if ("g.wifi_ap_ssid" in edits) data.ap.ssid = v("wifi_ap_ssid");
   let apPass = v(isSetup ? "pass_new" : "wifi_ap_pass");
   if (apPass) data.ap.pass = apPass;
   return data;
