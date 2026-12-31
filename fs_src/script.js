@@ -258,8 +258,8 @@ function fieldHTML(f) {
   let label = `<label for="${id}">${esc(f.label)}</label>`;
   if (f.kind == "info") {
     return `<div class="f info"><span>${esc(f.label)}</span>
-      <span class="val" id="${id}">${f.html || esc(f.value)}</span>${
-        hint}</div>`;
+      <span class="val ${f.cls || ""}" id="${id}">${
+        f.html || esc(f.value)}</span>${hint}</div>`;
   }
   if (f.kind == "button") {
     return `<div class="f tog"><span>${esc(f.label)}</span>
@@ -669,14 +669,15 @@ function sensorCheck(cd, pos) {
   let swapped = (cd.in_open >= 0 && val(`${k}.sensor_swap`) != cd.sensor_swap);
   let input = (open != swapped ? cd.in_open : cd.in_close);
   if (!(input >= 0) || (mode != 0 && mode != 1)) return null;
-  return info(
-      `Door is ${pos} now`, (input == 1) == (mode == 0) ? "Yes" : "No",
-      `${k}-is-${pos}`,
+  let there = ((input == 1) == (mode == 0));
+  let f = info(
+      `Door is ${pos} now`, there ? "Yes" : "No", `${k}-is-${pos}`,
       `To check it, move the door until it is completely ${
           pos}. If this does not say “Yes” then, choose “${
           contactTypes
               [1 - mode]
               [1]}”. It has to change to “No” when the door leaves this position, otherwise check the sensor and its wiring.`);
+  return {...f, cls: there ? "yes" : "no"};
 }
 
 const sensorNames = {

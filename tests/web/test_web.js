@@ -826,6 +826,8 @@ HAP connection stats: 0/2/5
   check("closed, no other sensor", await isDoor() == "Yes,", await isDoor());
   await p.selectOption("[data-k='5-1.open_sensor_mode']", "1");
   check("other sensor is shown before saving", await isDoor() == "Yes,No", await isDoor());
+  check("colours of the sensors", await p.$("[id='5-1-is-closed'].yes") && await p.$("[id='5-1-is-open'].no"));
+  await shot(p, "sensors");
   check("the other type is recommended", (await p.innerText("[id='5-1-is-open-h']")).includes("choose “Normally closed (NC)”"));
   components[0].in_close = 0;
   let changedAt = Date.now();
