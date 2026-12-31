@@ -1094,7 +1094,7 @@ function doorPicture(key, label, pos, secs) {
                   87 + y * 24}h196v2H62z" fill="#fff"/>`)
           .join("");
   return `<svg class="pic" viewBox="0 0 320 210" role="img" aria-label="${
-      esc(label)}"><rect width="320" height="210" fill="#b9dcf7"/><path d="M0 178h320v32H0z" fill="#8d949e"/><path d="M20 62 160 14l140 48z" fill="#8c3b2e"/><path d="M36 62h248v118H36z" fill="#f4efe6"/><path d="M36 62h248v9H36z" fill="#d8cfbf"/><path d="M62 84h196v96H62z" fill="#22262f"/><path d="M96 180v-28q2-6 10-7l14-19q4-5 12-5h56q8 0 12 5l14 19q8 1 10 7v28z" fill="#0a78ec"/><path d="M124 144l9-14q2-3 6-3h42q4 0 6 3l9 14z" fill="#cfe8ff"/><path d="M102 173h22v7h-22zM196 173h22v7h-22z" fill="#0b0d12"/><circle cx="110" cy="156" r="5" fill="#fff3c4"/><circle cx="210" cy="156" r="5" fill="#fff3c4"/><path d="M96 168h128v5H96z" fill="#0650a3"/><clipPath id="clip-${
+      esc(label)}"><rect width="320" height="210" fill="#b9dcf7"/><path d="M0 178h320v32H0z" fill="#8d949e"/><path d="M20 62 160 14l140 48z" fill="#8c3b2e"/><path d="M36 62h248v118H36z" fill="#f4efe6"/><path d="M36 62h248v9H36z" fill="#d8cfbf"/><path d="M62 84h196v96H62z" fill="#22262f"/><path d="M96 180v-28q2-6 10-7l14-19q4-5 12-5h56q8 0 12 5l14 19q8 1 10 7v28z" fill="#007c89"/><path d="M124 144l9-14q2-3 6-3h42q4 0 6 3l9 14z" fill="#cfe8ff"/><path d="M102 173h22v7h-22zM196 173h22v7h-22z" fill="#0b0d12"/><circle cx="110" cy="156" r="5" fill="#fff3c4"/><circle cx="210" cy="156" r="5" fill="#fff3c4"/><path d="M96 168h128v5H96z" fill="#005761"/><clipPath id="clip-${
       key}"><path d="M62 84h196v96H62z"/></clipPath><g clip-path="url(#clip-${
       key})"><g class="mv" style="transform:translateY(${
       - pos * 0.9}px);transition-duration:${
@@ -1122,7 +1122,7 @@ function shelfPicture(label, color, light) {
   return `<svg class="pic" viewBox="0 0 320 210" role="img" aria-label="${
       esc(label)}"><rect width="320" height="210" fill="#23262f"/><g fill="${
       color}" opacity="${
-      light}"><path d="M40 66h240v44H40zM40 138h240v42H40z" opacity=".55"/><path d="M40 66h240v8H40zM40 138h240v8H40z"/></g><path d="M30 56h260v10H30zM30 128h260v10H30zM30 180h260v10H30z" fill="#a8764b"/><path d="M58 84h12v44H58zM74 78h10v50H74zM88 90h14v38H88z" fill="#e6e8ee"/><path d="M106 86h10v42h-10z" fill="#0a78ec"/><path d="M214 104h34l-5 24h-24z" fill="#d9d3c7"/><path d="M231 104q-20-6-18-24 16 2 18 24 0-24 18-28 4 20-18 28z" fill="#4f9a5c"/><circle cx="76" cy="164" r="16" fill="#d9d3c7"/><path d="M180 150h58v30h-58z" fill="#e6e8ee"/></svg>`;
+      light}"><path d="M40 66h240v44H40zM40 138h240v42H40z" opacity=".55"/><path d="M40 66h240v8H40zM40 138h240v8H40z"/></g><path d="M30 56h260v10H30zM30 128h260v10H30zM30 180h260v10H30z" fill="#a8764b"/><path d="M58 84h12v44H58zM74 78h10v50H74zM88 90h14v38H88z" fill="#e6e8ee"/><path d="M106 86h10v42h-10z" fill="#007c89"/><path d="M214 104h34l-5 24h-24z" fill="#d9d3c7"/><path d="M231 104q-20-6-18-24 16 2 18 24 0-24 18-28 4 20-18 28z" fill="#4f9a5c"/><circle cx="76" cy="164" r="16" fill="#d9d3c7"/><path d="M180 150h58v30h-58z" fill="#e6e8ee"/></svg>`;
 }
 
 function slider(cd, name, label, min, max, step, suffix) {
