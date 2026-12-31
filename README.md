@@ -71,11 +71,13 @@ the [Plus AddOn](https://kb.shelly.cloud/knowledge-base/shelly-plus-add-on), exc
 |:--|:--|:--|
 | Switch, lock, outlet, valve | All with an output | [Input modes](docs/input-modes.md) for push buttons, toggle switches, motion sensors and timers; auto off |
 | Doorbell, buttons, sensors | All with an input | Doorbell can be [combined with a lock](docs/input-modes.md) |
-| [Garage door](docs/garage-door.md) | 1, 1PM, 2, 2.5, 2PM, Uni | One or two contacts; separate outputs to open and close on 2.5 and 2PM; openers that stop while moving |
+| [Garage door](docs/garage-door.md) | 1, 1PM, 2, 2.5, 2PM, Uni | One or two contacts (NO or NC), shown live; separate outputs to open and close on 2.5 and 2PM; openers that stop while moving |
 | [Roller shutter, venetian blinds](docs/roller-shutter.md) | 2.5, 2PM | Automatic or manual calibration, slats (tilt) |
 | Light | Duo, Vintage, RGBW | Brightness, color temperature, color |
 
 1, 1PM and 2PM are the models of all generations, including Mini.
+
+Settings can be [saved to a file and restored](docs/backup.md), also on another model.
 
 Not supported yet:
  * Cloud connections: no Shelly Cloud, no MQTT

@@ -558,18 +558,19 @@ function compSettings(cd) {
         ],
         [
           select(
-              `${k}.close_sensor_mode`, "Sensor for closed",
-              [[0, "Normally closed"], [1, "Normally open"]]),
+              `${k}.close_sensor_mode`, "Sensor for “door closed”",
+              contactTypes),
+          sensorCheck(cd, "closed"),
           cd.open_sensor_mode >= 0 ?
               select(
-                  `${k}.open_sensor_mode`, "Sensor for open",
-                  [
-                    [2, "None"],
-                    [0, "Normally closed"],
-                    [1, "Normally open"],
-                  ]) :
+                  `${k}.open_sensor_mode`, "Sensor for “door open”",
+                  [[2, "None"], ...contactTypes],
+                  "None: the door counts as open after the movement time.") :
               null,
-          toggle(`${k}.sensor_swap`, "Swap inputs", "The two sensors."),
+          sensorCheck(cd, "open"),
+          toggle(
+              `${k}.sensor_swap`, "Swap inputs",
+              "If the sensors for open and closed are mixed up."),
           cd.out_mode >= 0 ? select(
                                  `${k}.out_mode`, "Outputs",
                                  [
@@ -578,9 +579,11 @@ function compSettings(cd) {
                                    [1, "Two, one for each direction"],
                                  ]) :
                              null,
-          number(
-              `${k}.pulse_time_ms`, "Pulse length", "ms", 20, 10000,
-              {int: true}),
+          number(`${k}.pulse_time_ms`, "Pulse length", "ms", 20, 10000, {
+            int: true,
+            hint:
+                "How long the output stays on for each command, like pressing the button of the opener. Usually 300 to 1000 ms.",
+          }),
         ],
         "garage-door",
       ];
@@ -654,6 +657,26 @@ function compSettings(cd) {
         "inputs",
       ];
   }
+}
+
+// Keep in sync with GarageDoorOpener::GetInputsState().
+const contactTypes = [[0, "Normally closed (NC)"], [1, "Normally open (NO)"]];
+
+// What a sensor of a garage door says at the moment, with the chosen settings.
+function sensorCheck(cd, pos) {
+  let k = compKey(cd), open = (pos == "open");
+  let mode = Number(val(`${k}.${open ? "open" : "close"}_sensor_mode`));
+  let swapped = (cd.in_open >= 0 && val(`${k}.sensor_swap`) != cd.sensor_swap);
+  let input = (open != swapped ? cd.in_open : cd.in_close);
+  if (!(input >= 0) || (mode != 0 && mode != 1)) return null;
+  return info(
+      `Door is ${pos} now`, (input == 1) == (mode == 0) ? "Yes" : "No",
+      `${k}-is-${pos}`,
+      `To check it, move the door until it is completely ${
+          pos}. If this does not say “Yes” then, choose “${
+          contactTypes
+              [1 - mode]
+              [1]}”. It has to change to “No” when the door leaves this position, otherwise check the sensor and its wiring.`);
 }
 
 const sensorNames = {
@@ -2931,6 +2954,8 @@ function isRefreshNeeded() {
   return (
       !socket || socket.readyState !== 1 || !lastInfo || updateInProgress ||
       now - lastUserAction < uiActiveTimeMs || isMoving(lastInfo) ||
+      // Somebody watches the sensors of a garage door.
+      document.querySelector("details[open] [id$='-is-closed']") ||
       // Timers are not exact.
       now - lastRefresh > uiIdleRefreshInterval * 1000 - 500);
 }

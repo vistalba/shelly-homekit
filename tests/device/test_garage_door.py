@@ -60,7 +60,7 @@ async def main():
     gpio(3,OPEN_ACT); await asyncio.sleep(1.5); v=await rd(); ck('open via contact',v[cur]['value']==0,v)
     # close
     await p.put_characteristics([(*tgt,1)]); await asyncio.sleep(.5); gpio(3,OPEN_IN); await asyncio.sleep(.5); v=await rd(); ck('closing',v[cur]['value']==3,v)
-    gpio(12,True); await asyncio.sleep(1.5); v=await rd(); ck('closed via contact',v[cur]['value']==1,v)
+    gpio(12,True); await asyncio.sleep(1.5); v=await rd(); ck('closed via contact',v[cur]['value']==1,v); g=gdo(); ck('inputs',(g['in_close'],g['in_open'])==(1,0),g)
     # manual opening
     gpio(12,False); await asyncio.sleep(1); v=await rd(); ck('manual opening detected',v[cur]['value']==2 and v[tgt]['value']==0,v)
     # obstruction: open contact never reached

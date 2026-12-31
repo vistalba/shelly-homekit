@@ -87,6 +87,7 @@ const all = () => JSON.parse(JSON.stringify([
   {
     id: 1, type: 5, name: "Garage", cur_state: 1, cur_state_str: "closed", move_time: 15, pulse_time_ms: 500,
     close_sensor_mode: 0, open_sensor_mode: 2, out_mode: 0, sensor_swap: false, open_stop: true, close_stop: false,
+    in_close: 1, in_open: 0,
   },
   {id: 9, type: 6, inverted: false},
   ...[7, 8, 9, 13, 14, 15, 16].map((type) => ({id: type, type, name: `Sensor ${type}`, ...sensor})),
@@ -175,19 +176,19 @@ async function until(f) {
 // Pictures of sections as they are after opening "Advanced".
 async function makeDocs(open) {
   const system = {
-    name: "kitchen", host: "kitchen.local", version: "2.20.0", fw_build: "20270101-120000/2.20.0", uptime: 270000, auth_en: false,
+    name: "kitchen", host: "kitchen.local", version: "2.21.0", fw_build: "20270101-120000/2.21.0", uptime: 270000, auth_en: false,
     wc_avail: true, gdo_avail: true, model: "ShellyPlus2PM", stock_fw_model: "SNSW-102P16EU", hap_running: true, hap_paired: true,
     hap_ip_conns_active: 2, hap_ip_conns_max: 5, hap_ip_conns_limit: 12, hap_ip_conns_pending: 0, sys_temp: 47, wifi_en: true,
     wifi_ssid: "Home", wifi_conn_ssid: "Home", wifi_pass: "***", wifi1_ssid: "", wifi_conn_rssi: -58, wifi_conn_ip: "192.168.1.20",
-    wifi_status: "got ip", wifi_ap_en: false, wifi_ap_ssid: "shelly-plus2pm-A1B2C3", wifi_ap_pass: "***", mac_address: "A1B2C3D4E5F6",
-    allowed_hosts: "", ntp_server: "", time: 1798790400, device_id: "shelly-plus2pm-A1B2C3", fw_prev: "2.19.1",
+    wifi_status: "got ip", wifi_ap_en: false, wifi_ap_ssid: "kitchen", wifi_ap_pass: "***", mac_address: "A1B2C3D4E5F6",
+    allowed_hosts: "", ntp_server: "", time: 1798790400, device_id: "shelly-plus2pm-A1B2C3", fw_prev: "2.20.0",
     resets: {reason: "crash", crash: 1, watchdog: 0, brownout: 0, report: true}, hap_max_sessions: 5,
   };
   const c = Object.fromEntries(all().map((c) => [c.type, c]).reverse());
   const lamp = {...c[0], name: "Lamp", state: true, auto_off: true, auto_off_delay: 300};
   const button = {...c[3], name: "Wall button"};
   const tiles = [lamp, {...c[4], name: "Blind"}, {...c[5], name: "Garage"}, {...c[12], name: "Kitchen"}, button];
-  releases = [{tag_name: "2.20.0", draft: false, prerelease: false, assets: []}, {tag_name: "2.19.1", draft: false, prerelease: false,
+  releases = [{tag_name: "2.21.0", draft: false, prerelease: false, assets: []}, {tag_name: "2.20.0", draft: false, prerelease: false,
     assets: [{name: "shelly-homekit-ShellyPlus2PM.zip", browser_download_url: `${web}/fw.zip`}]}];
   // Name, page, components, selector (section number or whole page), changes.
   const list = [
@@ -207,11 +208,12 @@ async function makeDocs(open) {
     ["password", "security", [], 0],
     ["allowed-hosts", "security", [], 1],
     ["firmware", "system", [], 0],
+    ["backup", "system", [], -2],
     ["device", "system", [], -1],
     ["log", "log", [], 0],
     ["crash-report", "log", [], 1],
   ];
-  logStart = `App: ShellyPlus2PM 2.20.0 20270101-120000/2.20.0
+  logStart = `App: ShellyPlus2PM 2.21.0 20270101-120000/2.21.0
 Uptime: 270000.12
 RAM: 141300 free, 118204 min free
 HAP server port: 9000
@@ -813,6 +815,30 @@ HAP connection stats: 0/2/5
   p = await open(`${dev}/`, true);
   await p.click("#setup_skip_btn");
   check("can be skipped", await p.isVisible(".tile"));
+  await p.context().close();
+
+  // Sensors of a garage door.
+  more = {gdo_avail: true, sys_mode: 2};
+  components = [{...all()[5], in_close: 1, in_open: 1}];
+  p = await open(`${dev}/#devices`, true);
+  await p.click("#p-devices details[data-d='5-1'] summary");
+  const isDoor = async () => [await p.innerText("[id='5-1-is-closed']"), await p.$("[id='5-1-is-open']") ? await p.innerText("[id='5-1-is-open']") : ""].join();
+  check("closed, no other sensor", await isDoor() == "Yes,", await isDoor());
+  await p.selectOption("[data-k='5-1.open_sensor_mode']", "1");
+  check("other sensor is shown before saving", await isDoor() == "Yes,No", await isDoor());
+  check("the other type is recommended", (await p.innerText("[id='5-1-is-open-h']")).includes("choose “Normally closed (NC)”"));
+  components[0].in_close = 0;
+  let changedAt = Date.now();
+  await p.waitForFunction(() => document.getElementById("5-1-is-closed").textContent == "No");
+  check("sensors are live", Date.now() - changedAt < 2500, Date.now() - changedAt);
+  await p.selectOption("[data-k='5-1.close_sensor_mode']", "1");
+  check("type of the sensor is changed", await isDoor() == "Yes,No", await isDoor());
+  await p.evaluate(() => document.querySelector("[data-k='5-1.sensor_swap']").click());
+  check("sensors are swapped", await isDoor() == "No,Yes", await isDoor());
+  delete components[0].in_close;
+  delete components[0].in_open;
+  await p.waitForFunction(() => !document.getElementById("5-1-is-closed"));
+  check("no errors", p.errors.length == 0, p.errors);
   await p.context().close();
 
   // Backup: garage door of one device to another one that is a switch.

@@ -2,6 +2,8 @@
 
 "Settings" → "System" → "Backup".
 
+![Backup](images/backup.png)
+
 **Export** saves the settings to a file, **Import** restores them, on the same device or on another one. What you do not select stays as it is.
 
 | Selection | Contains |

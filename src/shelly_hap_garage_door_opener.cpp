@@ -113,17 +113,21 @@ StatusOr<std::string> GarageDoorOpener::GetInfo() const {
 }
 
 StatusOr<std::string> GarageDoorOpener::GetInfoJSON() const {
+  // What the inputs say, for choosing the types of the sensors.
+  int in_close = in_close_->GetState();
+  int in_open = (in_open_ != nullptr ? in_open_->GetState() : -1);
   return mgos::JSONPrintStringf(
       "{id: %d, type: %d, name: %Q, "
       "cur_state: %d, cur_state_str: %Q, "
       "move_time: %d, pulse_time_ms: %d, "
       "close_sensor_mode: %d, open_sensor_mode: %d, "
       "out_mode: %d, "
-      "sensor_swap: %B, open_stop: %B, close_stop: %B}",
+      "sensor_swap: %B, open_stop: %B, close_stop: %B, "
+      "in_close: %d, in_open: %d}",
       id(), type(), cfg_->name, (int) cur_state_, StateStr(cur_state_),
       cfg_->move_time_ms / 1000, cfg_->pulse_time_ms, cfg_->close_sensor_mode,
       cfg_->open_sensor_mode, (out_open_ != out_close_ ? cfg_->out_mode : -1),
-      cfg_->sensor_swap, cfg_->open_stop, cfg_->close_stop);
+      cfg_->sensor_swap, cfg_->open_stop, cfg_->close_stop, in_close, in_open);
 }
 
 Status GarageDoorOpener::SetConfig(const std::string &config_json,

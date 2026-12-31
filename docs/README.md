@@ -1,6 +1,6 @@
 # Documentation
 
-For version 2.20.0 and newer. How to install the firmware: [README](../README.md#installation).
+For version 2.21.0 and newer. How to install the firmware: [README](../README.md#installation).
 
 | | |
 |:--|:--|
