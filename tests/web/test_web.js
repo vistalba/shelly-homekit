@@ -106,6 +106,18 @@ const device = http.createServer((q, r) => {
       uploads.push(size);
       return r.end("Update applied");
     }
+    if (q.url == "/debug/log?follow=1") {
+      if (password && !(q.headers.authorization || "").includes(`realm="${realm}"`)) {
+        r.statusCode = 401;
+        r.setHeader("WWW-Authenticate", `Digest qop="auth", realm="${realm}", nonce="79", algorithm=SHA-256`);
+        return r.end();
+      }
+      r.setHeader("Content-Type", "text/plain");
+      r.write("App: Shelly1\r\n\r\n");
+      logs.push(r);
+      r.on("close", () => logs.splice(logs.indexOf(r), 1));
+      return;
+    }
     if (!/^\/(ota)?(\?|$)/.test(q.url)) {
       r.statusCode = 404;
       return r.end();
@@ -126,6 +138,7 @@ const site = http.createServer((q, r) => {
 });
 let dev, web;
 
+let logs = [];  // Connections that receive the log.
 let updates = [], releases = [];
 
 async function shot(p, name) {
@@ -548,7 +561,6 @@ async function until(f) {
     await wait(300);
   }
   check("nothing happens if cancelled", calls.length == 0 && p.dialogs.length == 2, [calls, p.dialogs]);
-  check("log", (await p.getAttribute("#debug_link", "href")) == `${dev}/debug/log?follow=1`);
   online = false;
   p.sockets[p.sockets.length - 1].close();
   await p.waitForSelector(".note.bad");
@@ -689,7 +701,7 @@ async function until(f) {
   more = {wifi_ap_ssid: undefined, wifi_sta_ps_mode: undefined, name: "<img src=x onerror=alert(1)>"};
   components = [];
   p = await open(`${dev}/`, true);
-  for (let id of ["devices", "homekit", "network", "security", "system"]) {
+  for (let id of ["devices", "homekit", "network", "security", "system", "log"]) {
     await p.goto(`${dev}/#${id}`);
     await p.waitForSelector(`#p-${id}`);
   }
@@ -701,6 +713,68 @@ async function until(f) {
   check("firmware can be installed in failsafe mode", !await p.isVisible("#tabs"));
   await p.context().close();
   failsafe = false;
+
+  // Log.
+  more = {wifi_conn_rssi: -50};
+  components = all();
+  p = await open(`${dev}/`, true, {viewport: {width: 1280, height: 800}});
+  await p.click("#tab_devices");
+  check("log is not read before it is needed", logs.length == 0);
+  await p.click("#nav_log");
+  const log = () => p.innerText("#log");
+  const has = async (text) => {
+    for (let i = 0; i < 60 && !(await log()).includes(text); i++) await wait(100);
+    return (await log()).includes(text);
+  };
+  const atEnd = () => p.evaluate(() => {
+    let e = document.getElementById("log");
+    return e.scrollHeight > e.clientHeight && e.scrollTop + e.clientHeight > e.scrollHeight - 5;
+  });
+  check("log starts at once", await has("App: Shelly1") && (await p.innerText("#log_status")) == "Live");
+  logs[0].write("1 mg_rpc.c:290 Shelly.GetInfoExt via WS_in 10.0.0.2:1\r\n2 a.cpp:1 par");
+  await wait(300);
+  logs[0].write("tial <b>line</b>\r\n" + Array.from({length: 100}, (x, i) => `${i} test.cpp:1 line\r\n`).join(""));
+  check("log continues", await has("2 a.cpp:1 partial <b>line</b>\n0 test.cpp:1 line") && await has("99 test.cpp:1 line"));
+  check("own requests are not shown", !(await log()).includes("GetInfoExt"));
+  check("follows", await atEnd());
+  check("can be copied", await p.isEnabled("#log_copy_btn"));
+  await shot(p, "log");
+  await p.click("label[for=log_follow]");
+  await p.evaluate(() => document.getElementById("log").scrollTop = 0);
+  logs[0].write("100 test.cpp:1 line\r\n");
+  check("continues without following", await has("100 test.cpp:1 line") && (await p.evaluate(() => document.getElementById("log").scrollTop)) == 0);
+  await wait(1500);
+  check("follow stays off", !await p.isChecked("#log_follow"));
+  await p.click("label[for=log_follow]");
+  check("follows again", await atEnd());
+  await p.click("#tab_control");
+  logs[0].write("101 while elsewhere\r\n");
+  await wait(300);
+  await p.goto(`${dev}/#log`);
+  check("continues on other pages", await has("101 while elsewhere") && logs.length == 1 && await atEnd());
+  await p.evaluate(() => {
+    let e = document.body.appendChild(document.createElement("textarea"));
+    e.id = "paste";
+  });
+  await p.click("#log_copy_btn");
+  await p.waitForSelector("text=Log copied");
+  await p.focus("#paste");
+  await p.keyboard.press("Control+V");
+  let copied = await p.inputValue("#paste");
+  check("everything is copied", copied.startsWith("App: Shelly1\n") && copied.endsWith("101 while elsewhere\n") && copied == await p.evaluate(() => logText), copied.length);
+  logs[0].destroy();
+  await p.waitForFunction(() => /trying again/.test(document.getElementById("log_status").textContent));
+  check("connects again", await has("--- Connected again ---"));
+  await until(() => logs.length);
+  logs[0].write("x".repeat(99) + "\r\n" + ("y".repeat(99) + "\r\n").repeat(6000) + "end\r\n");
+  await has("end");
+  let size = await p.evaluate(() => [logText.length, document.getElementById("log").textContent == logText]);
+  check("size is limited", size[0] > 90000 && size[0] <= 500000 && size[1], size);
+  await p.evaluate(() => uploadFW(new Blob(["PK"])));
+  await until(() => !logs.length);
+  check("not read during an update", logs.length == 0);
+  check("no errors", p.errors.length == 0, p.errors);
+  await p.context().close();
 
   // Log in.
   password = true;
@@ -715,6 +789,9 @@ async function until(f) {
   await p.reload();
   await p.waitForSelector("#tab_control");
   check("stays logged in", !await p.$("#auth_pass"));
+  await p.goto(`${dev}/#log`);
+  await p.waitForSelector("#log:has-text('App: Shelly1')");
+  check("log with a password", logs.length == 1);
   await p.goto(`${dev}/#security`);
   more = {auth_en: true};
   await p.click("#f-logout");
@@ -731,7 +808,7 @@ async function until(f) {
   for (let [width, colorScheme] of [[320, "light"], [390, "dark"], [768, "light"], [1280, "light"], [1280, "dark"]]) {
     p = await open(`${dev}/`, true, {viewport: {width, height: 800}, colorScheme});
     await p.waitForSelector(".tile");
-    for (let id of ["control", "devices", "homekit", "network", "security", "system"]) {
+    for (let id of ["control", "devices", "homekit", "network", "security", "system", "log"]) {
       await p.goto(`${dev}/#${id}`);
       await wait(100);
       await p.evaluate(() => document.querySelectorAll("details").forEach((d) => d.open = true));

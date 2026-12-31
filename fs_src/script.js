@@ -14,6 +14,7 @@ const uiRefreshInterval = 1;
 const uiIdleRefreshInterval = 5;
 const uiActiveTimeMs = 10000;
 const rpcRequestTimeoutMs = 10000;
+const maxLogSize = 500000;
 const defaultAPPass = "shelly-homekit";
 
 // Globals. What is shown depends only on these, see draw().
@@ -44,6 +45,11 @@ let revertText = "";
 let pauseAutoRefresh = false;
 let pendingGetInfo = false;
 let updateInProgress = false;
+let logText = "";
+let logStatus = "Connecting";
+let logFollow = true;  // Scroll to the end.
+let logRunning = false;
+let logCtl = null;
 let previous = null;  // Version to go back to, see findPrevious().
 let lastFwBuild = "";
 let lastComponents = [];
@@ -942,13 +948,6 @@ const pages = {
       i.uptime !== undefined ?
           info("Running for", durationStr(i.uptime), "uptime") :
           null,
-      {
-        label: "Debug log",
-        kind: "info",
-        id: "debug_log",
-        html: `<a target="_blank" id="debug_link" href="http://${
-            esc(host)}/debug/log?follow=1">Open</a>`,
-      },
       button("Restart", "Restart", "reboot"),
       button("Factory settings", "Reset", "reset", {
         cls: "bad",
@@ -960,6 +959,16 @@ const pages = {
              "" :
              groupHTML("sys", "Device", device, [], "System-Settings"));
   },
+
+  log: () => `<section><div class="head"><h3>Log</h3>
+      <span class="dim" id="log_status" role="status">${esc(logStatus)}</span>
+      </div><div class="logbar"><label for="log_follow">Follow</label>
+      <span class="sw"><input type="checkbox" id="log_follow" data-a="follow" ${
+      logFollow ? "checked" : ""}><i></i></span>
+      <button id="log_copy_btn" data-a="copyLog" ${
+      logText ? "" : "disabled"}>Copy all</button></div>
+      <pre id="log" data-keep tabindex="0" aria-label="Log"></pre>
+      <p class="pad"><small>Continues while you use the other pages. Can contain names of networks and addresses. Status requests of web interfaces are not shown.</small></p></section>`,
 };
 
 function firmwareHTML(online) {
@@ -1272,6 +1281,7 @@ const pageNames = {
   network: "Network",
   security: "Security",
   system: "System",
+  log: "Log",
 };
 
 // What needs attention: text, name of button, page, "bad" if urgent.
@@ -1390,9 +1400,11 @@ function draw() {
                     n ? `<b aria-label="needs attention">${n}</b>` : ""}</a>`;
               })
               .join("");
-      html = `<div class="set"><nav class="side" aria-label="Settings">${
-          nav}</nav><div class="page" id="p-${page}">${
-          pages[page]()}</div></div>`;
+      if (page == "log") runLog();
+      html =
+          `<div class="set ${page}"><nav class="side" aria-label="Settings">${
+              nav}</nav><div class="page" id="p-${page}">${
+              pages[page]()}</div></div>`;
     }
     if (disconnected && !updateInProgress) {
       html = `<div class="notes">${
@@ -1401,6 +1413,8 @@ function draw() {
   }
   main.className = `wrap ${page == "control" && !isSetup ? "control" : ""}`;
   setHTML(main, html);
+  if (el("log") && !el("log").hasChildNodes()) showLog();
+  if (updateInProgress && logCtl) logCtl.abort();
   let pwd = !loginNeeded && i;
   el("device_name").textContent =
       (isSetup ? `Set up ${i.model}` :
@@ -1807,6 +1821,12 @@ const actions = {
     errors = {};
     draw();
   },
+  follow: () => {
+    logFollow = el("log_follow").checked;
+    showLog();
+  },
+  copyLog: () => toast(
+      copyText(logText) ? "Log copied" : "Not possible, please mark the text"),
   check: () => {
     previous = null;
     return checkUpdate();
@@ -1940,9 +1960,6 @@ function parseAllowedHosts(s) {
 
 async function onClick(ev) {
   let e = ev.target.closest("[data-a],[data-go]");
-  // The log needs a log in, see openLog().
-  let log = ev.target.closest("#debug_link");
-  if (log && openLog()) ev.preventDefault();
   if (!e || e.disabled) return;
   if (e.dataset.go) {
     location.hash = e.dataset.go;
@@ -2248,35 +2265,104 @@ function doLogin() {
   });
 }
 
-// Browsers do not support SHA-256 digest authentication, if there is a password
-// the log is requested here.
-function openLog() {
-  if (!getVar(authInfoKey)) return false;
-  let w = window.open("", "_blank");
-  if (!w) return false;
-  let doc = w.document;
-  doc.title = "Log";
-  streamLog(w, doc.body.appendChild(doc.createElement("pre")))
-      .catch((err) => w.closed || doc.body.append(errText(err)));
-  return true;
+/* Log */
+
+// It is collected from the first visit of the page on, also while other pages
+// are shown, so that it is possible to see what an action causes.
+async function runLog() {
+  if (logRunning) return;
+  logRunning = true;
+  while (true) {
+    try {
+      await readLog();
+      setLogStatus("Connection lost, trying again");
+    } catch (err) {
+      console.log("Error reading the log", err);
+      setLogStatus(
+          updateInProgress ? "Paused during the update" :
+                             "No connection, trying again");
+    }
+    // Memory of the device is needed for the update.
+    do await sleep(3000);
+    while (updateInProgress);
+  }
 }
 
-async function streamLog(w, pre, ar) {
+async function readLog(ar) {
   const uri = "/debug/log?follow=1";
-  let resp = await fetch(
-      `http://${host}${uri}`,
-      {headers: ar ? {"Authorization": ar.httpAuth} : {}});
-  let authHdr = resp.headers.get("www-authenticate");
-  if (resp.status == 401 && !ar && authHdr) {
-    ar = getAuthResp(authHeaderToReq("GET", uri, authHdr, "00000001"));
-    if (ar) return streamLog(w, pre, ar);
+  let ctl = logCtl = new AbortController(), timer;
+  // There is a line every 8 seconds, connection is dead if not.
+  let alive = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => ctl.abort(), 30000);
+  };
+  alive();
+  try {
+    // Browsers do not support SHA-256 digest authentication, so do it here.
+    let resp = await fetch(`http://${host}${uri}`, {
+      headers: ar ? {"Authorization": ar.httpAuth} : {},
+      signal: ctl.signal,
+    });
+    let authHdr = resp.headers.get("www-authenticate");
+    if (resp.status == 401 && !ar && authHdr) {
+      ar = getAuthResp(authHeaderToReq("GET", uri, authHdr, "00000001"));
+      if (ar) return await readLog(ar);
+    }
+    if (!resp.ok) throw new Error(`${resp.status} ${resp.statusText}`);
+    setLogStatus("Live");
+    let reader = resp.body.getReader(), dec = new TextDecoder(), rest = "";
+    if (logText) addLog("\n--- Connected again ---\n");
+    for (let r; !(r = await reader.read()).done;) {
+      alive();
+      let lines = (rest + dec.decode(r.value, {stream: true})).split("\n");
+      rest = lines.pop();
+      // Requests made by this page every few seconds would hide the rest.
+      lines = lines.filter((l) => !/ Shelly\.GetInfo(Ext)? via /.test(l));
+      addLog(lines.map((l) => `${l.replace(/\r$/, "")}\n`).join(""));
+    }
+  } finally {
+    clearTimeout(timer);
   }
-  if (!resp.ok) throw new Error(`${resp.status} ${resp.statusText}`);
-  let reader = resp.body.getReader(), dec = new TextDecoder();
-  for (let r; !(r = await reader.read()).done;) {
-    if (w.closed) return reader.cancel();
-    pre.append(dec.decode(r.value, {stream: true}));
+}
+
+function setLogStatus(text) {
+  logStatus = text;
+  draw();
+}
+
+function addLog(text) {
+  if (!text) return;
+  logText += text;
+  if (logText.length > maxLogSize) {
+    logText = logText.slice(-maxLogSize * 0.8);
+    logText = logText.slice(logText.indexOf("\n") + 1);
+    if (el("log")) el("log").textContent = "";
   }
+  showLog();
+}
+
+// Only adds what is new, so that marked text remains marked.
+function showLog() {
+  let e = el("log");
+  if (!e) return;
+  let n = e.textContent.length;
+  if (n < logText.length) e.append(logText.slice(n));
+  if (logFollow) e.scrollTop = e.scrollHeight;
+  el("log_copy_btn").disabled = !logText;
+}
+
+// navigator.clipboard is only available with HTTPS.
+function copyText(text) {
+  let e = document.createElement("textarea");
+  e.value = text;
+  e.readOnly = true;
+  e.style.cssText = "position:fixed;top:0;opacity:0";
+  document.body.appendChild(e);
+  e.select();
+  e.setSelectionRange(0, text.length);
+  let ok = document.execCommand("copy");
+  e.remove();
+  return ok;
 }
 
 function onLoad() {
