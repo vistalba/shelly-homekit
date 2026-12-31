@@ -17,6 +17,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <sys/stdio.h>
 #include <unistd.h>
 
 #include "esp_attr.h"
@@ -108,8 +109,6 @@ IRAM void mgos_cd_putc(int c) {
   panic_print_char(c);
 }
 
-extern void cs_log_lock(void);
-extern void cs_log_unlock(void);
 extern FILE *cs_log_file;
 extern volatile enum cs_log_level cs_log_cur_msg_level;
 static int sdk_debug_vprintf(const char *fmt, va_list ap) {
@@ -140,11 +139,15 @@ static int sdk_debug_vprintf(const char *fmt, va_list ap) {
         break;
     }
   }
-  cs_log_lock();
+  /*
+   * Do not take cs_log_lock() here: writing to the file takes it while the file
+   * is locked, tasks that log at the same time would wait for each other forever.
+   */
+  _flockfile(f);
   cs_log_cur_msg_level = cs_level;
   int res = vfprintf(f, fmt, ap);
   cs_log_cur_msg_level = LL_NONE;
-  cs_log_unlock();
+  _funlockfile(f);
   return res;
 }
 
