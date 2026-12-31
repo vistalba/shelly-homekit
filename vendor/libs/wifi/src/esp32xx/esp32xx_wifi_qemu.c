@@ -51,6 +51,11 @@
 static esp_netif_t *s_netif = NULL;
 static esp_eth_handle_t s_eth = NULL;
 static bool s_started = false;
+/*
+ * The driver of this controller does not work properly after stop and start
+ * (packets are handled late), so it keeps running, only the IP layer is stopped.
+ */
+static bool s_eth_running = false;
 
 static void send_ev(enum mgos_wifi_event ev) {
   struct mgos_wifi_dev_event_info dei = {.ev = ev};
@@ -62,8 +67,6 @@ static void eth_ev_handler(void *arg, esp_event_base_t base, int32_t id,
                            void *data) {
   if (base == ETH_EVENT && id == ETHERNET_EVENT_CONNECTED) {
     send_ev(MGOS_WIFI_EV_STA_CONNECTED);
-  } else if (base == ETH_EVENT && id == ETHERNET_EVENT_STOP) {
-    send_ev(MGOS_WIFI_EV_STA_DISCONNECTED);
   } else if (base == IP_EVENT && id == IP_EVENT_ETH_GOT_IP) {
     send_ev(MGOS_WIFI_EV_STA_IP_ACQUIRED);
   }
@@ -128,12 +131,21 @@ bool mgos_wifi_dev_sta_setup(const struct mgos_config_wifi_sta *cfg) {
 
 bool mgos_wifi_dev_sta_connect(void) {
   if (s_eth == NULL || s_started) return false;
-  s_started = (esp_eth_start(s_eth) == ESP_OK);
+  s_started = true;
+  if (!s_eth_running) {
+    s_eth_running = s_started = (esp_eth_start(s_eth) == ESP_OK);
+  } else {
+    send_ev(MGOS_WIFI_EV_STA_CONNECTED);
+    esp_netif_dhcpc_start(s_netif);
+  }
   return s_started;
 }
 
 bool mgos_wifi_dev_sta_disconnect(void) {
-  if (s_eth != NULL && s_started) esp_eth_stop(s_eth);
+  if (s_eth != NULL && s_started) {
+    esp_netif_dhcpc_stop(s_netif);
+    send_ev(MGOS_WIFI_EV_STA_DISCONNECTED);
+  }
   s_started = false;
   return true;
 }

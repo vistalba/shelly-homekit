@@ -97,14 +97,15 @@ source('allowed site from UI',200,'POST','/rpc/Shelly.GetInfoExt',Origin='http:/
 s,r=rpc('Shelly.SetConfig',{'config':{'allowed_hosts':'http://a/"x'}}); ck('invalid allowed hosts',s!=200,(s,r))
 s,r=rpc('Shelly.SetConfig',{'config':{'debug_en':False}}); s,r=rpc('Shelly.GetInfoExt'); ck('allowed hosts not changed',r['allowed_hosts']=='a.example,*.b.example',r)
 s,r=rpc('Shelly.SetConfig',{'config':{'allowed_hosts':''}}); ck('remove allowed hosts',s==200,(s,r)); source('not allowed anymore 2',403,'POST','/rpc/Shelly.GetInfoExt',Origin='http://a.example')
-# Time server. The device connects again after each change.
+# Time server. The device connects again after each change, and saves the settings, which is slow in an emulator.
 def settle():
     ok=0
     for _ in range(60):
-        time.sleep(1)
-        try: s,r=rpc('Shelly.GetInfoExt'); ok=ok+1 if s==200 and not r['wifi_connecting'] else 0
+        time.sleep(1); t=time.time()
+        try: s,r=rpc('Shelly.GetInfoExt'); ok=ok+1 if s==200 and not r['wifi_connecting'] and time.time()-t<.5 else 0
         except requests.exceptions.RequestException: ok=0
-        if ok==4: return
+        if ok==10: return
+    ck('connected again',False)
 s,r=rpc('Shelly.GetInfoExt'); ck('time server is automatic',r['wifi_ntp']=='' and r['wifi1_ntp']=='',r)
 s,r=rpc('Shelly.SetWifiConfig',{'sta1':{'ntp_server':'a b'}}); ck('invalid time server',s!=200,(s,r))
 s,r=rpc('Shelly.SetWifiConfig',{'sta1':{'ntp_server':'ntp.example.com'}}); ck('set time server',s==200,(s,r)); settle()
