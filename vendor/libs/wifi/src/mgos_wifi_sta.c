@@ -41,6 +41,11 @@
 #define MGOS_WIFI_STA_ROAM_RSSI_HYST 5
 #endif
 
+// Same if the signal is good enough and we are only looking for the best one.
+#ifndef MGOS_WIFI_STA_BEST_RSSI_HYST
+#define MGOS_WIFI_STA_BEST_RSSI_HYST 10
+#endif
+
 #ifndef MGOS_WIFI_STA_MAX_AP_QUEUE_LEN
 #define MGOS_WIFI_STA_MAX_AP_QUEUE_LEN 10
 #endif
@@ -87,6 +92,13 @@ SLIST_HEAD(wifi_ap_list, wifi_ap_entry);
 static struct wifi_ap_list s_ap_queue, s_ap_history;
 static int64_t s_last_roam_attempt = 0;
 static bool s_roaming = false;
+static bool s_roam_weak = false;     // Because the signal is weak.
+static bool s_roam_planned = false;  // Changing to another AP, not a loss.
+// After the AP has been lost (or a power cut) we may be connected to one that
+// is not the best, for example while others restart. Look for it again later.
+static const uint16_t s_best_check_minutes[] = {5, 10, 30, 6 * 60};
+static uint8_t s_best_check_num = 0;
+static int64_t s_next_best_check = 0;
 static union {
   int8_t samples[4];
   uint32_t val;
@@ -184,6 +196,54 @@ static void mgos_wifi_sta_set_timeout(bool run_now) {
       mgos_sys_config_get_wifi_sta_connect_timeout() * 1000, run_now);
 }
 
+static int get_cfg_index(const struct mgos_config_wifi_sta *cfg) {
+  for (int i = 0; i < s_num_cfgs; i++) {
+    if (s_cfgs[i] == cfg) return i;
+  }
+  return -1;
+}
+
+static void schedule_best_check(void) {
+  s_next_best_check =
+      mgos_uptime_micros() +
+      s_best_check_minutes[s_best_check_num] * (60 * 1000000LL);
+  if (s_best_check_num < ARRAY_SIZE(s_best_check_minutes) - 1) {
+    s_best_check_num++;
+  }
+}
+
+// Is it worth to leave the current AP for this one?
+static bool is_better_ap(const struct wifi_ap_entry *ape, int cur_rssi) {
+  if (ape->rssi == 0) return false;
+  if (get_cfg_index(ape->cfg) < get_cfg_index(s_cur_entry->cfg)) {
+    // Preferred network is available again.
+    return (ape->rssi >= mgos_sys_config_get_wifi_sta_roam_rssi_thr());
+  }
+  if (memcmp(s_cur_entry->bssid, ape->bssid, sizeof(ape->bssid)) == 0) {
+    return false;
+  }
+  return (ape->rssi - (s_roam_weak ? MGOS_WIFI_STA_ROAM_RSSI_HYST
+                                   : MGOS_WIFI_STA_BEST_RSSI_HYST) >=
+          cur_rssi);
+}
+
+// The driver changes to another AP by itself if the current one asks for it.
+static bool is_driver_roaming(int wifi_ev, const void *ev_data) {
+#if CS_PLATFORM == CS_P_ESP32
+  if (wifi_ev != MGOS_WIFI_EV_STA_DISCONNECTED || ev_data == NULL ||
+      !mgos_sys_config_get_wifi_sta_11v()) {
+    return false;
+  }
+  const struct mgos_wifi_sta_disconnected_arg *ea = ev_data;
+  // WIFI_REASON_BSS_TRANSITION_DISASSOC, WIFI_REASON_ROAMING.
+  return (ea->reason == 12 || ea->reason == 207);
+#else
+  (void) wifi_ev;
+  (void) ev_data;
+  return false;
+#endif
+}
+
 static bool check_ap(const struct mgos_wifi_scan_result *e,
                      struct mgos_config_wifi_sta **sta_cfg, int *cfg_index,
                      bool check_history, struct wifi_ap_entry **hape,
@@ -197,8 +257,8 @@ static bool check_ap(const struct mgos_wifi_scan_result *e,
       }
       continue;
     }
-    // When roaming we only consider current config.
-    if (s_roaming && cfg != s_cur_entry->cfg) {
+    // When roaming we only consider current config and preferred ones.
+    if (s_roaming && i > get_cfg_index(s_cur_entry->cfg)) {
       continue;
     }
     if (!cfg->enable) continue;
@@ -257,13 +317,6 @@ static bool check_ap(const struct mgos_wifi_scan_result *e,
   }
   *reason = "ok";
   return true;
-}
-
-static int get_cfg_index(const struct mgos_config_wifi_sta *cfg) {
-  for (int i = 0; i < s_num_cfgs; i++) {
-    if (s_cfgs[i] == cfg) return i;
-  }
-  return -1;
 }
 
 static void mgos_wifi_sta_build_queue(int num_res,
@@ -418,7 +471,7 @@ void mgos_wifi_sta_scan_cb(int num_res, struct mgos_wifi_scan_result *res,
   }
   // If we found absolutely no APs for a config that is enabled,
   // insert a non-specific/wildcard entry in case it's a hidden network.
-  for (int cfg_index = 0; cfg_index < s_num_cfgs; cfg_index++) {
+  for (int cfg_index = 0; cfg_index < s_num_cfgs && !s_roaming; cfg_index++) {
     struct mgos_config_wifi_sta *cfg = s_cfgs[cfg_index];
     if (!cfg->enable) continue;
     if (seen_cfg & (1 << cfg_index)) continue;
@@ -484,21 +537,22 @@ static void mgos_wifi_sta_run(int wifi_ev, void *ev_data, bool timeout) {
   switch (s_state) {
     case WIFI_STA_IDLE:
       break;
-    case WIFI_STA_INIT:
+    case WIFI_STA_INIT: {
+      // After a loss, first look for other APs of the same network.
+      const struct mgos_config_wifi_sta *lost_cfg =
+          (s_cur_entry != NULL ? s_cur_entry->cfg : NULL);
       mgos_wifi_dev_sta_disconnect();
-      s_roaming = false;
+      s_roaming = s_roam_planned = false;
       s_cur_entry = NULL;
       mgos_wifi_sta_empty_queue();
       // See if we can pre-populate the queue with saved entries.
       // We iterate backwards to ensure correct priority of the queue.
-      // Note that with the code as it is now, we can get stuck on a lower
-      // priority config as long as quick connect entry works.
-      // Is this bad? Is it more important to quickly connect to a secondary
-      // network or hop back on primary when it becomes available? Not sure.
-      // Let's wait and see if users complain about this behavior.
+      // This can connect to a lower priority config, we go back to the primary
+      // one later, see is_better_ap().
       for (int i = s_num_cfgs - 1; i >= 0; i--) {
         struct mgos_config_wifi_sta *cfg = s_cfgs[i];
         if (!cfg->enable) continue;
+        if (lost_cfg != NULL && cfg != lost_cfg) continue;
         if (mgos_conf_str_empty(cfg->last_bssid) || cfg->last_channel == 0) {
           continue;
         }
@@ -529,6 +583,7 @@ static void mgos_wifi_sta_run(int wifi_ev, void *ev_data, bool timeout) {
       }
       mgos_wifi_sta_set_timeout(true /* run_now */);
       break;
+    }
     case WIFI_STA_SCAN:
       LOG(LL_DEBUG, ("Starting scan"));
       mgos_wifi_sta_empty_queue();
@@ -555,19 +610,16 @@ static void mgos_wifi_sta_run(int wifi_ev, void *ev_data, bool timeout) {
         s_roaming = false;
         /* If we are roaming and have no good candidate, go back. */
         int cur_rssi = mgos_wifi_sta_get_rssi();
-        bool ok = false;
-        if (ape == NULL || ape->rssi == 0) {
-          LOG(LL_INFO, ("No candidate APs"));
-        } else if (s_cur_entry != NULL && memcmp(s_cur_entry->bssid, ape->bssid,
-                                                 sizeof(ape->bssid)) == 0) {
-          LOG(LL_INFO, ("Current AP is best AP"));
-        } else if (ape->rssi - MGOS_WIFI_STA_ROAM_RSSI_HYST < cur_rssi) {
-          LOG(LL_INFO, ("Best AP is not much better (RSSI %d vs %d)", ape->rssi,
-                        cur_rssi));
-        } else {
-          ok = true;
+        // Best one of each network is first, skip those of a preferred network
+        // that are too weak.
+        while (s_cur_entry != NULL && ape != NULL &&
+               !is_better_ap(ape, cur_rssi)) {
+          SLIST_REMOVE_HEAD(&s_ap_queue, next);
+          mgos_wifi_sta_add_history_entry(ape);
+          ape = SLIST_FIRST(&s_ap_queue);
         }
-        if (!ok) {
+        if (s_cur_entry == NULL || ape == NULL) {
+          LOG(LL_INFO, ("No better AP (RSSI %d)", cur_rssi));
           mgos_wifi_sta_empty_queue();
           s_state = WIFI_STA_IP_ACQUIRED;
           mgos_wifi_sta_set_timeout(true /* run_now */);
@@ -578,6 +630,7 @@ static void mgos_wifi_sta_run(int wifi_ev, void *ev_data, bool timeout) {
         LOG(LL_INFO, ("Trying to switch to %s (RSSI %d -> %d)",
                       mgos_wifi_sta_bssid_to_str(ape->bssid, bssid_s), cur_rssi,
                       ape->rssi));
+        s_roam_planned = true;
         mgos_wifi_dev_sta_disconnect();
         /* We need to allow some time for connection to terminate. */
         s_cur_entry = NULL;
@@ -636,8 +689,11 @@ static void mgos_wifi_sta_run(int wifi_ev, void *ev_data, bool timeout) {
     case WIFI_STA_CONNECTING: {
       struct wifi_ap_entry *ape = SLIST_FIRST(&s_ap_queue);
       struct mgos_config_wifi_sta *cfg = ape->cfg;
+      // Can be reported more than once.
+      if (s_roam_planned && is_driver_roaming(wifi_ev, ev_data)) break;
       if (wifi_ev == MGOS_WIFI_EV_STA_DISCONNECTED || timeout) {
         LOG(LL_INFO, ("Connect failed"));
+        s_roam_planned = false;
         // Remove the queue entry that failed.
         SLIST_REMOVE_HEAD(&s_ap_queue, next);
         mgos_wifi_sta_add_history_entry(ape);
@@ -672,6 +728,11 @@ static void mgos_wifi_sta_run(int wifi_ev, void *ev_data, bool timeout) {
         struct wifi_ap_entry *ape = (struct wifi_ap_entry *) s_cur_entry;
         struct mgos_config_wifi_sta *cfg = ape->cfg;
         ape->num_attempts = 0;
+        if (!s_roam_planned) {
+          s_best_check_num = 0;
+          schedule_best_check();
+        }
+        s_roam_planned = false;
         mgos_wifi_sta_empty_queue();
         s_state = WIFI_STA_IP_ACQUIRED;
         int8_t cur_rssi = (int8_t) mgos_wifi_sta_get_rssi();
@@ -710,6 +771,11 @@ static void mgos_wifi_sta_run(int wifi_ev, void *ev_data, bool timeout) {
       int cur_rssi = mgos_wifi_sta_get_rssi();
       if (timeout || wifi_ev == MGOS_WIFI_EV_STA_DISCONNECTED ||
           cur_rssi == 0) {
+        if (timeout) {
+          // No address from this AP, give others a chance too.
+          mgos_conf_set_str(&s_cur_entry->cfg->last_bssid, NULL);
+          s_cur_entry->cfg->last_channel = 0;
+        }
         s_state = WIFI_STA_INIT;
         mgos_wifi_sta_set_timeout_n(1000, false /* run_now */);
         break;
@@ -718,10 +784,26 @@ static void mgos_wifi_sta_run(int wifi_ev, void *ev_data, bool timeout) {
     }
     case WIFI_STA_IP_ACQUIRED: {
       int cur_rssi = mgos_wifi_sta_get_rssi();
+      if (is_driver_roaming(wifi_ev, ev_data)) {
+        LOG(LL_INFO, ("AP asked to change to another one"));
+        struct wifi_ap_entry *ape = mgos_wifi_sta_find_history_entry(
+            s_cur_entry->bssid, s_cur_entry->cfg);
+        if (ape != NULL) {
+          // Wait for the connection as if it was ours. If it does not work
+          // that times out and we look for an AP again.
+          mgos_wifi_sta_remove_history_entry(ape);
+          mgos_wifi_sta_empty_queue();
+          SLIST_INSERT_HEAD(&s_ap_queue, ape, next);
+          s_cur_entry = NULL;
+          s_roam_planned = true;
+          s_state = WIFI_STA_CONNECTING;
+          mgos_wifi_sta_set_timeout(false /* run_now */);
+          break;
+        }
+      }
       s_cur_entry->rssi = cur_rssi;
       if (wifi_ev == MGOS_WIFI_EV_STA_DISCONNECTED || cur_rssi == 0) {
         s_state = WIFI_STA_INIT;
-        s_cur_entry = NULL;
         mgos_wifi_sta_set_timeout_n(1000, false /* run_now */);
         break;
       }
@@ -735,9 +817,14 @@ static void mgos_wifi_sta_run(int wifi_ev, void *ev_data, bool timeout) {
           sum += s_rssi_info.samples[i];
         }
         int avg_rssi = sum / (int) ARRAY_SIZE(s_rssi_info.samples);
-        if (avg_rssi < roam_rssi_thr &&
-            mgos_uptime_micros() - s_last_roam_attempt > roam_intvl * 1000000) {
+        const int64_t now = mgos_uptime_micros();
+        const bool best_check = (now >= s_next_best_check);
+        s_roam_weak = (avg_rssi < roam_rssi_thr);
+        if (best_check ||
+            ((s_roam_weak || get_cfg_index(s_cur_entry->cfg) > 0) &&
+             now - s_last_roam_attempt > roam_intvl * 1000000LL)) {
           LOG(LL_INFO, ("Avg RSSI %d, will scan for a better AP", avg_rssi));
+          if (best_check) schedule_best_check();
           s_roaming = true;
           s_state = WIFI_STA_SCAN;
           s_last_roam_attempt = mgos_uptime_micros();
@@ -900,6 +987,7 @@ bool mgos_wifi_sta_add_cfg(const struct mgos_config_wifi_sta *cfg) {
 void mgos_wifi_sta_clear_cfgs(void) {
   mgos_wifi_disconnect();
   s_cur_entry = NULL;
+  s_roaming = s_roam_planned = false;
   while (!SLIST_EMPTY(&s_ap_queue)) {
     struct wifi_ap_entry *ape = SLIST_FIRST(&s_ap_queue);
     SLIST_REMOVE_HEAD(&s_ap_queue, next);

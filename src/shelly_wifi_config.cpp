@@ -49,13 +49,14 @@ std::string WifiConfig::ToJSON() const {
       "nameserver: %Q, ntp_server: %Q}, "
       "sta1: {enable: %B, ssid: %Q, pass: %Q, ip: %Q, netmask: %Q, gw: %Q, "
       "nameserver: %Q, ntp_server: %Q}, "
-      "sta_ps_mode: %d}",
+      "sta_ps_mode: %d, sta_roam_rssi_thr: %d, "
+      "sta_11k: %d, sta_11v: %d, sta_11r: %d}",
       ap.enable, ap.ssid.c_str(), ap_pw.c_str(), sta.enable, sta.ssid.c_str(),
       sta_pw.c_str(), sta.ip.c_str(), sta.netmask.c_str(), sta.gw.c_str(),
       sta.nameserver.c_str(), sta.ntp_server.c_str(), sta1.enable,
       sta1.ssid.c_str(), sta1_pw.c_str(), sta1.ip.c_str(), sta1.netmask.c_str(),
       sta1.gw.c_str(), sta1.nameserver.c_str(), sta1.ntp_server.c_str(),
-      sta_ps_mode);
+      sta_ps_mode, sta_roam_rssi_thr, sta_11k, sta_11v, sta_11r);
 }
 
 std::string FormatMACAddr(const uint8_t *mac, bool delims) {

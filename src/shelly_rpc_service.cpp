@@ -206,6 +206,11 @@ static void AppendWifiInfoExt(std::string *res) {
       wi.sta_ntp.c_str(), wi.sta_bssid.c_str(), wi.sta_channel,
       wi.sta_auth_mode, wi.status.c_str(), wc.sta_ps_mode,
       GetMACAddr(true /* sta */, true /* delims */).c_str());
+  mgos::JSONAppendStringf(res, "wifi_roam_thr: %d, ", wc.sta_roam_rssi_thr);
+  if (wc.sta_11k != -1) {
+    mgos::JSONAppendStringf(res, "wifi_11k: %B, wifi_11v: %B, wifi_11r: %B, ",
+                            wc.sta_11k, wc.sta_11v, wc.sta_11r);
+  }
 }
 
 static void AppendOTAInfoExt(std::string *res) {
@@ -606,6 +611,7 @@ static void SetWifiConfigHandler(struct mg_rpc_request_info *ri,
   ReportRPCRequest(ri);
   WifiConfig cfg = GetWifiConfig();
   int8_t ap_enable = -1, sta_enable = -1, sta1_enable = -1;
+  int8_t sta_11k = -1, sta_11v = -1, sta_11r = -1;
   char *ap_ssid = nullptr, *ap_pass = nullptr;
   char *sta_ssid = nullptr, *sta_pass = nullptr, *sta_ip = nullptr;
   char *sta_netmask = nullptr, *sta_gw = nullptr, *sta_nameserver = nullptr;
@@ -616,7 +622,8 @@ static void SetWifiConfigHandler(struct mg_rpc_request_info *ri,
              &sta_enable, &sta_ssid, &sta_pass, &sta_ip, &sta_netmask, &sta_gw,
              &sta_nameserver, &sta_ntp, &sta1_enable, &sta1_ssid, &sta1_pass,
              &sta1_ip, &sta1_netmask, &sta1_gw, &sta1_nameserver, &sta1_ntp,
-             &cfg.sta_ps_mode);
+             &cfg.sta_ps_mode, &cfg.sta_roam_rssi_thr, &sta_11k, &sta_11v,
+             &sta_11r);
   mgos::ScopedCPtr o1(ap_ssid), o2(ap_pass);
   mgos::ScopedCPtr o3(sta_ssid), o4(sta_pass), o5(sta_ip);
   mgos::ScopedCPtr o6(sta_netmask), o7(sta_gw), o8(sta_nameserver);
@@ -652,6 +659,11 @@ static void SetWifiConfigHandler(struct mg_rpc_request_info *ri,
   if (sta1_gw != nullptr) cfg.sta1.gw = sta1_gw;
   if (sta1_nameserver != nullptr) cfg.sta1.nameserver = sta1_nameserver;
   if (sta1_ntp != nullptr) cfg.sta1.ntp_server = sta1_ntp;
+
+  // Ignored if this device does not support it.
+  if (sta_11k != -1 && cfg.sta_11k != -1) cfg.sta_11k = sta_11k;
+  if (sta_11v != -1 && cfg.sta_11v != -1) cfg.sta_11v = sta_11v;
+  if (sta_11r != -1 && cfg.sta_11r != -1) cfg.sta_11r = sta_11r;
 
   Status st = SetWifiConfig(cfg);
   SendStatusResp(ri, st);
@@ -692,7 +704,8 @@ bool RPCServiceInit(HAPAccessoryServerRef *server,
                         "sta1: {enable: %B, ssid: %Q, pass: %Q, "
                         "ip: %Q, netmask: %Q, gw: %Q, nameserver: %Q, "
                         "ntp_server: %Q}, "
-                        "sta_ps_mode: %d}"),
+                        "sta_ps_mode: %d, sta_roam_rssi_thr: %d, "
+                        "sta_11k: %B, sta_11v: %B, sta_11r: %B}"),
                        SetWifiConfigHandler, nullptr);
   }
   mg_rpc_add_handler(c, "Shelly.GetDebugInfo", "", GetDebugInfoHandler,

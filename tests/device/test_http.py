@@ -144,7 +144,13 @@ def rpc_auth(pw):
     except Exception: return r.status_code,r.text
     return (j['error']['code'],j['error']['message']) if 'error' in j else (200,j['result'])
 r=requests.post(f'{B}/rpc/Shelly.GetInfoExt',auth=good,timeout=20); ck('wait after a wrong password',r.status_code==429 and 0<int(r.headers['Retry-After'])<=3,(r.status_code,r.headers))
-s,r=rpc_auth('pw'); ck('wait after a wrong password, RPC',s==429 and 0<json.loads(r)['wait']<=3,(s,r))
+
+for _ in range(5):
+    # An emulator can be too slow for this: only counts if the 3 s were not over.
+    rpc('Shelly.GetInfoExt',auth=HTTPDigestAuth('admin','bad')); t=time.time()
+    s,r=rpc_auth('pw'); t=time.time()-t; print(f'took {t:.2f} s')
+    if s==429 or t<3: break
+ck('wait after a wrong password, RPC',s==429 and 0<json.loads(r)['wait']<=3,(s,r,t))
 s,r=rpc('Shelly.GetInfoExt'); ck('no password is not an attempt',s==401,(s,r))
 time.sleep(3.2); s,r=rpc_auth('pw'); ck('accepted after waiting',s==200,(s,r))
 for i in range(5):

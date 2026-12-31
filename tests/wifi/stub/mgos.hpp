@@ -10,7 +10,8 @@
 #define LOG(l, x)
 #define CS_P_ESP8266 1
 #define CS_P_ESP32 2
-#define CS_PLATFORM CS_P_ESP8266
+#define CS_PLATFORM CS_P_ESP32
+#define CS_STRINGIFY_MACRO(x) #x
 
 struct mgos_config_wifi_ap {
   bool enable, keep_enabled;
@@ -23,7 +24,8 @@ struct mgos_config_wifi_sta {
 struct mgos_config_wifi {
   mgos_config_wifi_ap ap;
   mgos_config_wifi_sta sta, sta1;
-  int sta_ps_mode;
+  int sta_ps_mode, sta_roam_rssi_thr;
+  bool sta_11k, sta_11v, sta_11r;
 };
 extern struct mgos_config {
   mgos_config_wifi wifi;
@@ -50,14 +52,15 @@ GET(const char *, wifi_ap_ssid, mgos_sys_config.wifi.ap.ssid)
 GET(const char *, wifi_ap_pass, mgos_sys_config.wifi.ap.pass)
 GET(const char *, wifi_ap_ip, "192.168.33.1")
 GET(const char *, sntp_server, mgos_sys_config.sntp_server)
-GET(const char *, default_sntp_server, "time.google.com")
+GET(const char *, default_sntp_server, "pool.ntp.org")
 GET(bool, sntp_use_dhcp_ntp_server, mgos_sys_config.sntp_dhcp)
 GET(int, wifi_sta_ps_mode, mgos_sys_config.wifi.sta_ps_mode)
 GET(int, wifi_sta_connect_timeout, 15)
+GET(int, wifi_sta_roam_rssi_thr, mgos_sys_config.wifi.sta_roam_rssi_thr)
+GET(bool, wifi_sta_11k, mgos_sys_config.wifi.sta_11k)
+GET(bool, wifi_sta_11v, mgos_sys_config.wifi.sta_11v)
+GET(bool, wifi_sta_11r, mgos_sys_config.wifi.sta_11r)
 GET(int, shelly_wifi_ap_timeout, AP_TIMEOUT)
-static inline void mgos_sys_config_set_wifi_sta_ps_mode(int m) {
-  mgos_sys_config.wifi.sta_ps_mode = m;
-}
 static inline void mgos_sys_config_set_sntp_server(const char *s) {
   mgos_sys_config.sntp_server = s;
 }
@@ -118,8 +121,8 @@ static inline bool mgos_net_get_ip_info(int, int, mgos_net_ip_info *) {
 }
 static inline void mgos_net_ip_to_str(const sockaddr_in *, char *) {
 }
-enum { STATION_IF, SOFTAP_IF };
-static inline void wifi_get_macaddr(int, uint8_t *) {
+enum { ESP_MAC_WIFI_STA, ESP_MAC_WIFI_SOFTAP };
+static inline void esp_read_mac(uint8_t *, int) {
 }
 enum { MGOS_TIMER_REPEAT = 1, MGOS_TIMER_RUN_NOW = 2 };
 struct mg_rpc_request_info;

@@ -411,6 +411,9 @@ bool mgos_wifi_dev_sta_setup(const struct mgos_config_wifi_sta *cfg) {
     stacfg->bssid_set = true;
   }
   stacfg->channel = cfg->channel;
+  stacfg->rm_enabled = mgos_sys_config_get_wifi_sta_11k();
+  stacfg->btm_enabled = mgos_sys_config_get_wifi_sta_11v();
+  stacfg->ft_enabled = mgos_sys_config_get_wifi_sta_11r();
 
   if (mgos_conf_str_empty(cfg->user) /* Not using EAP */ &&
       !mgos_conf_str_empty(cfg->pass)) {

@@ -28,7 +28,7 @@ void mgos_sntp_set_server(const char *s) {
   s_ntp = s;
 }
 const char *mgos_sntp_get_server() {
-  return s_ntp.empty() ? "time.google.com" : s_ntp.c_str();
+  return s_ntp.empty() ? "pool.ntp.org" : s_ntp.c_str();
 }
 
 double mgos_uptime() {
@@ -48,6 +48,7 @@ void mgos_config_wifi_sta_set_defaults(mgos_config_wifi_sta *c) {
 void mgos_config_wifi_set_defaults(mgos_config_wifi *c) {
   *c = {};
   mgos_config_wifi_ap_set_defaults(&c->ap);
+  c->sta_roam_rssi_thr = -80;
 }
 void mgos_config_wifi_copy(const mgos_config_wifi *from, mgos_config_wifi *to) {
   *to = *from;
@@ -135,7 +136,7 @@ static void Boot() {
 }
 static void Factory() {
   mgos_config_wifi_set_defaults(&mgos_sys_config.wifi);
-  mgos_sys_config.sntp_server = "time.google.com";
+  mgos_sys_config.sntp_server = "pool.ntp.org";
   mgos_sys_config.sntp_dhcp = true;
   s_network = true;
   Boot();
@@ -382,7 +383,7 @@ int main() {
   Boot();
   Pass(10);
   CHECK(s_connected && s_ssid == "garden" && s_ntp.empty());
-  CHECK(GetWifiInfo().sta_ntp == "time.google.com");
+  CHECK(GetWifiInfo().sta_ntp == "pool.ntp.org");
   {
     WifiConfig c = GetWifiConfig();
     c.sta1.ntp_server = "ntp.example.com";
@@ -391,6 +392,36 @@ int main() {
   Pass(10);
   CHECK(s_connected && s_ntp == "ntp.example.com");
   s_reachable = "home";
+
+  printf("Roaming\n");
+  Factory();
+  Pass(10);
+  CHECK(Home());
+  Pass(200);
+  {
+    WifiConfig c = GetWifiConfig();
+    CHECK(c.sta_roam_rssi_thr == -80 && c.sta_11k == 0 && c.sta_11v == 0 && c.sta_11r == 0);
+    c.sta_roam_rssi_thr = -40;
+    CHECK(!SetWifiConfig(c).ok());
+    c.sta_roam_rssi_thr = -70;
+    CHECK(SetWifiConfig(c).ok());
+    CHECK(s_connected && mgos_sys_config.wifi.sta_roam_rssi_thr == -70);  // At once.
+    Pass(5);
+    CHECK(s_connected && GetWifiConfig().sta_roam_rssi_thr == -70);
+    c.sta_11v = 1;
+    CHECK(SetWifiConfig(c).ok());
+    Pass(10);
+    CHECK(s_connected && mgos_sys_config.wifi.sta_11v && !mgos_sys_config.wifi.sta_11k);
+    CHECK(mgos_sys_config.wifi.sta_roam_rssi_thr == -70);
+    c.sta.ssid = "other";
+    c.sta_11r = 1;
+    CHECK(SetWifiConfig(c).ok());
+    Pass(60);
+    CHECK(s_connected && !mgos_sys_config.wifi.sta_11r && mgos_sys_config.wifi.sta_11v);  // Reverted.
+  }
+  Boot();
+  Pass(10);
+  CHECK(GetWifiConfig().sta_roam_rssi_thr == -70 && GetWifiConfig().sta_11v == 1 && GetWifiConfig().sta_11r == 0);
 
   printf("Time server of an older version is used for both networks\n");
   Factory();
@@ -402,7 +433,7 @@ int main() {
   CHECK(s_connected && s_ntp == "ntp.example.com");
   CHECK(GetWifiConfig().sta.ntp_server == "ntp.example.com");
   CHECK(GetWifiConfig().sta1.ntp_server == "ntp.example.com");
-  CHECK(!strcmp(mgos_sys_config.sntp_server, "time.google.com") && mgos_sys_config.sntp_dhcp);
+  CHECK(!strcmp(mgos_sys_config.sntp_server, "pool.ntp.org") && mgos_sys_config.sntp_dhcp);
   {
     WifiConfig c = GetWifiConfig();
     c.sta.ntp_server = "";

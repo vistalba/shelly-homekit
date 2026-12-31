@@ -762,7 +762,8 @@ const ipField = (key, label, placeholder) => text(`g.${key}`, label, {
   placeholder: placeholder || "",
 });
 
-const defaultNTP = "time.google.com";
+// If neither the user nor the router says something else.
+const defaultDNS = "9.9.9.9", defaultNTP = "pool.ntp.org";
 
 // Settings of one of the two networks.
 function networkHTML(n, title, hint, help) {
@@ -789,18 +790,42 @@ function networkHTML(n, title, hint, help) {
                 []),
         ipField(
             `${n}_nameserver`, "DNS server",
-            fixed ? "None" : "From the router"),
+            fixed ? defaultDNS : `From the router or ${defaultDNS}`),
         text(`g.${n}_ntp`, "Time server", {
           placeholder: fixed ? defaultNTP : `From the router or ${defaultNTP}`,
           check: (v) => /^[A-Za-z0-9.-]{0,64}$/.test(v) ?
               "" :
               "Please enter a name or an IP address.",
-          hint: fixed && !val(`g.${n}_nameserver`) ?
-              "Needs an IP address here, names only work with a DNS server." :
-              "",
         }),
       ],
       help);
+}
+
+function roamingHTML() {
+  let level = (n) => [n, `${n} dBm${n == -80 ? " (default)" : ""}`];
+  let std = lastInfo.wifi_11k !== undefined;
+  return groupHTML(
+      "roam", "Roaming",
+      [
+        select(
+            "g.wifi_roam_thr", "Look for a better access point below",
+            [-60, -65, -70, -75, -80, -85].map(level),
+            "Every 10 minutes while the signal is weaker than that. Only matters with more than one access point.")
+      ],
+      std ?
+          [
+            toggle(
+                "g.wifi_11k", "802.11k",
+                "Tells the access point which others the device can receive."),
+            toggle(
+                "g.wifi_11v", "802.11v",
+                "The access point can ask the device to change to another one."),
+            toggle(
+                "g.wifi_11r", "802.11r",
+                "Faster change, only used together with 802.11v. Turn it off if the device does not connect."),
+          ] :
+          [],
+      "network#roaming");
 }
 
 // Numbers of enum mgos_wifi_auth_mode.
@@ -907,8 +932,7 @@ const pages = {
                                     null,
                  detail("IP address", "wifi_conn_ip"),
                  detail("Gateway", "wifi_conn_gw", i.wifi_conn_gw || "None"),
-                 detail(
-                     "DNS server", "wifi_conn_dns", i.wifi_conn_dns || "None"),
+                 detail("DNS server", "wifi_conn_dns"),
                  detail("Time server", "wifi_conn_ntp"),
                ],
                [
@@ -925,6 +949,7 @@ const pages = {
         networkHTML("wifi", "Network 1", "", "network#network-1-and-2") +
         networkHTML(
                "wifi1", "Network 2", "Used if network 1 is not available.") +
+        (i.wifi_roam_thr === undefined ? "" : roamingHTML()) +
         groupHTML(
                "ap", "Hotspot",
                [
@@ -1194,6 +1219,9 @@ async function restoreDevices(d) {
 
 function restoreWifi(w) {
   let data = {ap: {enable: !!w.ap.enable}, sta_ps_mode: w.sta_ps_mode};
+  for (let n of ["roam_rssi_thr", "11k", "11v", "11r"]) {
+    if (w[`sta_${n}`] !== undefined) data[`sta_${n}`] = w[`sta_${n}`];
+  }
   for (let [n, sec] of [["wifi", "sta"], ["wifi1", "sta1"]]) {
     let {has_pass, ...net} = w[sec], pass = restore[`${n}_pass`];
     delete net.pass;
@@ -1301,7 +1329,7 @@ function backupHTML() {
       "network", "Network",
       `WiFi “${w.sta.ssid}”${
           w.sta1.ssid ? ` and “${w.sta1.ssid}”` :
-                        ""}, hotspot, DNS and time servers.${
+                        ""}, hotspot, DNS and time servers, roaming.${
           ip.length ? ` Fixed IP address ${
                           ip.join(", ")}: only if no other device uses it.` :
                       ""}`);
@@ -2092,6 +2120,12 @@ function wifiConfig(isSetup) {
     ap: {enable: !!v("wifi_ap_en")},
     sta_ps_mode: Number(v("wifi_sta_ps_mode")),
   };
+  if (lastInfo.wifi_roam_thr !== undefined) {
+    data.sta_roam_rssi_thr = Number(v("wifi_roam_thr"));
+  }
+  if (lastInfo.wifi_11k !== undefined) {
+    for (let n of ["11k", "11v", "11r"]) data[`sta_${n}`] = !!v(`wifi_${n}`);
+  }
   for (let [n, sec] of [["wifi", "sta"], ["wifi1", "sta1"]]) {
     let fixed = v(`${n}_ip_en`), d = {
       enable: !!v(`${n}_en`),
@@ -2167,7 +2201,7 @@ async function save() {
                        }));
   let has = (re) => Object.keys(edits).some((key) => re.test(key));
   let isWifi = isSetup || has(/^g\.wifi/), wifi = wifiConfig(isSetup);
-  let moves = has(/^g\.wifi1?_(?!ap_)/), cfg = {}, done = "Saved";
+  let moves = has(/^g\.wifi1?_(?!ap_|roam)/), cfg = {}, done = "Saved";
   if ("g.name" in edits) cfg.name = val("g.name");
   if ("g.sys_mode" in edits) cfg.sys_mode = Number(val("g.sys_mode"));
   if (reboot) cfg.hap_max_sessions = Number(val("g.hap_max_sessions"));

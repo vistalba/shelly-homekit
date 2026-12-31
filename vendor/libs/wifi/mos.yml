@@ -106,6 +106,9 @@ conds:
         - ["wifi.sta_ps_mode", "i", 0, {title: "Power save mode for station: 0 - none, 1 - min, 2 - max."}]
         - ["wifi.sta.protocol", "s", "BGN", {title: "802.11 Wi-Fi Protocol for STA Mode, defaults to BGN, can be any combination of BGNLR. Note LR only works between 2 ESP32 devices."}]
         - ["wifi.sta.listen_interval_ms", "i", 0, {title: "DTIM Listen Interval (ms)"}]
+        - ["wifi.sta_11k", "b", false, {title: "802.11k: measurements for the AP"}]
+        - ["wifi.sta_11v", "b", false, {title: "802.11v: AP can ask to change to another one"}]
+        - ["wifi.sta_11r", "b", false, {title: "802.11r: fast transition to another AP"}]
       cdefs:
         MGOS_WIFI_ENABLE_AP_STA: 1
       build_vars:
@@ -116,6 +119,8 @@ conds:
           ${build_vars.ESP_IDF_SDKCONFIG_OPTS}
           CONFIG_LWIP_DHCP_GET_NTP_SRV=y
           CONFIG_ESP_WIFI_ENABLED=y
+          CONFIG_ESP_WIFI_11KV_SUPPORT=y
+          CONFIG_ESP_WIFI_11R_SUPPORT=y
           CONFIG_ESP_WIFI_SW_COEXIST_ENABLE=n
           CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=4
           CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=16
@@ -145,6 +150,9 @@ conds:
         - ["wifi.sta_ps_mode", "i", 0, {title: "Power save mode for station: 0 - none, 1 - min, 2 - max."}]
         - ["wifi.sta.protocol", "s", "BGN", {title: "802.11 Wi-Fi Protocol for STA Mode, defaults to BGN, can be any combination of BGNLR. Note LR only works between 2 ESP32 devices."}]
         - ["wifi.sta.listen_interval_ms", "i", 0, {title: "DTIM Listen Interval (ms)"}]
+        - ["wifi.sta_11k", "b", false, {title: "802.11k: measurements for the AP"}]
+        - ["wifi.sta_11v", "b", false, {title: "802.11v: AP can ask to change to another one"}]
+        - ["wifi.sta_11r", "b", false, {title: "802.11r: fast transition to another AP"}]
       cdefs:
         MGOS_WIFI_ENABLE_AP_STA: 1
       build_vars:
@@ -155,6 +163,8 @@ conds:
           ${build_vars.ESP_IDF_SDKCONFIG_OPTS}
           CONFIG_LWIP_DHCP_GET_NTP_SRV=y
           CONFIG_ESP_WIFI_ENABLED=y
+          CONFIG_ESP_WIFI_11KV_SUPPORT=y
+          CONFIG_ESP_WIFI_11R_SUPPORT=y
           CONFIG_ESP_WIFI_SW_COEXIST_ENABLE=n
           CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=4
           CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=16

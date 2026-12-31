@@ -69,6 +69,7 @@ class WifiConfigManager {
   void SetState(State state);
   void WifiEvent(int ev, void *ev_data);
   void UpdateNTPServer();
+  static bool CommonToSys(const WifiConfig &cfg, struct mgos_config_wifi &scfg);
 
   State state_ = State::kIdle;
   double last_change_ = 0;
@@ -135,6 +136,12 @@ WifiConfigManager::WifiConfigManager()
   STAConfigFromSys(mgos_sys_config.wifi.sta, cur_.sta);
   STAConfigFromSys(mgos_sys_config.wifi.sta1, cur_.sta1);
   cur_.sta_ps_mode = mgos_sys_config_get_wifi_sta_ps_mode();
+  cur_.sta_roam_rssi_thr = mgos_sys_config_get_wifi_sta_roam_rssi_thr();
+#if CS_PLATFORM == CS_P_ESP32
+  cur_.sta_11k = mgos_sys_config_get_wifi_sta_11k();
+  cur_.sta_11v = mgos_sys_config_get_wifi_sta_11v();
+  cur_.sta_11r = mgos_sys_config_get_wifi_sta_11r();
+#endif
   mgos_event_add_group_handler(
       MGOS_WIFI_EV_BASE,
       [](int ev, void *ev_data, void *arg) {
@@ -170,18 +177,27 @@ Status WifiConfigManager::SetConfig(const WifiConfig &cfg) {
   if (cfg.sta_ps_mode < 0 || cfg.sta_ps_mode > 2) {
     return mgos::Errorf(STATUS_INVALID_ARGUMENT, "Invalid %s", "sta_ps_mode");
   }
+  if (cfg.sta_roam_rssi_thr < -90 || cfg.sta_roam_rssi_thr > -50) {
+    return mgos::Errorf(STATUS_INVALID_ARGUMENT, "Invalid %s",
+                        "sta_roam_rssi_thr");
+  }
   bool sta_config_changed =
       (!(cfg.sta == cur_.sta) || !(cfg.sta1 == cur_.sta1) ||
-       (cfg.sta_ps_mode != mgos_sys_config_get_wifi_sta_ps_mode()));
+       cfg.sta_ps_mode != cur_.sta_ps_mode || cfg.sta_11k != cur_.sta_11k ||
+       cfg.sta_11v != cur_.sta_11v || cfg.sta_11r != cur_.sta_11r);
   ap_config_changed_ = !(cfg.ap == cur_.ap);
   LOG(LL_INFO, ("New config: %s %d %d", cfg.ToJSON().c_str(),
                 sta_config_changed, ap_config_changed_));
+  if (cfg.sta_roam_rssi_thr != cur_.sta_roam_rssi_thr) {
+    // Used from now on, no need to connect again.
+    cur_.sta_roam_rssi_thr = cfg.sta_roam_rssi_thr;
+    CommonToSys(cur_, mgos_sys_config.wifi);
+    SaveConfig();
+  }
   if (!sta_config_changed && !ap_config_changed_) return Status::OK();
   new_ = cfg;
   connect_failed_ = false;
   if (sta_config_changed) {
-    mgos_sys_config_set_wifi_sta_ps_mode(new_.sta_ps_mode);
-    LOG(LL_INFO, ("Setting ps mode to %d", new_.sta_ps_mode));
     act_ = &new_;
     SetState(State::kDisconnect);
   }
@@ -266,6 +282,9 @@ WifiInfo WifiConfigManager::GetInfo() {
       info.sta_netmask = IPToStr(ip_info.netmask);
       info.sta_gw = IPToStr(ip_info.gw);
       info.sta_dns = IPToStr(ip_info.dns);
+      if (info.sta_dns.empty()) {
+        info.sta_dns = CS_STRINGIFY_MACRO(MGOS_DEFAULT_NAMESERVER);
+      }
     }
     info.sta_ntp = ns(mgos_sntp_get_server());
     struct mgos_wifi_scan_result ap;
@@ -319,6 +338,7 @@ void WifiConfigManager::Process() {
     case State::kConnect: {
       bool enabled = false;
       mgos_wifi_sta_clear_cfgs();
+      CommonToSys(*act_, mgos_sys_config.wifi);
       if (act_->sta.enable) {
         mgos_config_wifi_sta cfg;
         mgos_config_wifi_sta_set_defaults(&cfg);
@@ -369,11 +389,14 @@ void WifiConfigManager::Process() {
         SetState(State::kConnected);
         break;
       }
-      if (mgos_uptime() - last_change_ >
-          mgos_sys_config_get_wifi_sta_connect_timeout() * 2) {
+      // Settings that worked before get more time: starting over forgets which
+      // access points do not work.
+      const int timeout = mgos_sys_config_get_wifi_sta_connect_timeout() *
+                          (act_ == &new_ ? 2 : 20);
+      if (mgos_uptime() - last_change_ > timeout) {
         LOG(LL_ERROR, ("Connection failed"));
-        connect_failed_ = true;
         if (act_ == &new_) {
+          connect_failed_ = true;
           LOG(LL_INFO,
               ("Reverting to previous config: %s", cur_.ToJSON().c_str()));
           act_ = &cur_;
@@ -465,6 +488,24 @@ bool WifiConfigManager::STAConfigToSys(const WifiSTAConfig &cfg,
   return changed;
 }
 
+// Settings for both networks.
+// static
+bool WifiConfigManager::CommonToSys(const WifiConfig &cfg,
+                                    struct mgos_config_wifi &scfg) {
+  bool changed = (scfg.sta_ps_mode != cfg.sta_ps_mode ||
+                  scfg.sta_roam_rssi_thr != cfg.sta_roam_rssi_thr);
+  scfg.sta_ps_mode = cfg.sta_ps_mode;
+  scfg.sta_roam_rssi_thr = cfg.sta_roam_rssi_thr;
+#if CS_PLATFORM == CS_P_ESP32
+  changed |= (scfg.sta_11k != cfg.sta_11k || scfg.sta_11v != cfg.sta_11v ||
+              scfg.sta_11r != cfg.sta_11r);
+  scfg.sta_11k = cfg.sta_11k;
+  scfg.sta_11v = cfg.sta_11v;
+  scfg.sta_11r = cfg.sta_11r;
+#endif
+  return changed;
+}
+
 // static
 Status WifiConfigManager::ValidateSTAConfig(const WifiSTAConfig &cfg) {
   struct mgos_config_wifi_sta scfg;
@@ -487,10 +528,7 @@ void WifiConfigManager::SaveConfig() {
   changed |= APConfigToSys(cur_.ap, wcfg.ap);
   changed |= STAConfigToSys(cur_.sta, wcfg.sta);
   changed |= STAConfigToSys(cur_.sta1, wcfg.sta1);
-  if (wcfg.sta_ps_mode != cur_.sta_ps_mode) {
-    wcfg.sta_ps_mode = cur_.sta_ps_mode;
-    changed = true;
-  }
+  changed |= CommonToSys(cur_, wcfg);
   if (changed) {
     mgos_config_wifi_copy(&wcfg, &mgos_sys_config.wifi);
     mgos_sys_config_save(&mgos_sys_config, false /* try_once */,

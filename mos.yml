@@ -29,6 +29,7 @@ config_schema:
   - ["rpc.auth_algo", 1]  # SHA-256
   - ["rpc.auth_domain", ""]
   - ["sntp.enable", true]
+  - ["sntp.server", "pool.ntp.org"]
 
   - ["shelly.name", "s", "", {title: "User-facing device name"}]  # Note: will be overridden by cfg 2 -> 3 migration.
   - ["shelly.mode", "i", 0, {title: "System mode: 0 - default, 1 - roller shutter (if supported), 2 - garage door opener (if supported), 3 - RGB (if supported), 4 - RGBW (if supported), 5 - RGB+W (if supported), 6 - CCT (if supported), 7 - White Mode (if supported)"}]

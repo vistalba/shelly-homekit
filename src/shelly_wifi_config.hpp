@@ -49,6 +49,11 @@ struct WifiConfig {
   WifiSTAConfig sta;
   WifiSTAConfig sta1;
   int sta_ps_mode = 0;
+  int sta_roam_rssi_thr = -80;  // Weaker signal: look for a better AP.
+  // -1: not supported by this device.
+  int8_t sta_11k = -1;
+  int8_t sta_11v = -1;
+  int8_t sta_11r = -1;
 
   std::string ToJSON() const;
 };
@@ -73,7 +78,7 @@ struct WifiInfo {
   std::string sta_ip;
   std::string sta_netmask;
   std::string sta_gw;
-  std::string sta_dns;  // Empty if there is none.
+  std::string sta_dns;
   std::string sta_ntp;
   std::string sta_ssid;
   std::string sta_bssid;

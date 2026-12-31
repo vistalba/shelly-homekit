@@ -180,8 +180,8 @@ async function makeDocs(open) {
     wc_avail: true, gdo_avail: true, model: "ShellyPlus2PM", stock_fw_model: "SNSW-102P16EU", hap_running: true, hap_paired: true,
     hap_ip_conns_active: 2, hap_ip_conns_max: 5, hap_ip_conns_limit: 12, hap_ip_conns_pending: 0, sys_temp: 47, wifi_en: true,
     wifi_ssid: "Home", wifi_conn_ssid: "Home", wifi_pass: "***", wifi1_ssid: "", wifi_conn_rssi: -58, wifi_conn_ip: "192.168.1.20",
-    wifi_conn_gw: "192.168.1.1", wifi_conn_netmask: "255.255.255.0", wifi_conn_dns: "192.168.1.1", wifi_conn_ntp: "time.google.com",
-    wifi_conn_auth: 7, wifi_conn_channel: 6, wifi_conn_bssid: "02:11:22:33:44:55", wifi_ntp: "", wifi1_ntp: "",
+    wifi_conn_gw: "192.168.1.1", wifi_conn_netmask: "255.255.255.0", wifi_conn_dns: "192.168.1.1", wifi_conn_ntp: "pool.ntp.org",
+    wifi_conn_auth: 7, wifi_conn_channel: 6, wifi_conn_bssid: "02:11:22:33:44:55", wifi_ntp: "", wifi1_ntp: "", wifi_roam_thr: -80, wifi_11k: false, wifi_11v: false, wifi_11r: false,
     wifi_status: "Connected", wifi_ap_en: false, wifi_ap_ssid: "kitchen", wifi_ap_pass: "***", mac_address: "A1B2C3D4E5F6",
     allowed_hosts: "", time: 1798790400, device_id: "shelly-plus2pm-A1B2C3", fw_prev: "2.21.0",
     resets: {reason: "crash", crash: 1, watchdog: 0, brownout: 0, report: true}, hap_max_sessions: 5,
@@ -206,7 +206,8 @@ async function makeDocs(open) {
     ["homekit", "homekit", [], 0],
     ["wifi", "network", [], 0],
     ["network", "network", [], 1, {wifi_ip: "192.168.1.20", wifi_netmask: "255.255.255.0", wifi_gw: "192.168.1.1", wifi_nameserver: "192.168.1.1", wifi_ntp: "192.168.1.1"}],
-    ["hotspot", "network", [], 3],
+    ["roaming", "network", [], 3],
+    ["hotspot", "network", [], 4],
     ["password", "security", [], 0],
     ["allowed-hosts", "security", [], 1],
     ["firmware", "system", [], 0],
@@ -607,12 +608,12 @@ HAP connection stats: 0/2/5
   await p.waitForSelector("[data-k='g.wifi1_pass']");
   for (let s of await p.$$("#p-network summary")) await s.click();
   const holder = (k) => p.getAttribute(`[data-k='g.${k}']`, "placeholder");
-  check("servers from DHCP", await holder("wifi_nameserver") == "From the router" && (await holder("wifi_ntp")).includes("time.google.com"));
+  check("servers from DHCP", (await holder("wifi_nameserver")).includes("or 9.9.9.9") && (await holder("wifi_ntp")).includes("pool.ntp.org"));
   await p.fill("[data-k='g.wifi1_pass']", "password2");
   await p.evaluate(() => document.querySelector("[data-k='g.wifi_ip_en']").click());
   await p.fill("[data-k='g.wifi_ip']", "192.168.1.5");
-  check("servers with a fixed address", await holder("wifi_nameserver") == "None" && await holder("wifi_ntp") == "time.google.com");
-  check("other network is not affected", await holder("wifi1_nameserver") == "From the router");
+  check("servers with a fixed address", await holder("wifi_nameserver") == "9.9.9.9" && await holder("wifi_ntp") == "pool.ntp.org");
+  check("other network is not affected", (await holder("wifi1_nameserver")).includes("From the router"));
   await p.fill("[data-k='g.wifi1_ntp']", "bad server");
   await p.click("#save_btn");
   check("addresses are checked", await p.isVisible(".err") && sent.length == 0);
@@ -658,11 +659,24 @@ HAP connection stats: 0/2/5
   check("passwords have to be the same", await p.isVisible(".err") && calls.length == 0);
   await p.fill("[data-k='g.pass_new2']", "secret88");
   await call("password", () => p.click("#save_btn"), [["Shelly.SetAuth", {user: "admin", realm, ha1: sha256(`admin:${realm}:secret88`)}]]);
-  Object.assign(more, {time: 1700000000, wifi_conn_auth: 7, wifi_conn_gw: "192.168.1.1", wifi_conn_dns: "", wifi_conn_ntp: "time.google.com"});
+  Object.assign(more, {time: 1700000000, wifi_conn_auth: 7, wifi_conn_gw: "192.168.1.1", wifi_conn_dns: "9.9.9.9", wifi_conn_ntp: "pool.ntp.org"});
   await p.goto(`${dev}/#network`);
   await p.waitForFunction(() => /WPA2\/WPA3/.test((document.querySelector("#wifi_conn_auth") || {}).textContent));
-  check("details of the connection", await p.textContent("#wifi_conn_dns") == "None" && await p.textContent("#wifi_conn_ntp") == "time.google.com");
+  check("details of the connection", await p.textContent("#wifi_conn_dns") == "9.9.9.9" && await p.textContent("#wifi_conn_ntp") == "pool.ntp.org");
+  check("no roaming settings if the device has none", !await p.$("[data-k='g.wifi_roam_thr']"));
+  more.wifi_roam_thr = -80;
+  await p.waitForSelector("[data-k='g.wifi_roam_thr']");
+  check("802.11k/v/r is only shown if supported", !await p.$("[data-k='g.wifi_11k']"));
+  Object.assign(more, {wifi_11k: false, wifi_11v: false, wifi_11r: false});
+  await p.waitForSelector("[data-k='g.wifi_11k']", {state: "attached"});
   await shot(p, "network");
+  await p.selectOption("[data-k='g.wifi_roam_thr']", "-70");
+  await p.evaluate(() => document.querySelector("[data-k='g.wifi_11v']").click());
+  sent = [];
+  await p.click("#save_btn");
+  await until(() => sent.length);
+  check("roaming", sent[0].sta_roam_rssi_thr === -70 && sent[0].sta_11v === true && sent[0].sta_11k === false && sent[0].sta_11r === false, sent);
+  await p.waitForSelector("#save_bar", {state: "hidden"});
   await p.goto(`${dev}/#system`);
   await p.waitForSelector("#time");
   check("time", (await p.textContent("#time")).includes("2023"));
