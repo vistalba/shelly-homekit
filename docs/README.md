@@ -17,6 +17,7 @@ For version 2.20.0 and newer. How to install the firmware: [README](../README.md
 | [Security](security.md) | Password, lock after wrong passwords, allowed hosts |
 | [Firmware](firmware.md) | Updates, previous version, back to stock |
 | [Device](device.md) | Restarts and their reasons, factory settings, LED |
+| [Backup](backup.md) | Export and import of the settings |
 | [Log](log.md) | Log and crash report |
 | [Something does not work](troubleshooting.md) | Recovery, frequent problems |
 

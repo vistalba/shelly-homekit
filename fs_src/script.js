@@ -986,6 +986,7 @@ const pages = {
       }),
     ];
     return firmwareHTML(online) +
+        (updateInProgress || i.failsafe_mode ? "" : backupHTML()) +
         (updateInProgress ? "" :
                             groupHTML("sys", "Device", device, [], "device"));
   },
@@ -1001,6 +1002,319 @@ const pages = {
       <p class="pad"><small>Continues while you use the other pages. Can contain names of networks and addresses. Status requests of web interfaces are not shown.</small></p></section>${
       crashHTML()}`,
 };
+
+/* Backup: a file with the settings, without passwords and HomeKit pairing. */
+
+const backupFormat = "shelly-homekit-backup";
+let restore =
+    null;  // What has been read from the file, and the choice of the user.
+let restoreResult = [];
+
+function makeBackup() {
+  let i = lastInfo, network = wifiConfig(false);
+  for (let [n, sec] of [["wifi", "sta"], ["wifi1", "sta1"]]) {
+    delete network[sec].pass;
+    network[sec].has_pass = !!i[`${n}_pass`];
+  }
+  return {
+    format: backupFormat,
+    format_version: 1,
+    model: i.model,
+    version: i.version,
+    devices: {
+      name: i.name,
+      sys_mode: i.sys_mode,
+      components: i.components.map(
+          (cd) => ({id: cd.id, type: cd.type, config: compConfig(cd)})),
+    },
+    network: {wifi: network, ntp_server: i.ntp_server},
+    allowed_hosts: i.allowed_hosts,
+  };
+}
+
+// Throws an error if that is not a backup. The device checks the values.
+function parseBackup(s) {
+  let b = null;
+  try {
+    b = JSON.parse(s);
+  } catch (err) {
+  }
+  let isObj = (o) => o !== null && typeof o == "object" && !Array.isArray(o);
+  if (!isObj(b) || b.format !== backupFormat) {
+    throw new Error("This is not a backup of a device");
+  }
+  if (b.format_version !== 1) {
+    throw new Error("The backup is from a newer version, update the device");
+  }
+  let d = b.devices, w = isObj(b.network) && b.network.wifi;
+  if (!isObj(d) || typeof d.name != "string" || !Number.isInteger(d.sys_mode) ||
+      !Array.isArray(d.components) ||
+      !d.components.every(
+          (c) => isObj(c) && Number.isInteger(c.id) &&
+              Number.isInteger(c.type) && isObj(c.config)) ||
+      !isObj(w) || !isObj(w.ap) ||
+      ![w.sta, w.sta1].every((n) => isObj(n) && typeof n.ssid == "string")) {
+    throw new Error("The backup is damaged");
+  }
+  return b;
+}
+
+// Those that can be changed into each other.
+function compFamily(type) {
+  switch (type) {
+    case kSwitch:
+    case kOutlet:
+    case kLock:
+      return "Switch";
+    case kWindowCovering:
+      return "Cover";
+    case kGarageDoorOpener:
+      return "Garage door";
+    case kLightBulb:
+      return "Light";
+    case kTemperatureSensor:
+      return "Sensor";
+  }
+  return "Input";
+}
+
+const compName = (c) => `${c.config.name || compFamily(c.type)} (${
+    compFamily(c.type).toLowerCase()} ${c.id})`;
+
+// Empty if the device can be used like the one of the backup.
+function modeProblem(d) {
+  let f = modeField(), m = d.sys_mode;
+  if (m == lastInfo.sys_mode || (f && f.options.some((o) => o && o[0] == m))) {
+    return "";
+  }
+  return `Not possible: ${
+      lastInfo.model} cannot be used the same way as the device of the backup.`;
+}
+
+// Settings that are different, null if there are none.
+function compChanges(cd, c) {
+  // This makes another component of it, with other settings.
+  if (compFamily(c.type) == "Input" && cd.type != c.type) {
+    return {type: c.type, in_mode: 0};
+  }
+  let now = compConfig(cd), cfg = {}, changed = false;
+  for (let n in now) {
+    if (c.config[n] === undefined) continue;
+    cfg[n] = c.config[n];
+    changed |= (cfg[n] !== now[n]);
+  }
+  return changed ? cfg : null;
+}
+
+async function freshInfo() {
+  for (let i = 0;; i++) {
+    if (!i) await sleep(1300);
+    try {
+      let info = await getInfo();
+      if (info.components && info.components.length) return;
+    } catch (err) {
+      if (i >= 10) throw err;
+    }
+    if (i >= 10) throw new Error("The device does not react");
+    await sleep(500);
+  }
+}
+
+// Returns what could not be restored.
+async function restoreDevices(d) {
+  if (!lastInfo.components.length) await freshInfo();
+  if (d.sys_mode != lastInfo.sys_mode) {
+    await setConfig({config: {sys_mode: d.sys_mode}});
+    await freshInfo();
+  }
+  let todo = [], refused = {};
+  // A change can add components or settings of others.
+  for (let pass = 0; pass < 5; pass++) {
+    todo = [];
+    let sent = false;
+    for (let c of d.components) {
+      let cd = lastInfo.components.find(
+          (cd) => cd.id == c.id && compFamily(cd.type) == compFamily(c.type));
+      let cfg = (cd ? compChanges(cd, c) : null);
+      if (cd && !cfg) continue;
+      todo.push(c);
+      if (!cd) continue;
+      try {
+        await setConfig({id: cd.id, type: cd.type, config: cfg});
+        delete refused[compName(c)];
+        sent = true;
+      } catch (err) {
+        refused[compName(c)] = errText(err);
+      }
+    }
+    if (!todo.length || (!sent && pass)) break;
+    await freshInfo();
+  }
+  return todo.map(
+      (c) => `${compName(c)}: ${
+          refused[compName(c)] || "not available on this device"}`);
+}
+
+function restoreWifi(w) {
+  let data = {ap: {enable: !!w.ap.enable}, sta_ps_mode: w.sta_ps_mode};
+  for (let [n, sec] of [["wifi", "sta"], ["wifi1", "sta1"]]) {
+    let {has_pass, ...net} = w[sec], pass = restore[`${n}_pass`];
+    delete net.pass;
+    // The device keeps the password if it is not there.
+    if (pass || !has_pass || net.ssid != lastInfo[`${n}_ssid`]) net.pass = pass;
+    data[sec] = net;
+  }
+  return data;
+}
+
+// Password that has to be entered: a network that the device does not know.
+const restorePass = (n, net) => net.ssid && net.has_pass &&
+    (net.ssid != lastInfo[`${n}_ssid`] || !lastInfo[`${n}_pass`]);
+
+function restoreProblem() {
+  let r = restore, w = r.data.network.wifi;
+  if (!r.devices && !r.network && !r.hosts) return "Nothing is selected.";
+  if (!r.network) return "";
+  for (let [n, net] of [["wifi", w.sta], ["wifi1", w.sta1]]) {
+    let p = r[`${n}_pass`];
+    if (restorePass(n, net) && (p.length < 8 || p.length > 63)) {
+      return `Please enter the password of “${net.ssid}”, 8 to 63 characters.`;
+    }
+  }
+  return "";
+}
+
+async function runRestore() {
+  let r = restore, b = r.data;
+  if (r.busy) return;
+  r.error = restoreProblem();
+  draw();
+  if (r.error) return;
+  if (!await ask(
+          "Replace the settings?",
+          "The device restarts its accessories, relays may switch.",
+          "Restore")) {
+    return;
+  }
+  r.busy = saving = pauseAutoRefresh = true;
+  draw();
+  let res = [], done = "Settings have been restored.";
+  try {
+    if (r.devices) res = await restoreDevices(b.devices);
+    let cfg = {};
+    if (r.hosts) cfg.allowed_hosts = b.allowed_hosts;
+    if (r.network && typeof b.network.ntp_server == "string" &&
+        lastInfo.ntp_server !== undefined) {
+      cfg.ntp_server = b.network.ntp_server;
+    }
+    if (r.devices && b.devices.name != lastInfo.name) {
+      cfg.name = b.devices.name;
+    }
+    if (Object.keys(cfg).length) await setConfig({config: cfg});
+    // This is the last one, connection may be lost.
+    if (r.network) {
+      await callDevice("Shelly.SetWifiConfig", restoreWifi(b.network.wifi));
+      done += " The device connects again.";
+    }
+    restore = null;
+    restoreResult =
+        [res.length ? `${done} Except for:` : done, ...res.slice(0, 20)];
+  } catch (err) {
+    r.error = `Not everything has been restored: ${errText(err)}`;
+    r.busy = false;
+  }
+  saving = pauseAutoRefresh = false;
+  draw();
+  refreshUI();
+}
+
+function backupHTML() {
+  let r = restore;
+  if (!r) {
+    return groupHTML(
+               "backup", "Backup",
+               [
+                 button("Save the settings to a file", "Export", "export", {
+                   hint: "Without passwords and HomeKit pairing.",
+                 }),
+                 button("Restore the settings from a file", "Import", "import"),
+               ],
+               [], "backup") +
+        (restoreResult.length ?
+             `<section class="padtop" id="restore_result">${
+                 restoreResult.map((s) => `<p class="pad">${esc(s)}</p>`)
+                     .join("")}</section>` :
+             "");
+  }
+  let b = r.data, w = b.network.wifi, dis = (r.busy ? "disabled" : "");
+  let row = (n, label, hint, off) => `<div class="f tog"><label for="rs_${n}">${
+      label}</label><span class="sw"><input type="checkbox" id="rs_${
+      n}" data-r="${n}" ${r[n] ? "checked" : ""} ${
+      off || r.busy ? "disabled" :
+                      ""}><i></i></span><small>${esc(hint)}</small></div>`;
+  let bad = modeProblem(b.devices), html = "";
+  html += row(
+      "devices", "Devices",
+      bad ||
+          `Name “${b.devices.name}”, what it is used as and all settings of ${
+              b.devices.components.map(compName).join(", ")}.`,
+      bad);
+  let ip = [w.sta, w.sta1].filter((n) => n.ip).map((n) => n.ip);
+  html += row(
+      "network", "Network",
+      `WiFi “${w.sta.ssid}”${
+          w.sta1.ssid ? ` and “${w.sta1.ssid}”` : ""}, hotspot, time server.${
+          ip.length ? ` Fixed IP address ${
+                          ip.join(", ")}: only if no other device uses it.` :
+                      ""}`);
+  if (r.network) {
+    for (let [n, net] of [["wifi", w.sta], ["wifi1", w.sta1]]) {
+      if (!restorePass(n, net)) continue;
+      html += `<div class="f"><label for="rs_${n}_pass">Password of “${
+          esc(net.ssid)}”</label><input type="password" id="rs_${
+          n}_pass" data-r="${n}_pass" autocomplete="new-password" ${
+          dis} value="${esc(r[`${n}_pass`])}"></div>`;
+    }
+  }
+  let hosts = b.allowed_hosts;
+  html +=
+      row("hosts", "Allowed hosts",
+          hosts ? `Get full access to this device: ${hosts}` :
+                  "None, those of this device are removed.",
+          typeof hosts != "string" || lastInfo.allowed_hosts === undefined);
+  return `<section id="restore"><div class="head"><h3>Restore settings</h3>
+    <a href="${docURL("backup")}" target="_blank">Help</a></div>
+    <p class="dim pad">Backup of “${esc(b.devices.name)}” (${esc(b.model)}).
+    What is not selected stays as it is. HomeKit pairing and passwords of this
+    device are kept.</p>${html}${
+      r.error ? `<p class="err pad" role="alert">${esc(r.error)}</p>` : ""}
+    <div class="btns pad"><button class="pri" id="restore_btn"
+      data-a="restore" ${dis}>${r.busy ? "Restoring" : "Restore"}</button>
+    <button id="restore_cancel_btn" data-a="restoreCancel" ${
+      dis}>Cancel</button></div></section>`;
+}
+
+function openBackup(file) {
+  restoreResult = [];
+  return file.text().then((s) => {
+    let data = parseBackup(s);
+    restore = {
+      data,
+      devices: !modeProblem(data.devices),
+      network: false,
+      hosts: false,
+      wifi_pass: "",
+      wifi1_pass: "",
+    };
+    draw();
+  });
+}
+
+function checkNoEdits() {
+  if (Object.keys(edits).length) {
+    throw new Error("Please save or discard your changes first");
+  }
+}
 
 function restartInfo() {
   let r = lastInfo.resets;
@@ -1944,6 +2258,36 @@ const actions = {
     document.body.appendChild(e);
     e.click();
   },
+  export: async () => {
+    checkNoEdits();
+    // Empty for a moment after some changes.
+    if (!lastInfo.components.length) await freshInfo();
+    let e = document.createElement("a");
+    e.href = URL.createObjectURL(new Blob(
+        [JSON.stringify(makeBackup(), null, 2)], {type: "application/json"}));
+    e.download =
+        `${lastInfo.name}-${new Date().toISOString().slice(0, 10)}.json`;
+    e.click();
+    setTimeout(() => URL.revokeObjectURL(e.href), 60000);
+  },
+  import: () => {
+    checkNoEdits();
+    let e = document.createElement("input");
+    e.type = "file";
+    e.accept = ".json,application/json";
+    e.onchange = () => {
+      let file = e.files[0];
+      e.remove();
+      if (file) openBackup(file).catch((err) => toast(errText(err)));
+    };
+    document.body.appendChild(e);
+    e.click();
+  },
+  restore: () => runRestore(),
+  restoreCancel: () => {
+    restore = null;
+    draw();
+  },
   stock: () => revertToStock(),
   mirror: () => revertFromMirror(),
   calibrate: async (cd) => {
@@ -2061,7 +2405,12 @@ async function onClick(ev) {
 
 function onInput(ev) {
   let e = ev.target, d = e.dataset;
-  if (d.k) {
+  if (d.r) {
+    if (!restore || restore.busy) return;
+    restore[d.r] = (e.type == "checkbox" ? e.checked : e.value);
+    restore.error = "";
+    draw();
+  } else if (d.k) {
     setEdit(d.k, e.type == "checkbox" ? e.checked : e.value);
     draw();
   } else if (d.p) {

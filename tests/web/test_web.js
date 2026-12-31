@@ -46,9 +46,13 @@ function rpc(ws, msg) {
 }
 
 // Does the same as the device: stores what it knows, anything else is a mistake in the UI.
-let unknown = [];
+let unknown = [], modes = {};
 function setConfig(p) {
-  if (p.id === undefined) return void Object.assign(more, p.config);
+  if (p.id === undefined) {
+    // Used as something else: other components.
+    if (p.config.sys_mode in modes) components = modes[p.config.sys_mode];
+    return void Object.assign(more, p.config);
+  }
   if (missing > 0 && missing--) return "component not found";
   let c = components.find((c) => c.id == p.id && c.type == p.type);
   if (!c) return "component not found";
@@ -810,6 +814,118 @@ HAP connection stats: 0/2/5
   await p.click("#setup_skip_btn");
   check("can be skipped", await p.isVisible(".tile"));
   await p.context().close();
+
+  // Backup: garage door of one device to another one that is a switch.
+  const garage = {...all()[5], name: "My <b>door", move_time: 25, close_sensor_mode: 1, open_sensor_mode: 1, close_stop: true};
+  const net = {
+    wifi_ssid: "garden", wifi_en: true, wifi_pass: "***", wifi1_ssid: "", wifi_ap_en: true, wifi_ap_ssid: "garage", wifi_ap_pass: "***",
+    wifi_ip: "192.168.1.7", wifi_netmask: "255.255.255.0", wifi_gw: "192.168.1.1", wifi_sta_ps_mode: 1, gdo_avail: true,
+  };
+  more = {...net, name: "garage", sys_mode: 2, allowed_hosts: "dash.example.com", ntp_server: "ntp.example.com"};
+  components = [garage, {...all()[3], type: 9, name: "Side door", inverted: true, in_mode: 0, idle_time: 60}];
+  let ready = components;
+  components = [];  // Restarts them at the moment.
+  p = await open(`${dev}/#system`, true);
+  let dl = p.waitForEvent("download");
+  await p.click("#f-export");
+  components = ready;
+  dl = await dl;
+  let file = fs.readFileSync(await dl.path(), "utf8"), backup = JSON.parse(file);
+  check("name of the backup", /^garage-\d{4}-\d\d-\d\d\.json$/.test(dl.suggestedFilename()), dl.suggestedFilename());
+  check("backup has the settings", backup.devices.components[0].config.move_time == 25 && backup.network.wifi.sta.ip == "192.168.1.7", backup);
+  check("backup has no passwords", !/\*\*\*|"pass"/.test(file), file);
+  const pick = async (s) => {
+    let c = p.waitForEvent("filechooser");
+    await p.click("#f-import");
+    await (await c).setFiles({name: "b.json", mimeType: "application/json", buffer: Buffer.from(s)});
+  };
+  for (let [what, bad] of [["text", "hello"], ["other file", "{}"], ["null", "null"], ["damaged", JSON.stringify({...backup, devices: {}})],
+         ["newer", JSON.stringify({...backup, format_version: 2})]]) {
+    await p.evaluate(() => document.querySelector("#toast").textContent = "");
+    await pick(bad);
+    await p.waitForFunction(() => document.querySelector("#toast").textContent);
+    check(`backup is refused: ${what}`, !await p.$("#restore"), await p.innerText("#toast"));
+  }
+  // The same device: nothing to do.
+  calls = [];
+  await pick(file);
+  await p.waitForSelector("#restore");
+  await p.click("#restore_btn");
+  await p.waitForSelector("#restore_result", {timeout: 20000});
+  check("nothing is changed on the same device", calls.length == 0, calls);
+  await p.context().close();
+
+  const other = {
+    ...net, name: "new", sys_mode: 0, wifi_ssid: "home", wifi_ip: "", wifi_netmask: "", wifi_gw: "", wifi_ap_en: false, allowed_hosts: "",
+    ntp_server: "",
+  };
+  modes = {2: [{...all()[5]}, {id: 1, type: 6, inverted: false, name: "Input", in_mode: 0, idle_time: 60}]};
+  more = {...other};
+  components = [all()[0]];
+  p = await open(`${dev}/#system`, true);
+  await pick(file);
+  await p.waitForSelector("#restore");
+  await shot(p, "restore");
+  check("only devices are selected", await p.isChecked("#rs_devices") && !await p.isChecked("#rs_network") && !await p.isChecked("#rs_hosts"));
+  check("names from the file are only text", !await p.$("#restore small b"));
+  calls = [];
+  await p.click("#restore_btn");
+  await p.waitForSelector("#restore_result", {timeout: 30000});
+  const same = (a, b) => Object.keys(b).every((k) => a[k] === b[k]);
+  check("everything is restored", (await p.innerText("#restore_result")).trim() == "Settings have been restored.", await p.innerText("#restore_result"));
+  check("garage door is the same", more.sys_mode == 2 && same(components[0], backup.devices.components[0].config), components[0]);
+  check("input is the same", components[1].type == 9 && same(components[1], backup.devices.components[1].config), components[1]);
+  check("name is the same", more.name == "garage");
+  check("network and allowed hosts are kept", !calls.some((c) => c[0] != "Shelly.SetConfig") && !more.allowed_hosts && !more.ntp_server, calls);
+
+  // Network needs the password.
+  calls = [];
+  await pick(file);
+  await p.waitForSelector("#restore");
+  await p.evaluate(() => ["devices", "network", "hosts"].forEach((n) => document.querySelector(`#rs_${n}`).click()));
+  await p.click("#restore_btn");
+  check("password is needed", (await p.innerText("#restore .err")).includes("garden") && !calls.length, calls);
+  await shot(p, "restore-network");
+  await p.fill("#rs_wifi_pass", "garden password");
+  await p.click("#restore_btn");
+  await p.waitForSelector("#restore_result", {timeout: 20000});
+  check("network and allowed hosts are restored", JSON.stringify(calls) == JSON.stringify([
+    ["Shelly.SetConfig", {config: {allowed_hosts: "dash.example.com", ntp_server: "ntp.example.com"}}],
+    ["Shelly.SetWifiConfig", {
+      ap: {enable: true}, sta_ps_mode: 1,
+      sta: {enable: true, ssid: "garden", ip: "192.168.1.7", netmask: "255.255.255.0", gw: "192.168.1.1", nameserver: "", pass: "garden password"},
+      sta1: {enable: false, ssid: "", ip: "", netmask: "", gw: "", nameserver: "", pass: ""},
+    }],
+  ]), calls);
+  check("no errors", p.errors.length == 0, p.errors);
+  await p.context().close();
+
+  // Less is there, or it cannot be used that way.
+  modes = {2: [{...all()[5], open_sensor_mode: -1, out_mode: -1}]};
+  more = {...other};
+  components = [all()[0]];
+  p = await open(`${dev}/#system`, true);
+  await pick(file);
+  await p.waitForSelector("#restore");
+  await p.click("#restore_btn");
+  await p.waitForSelector("#restore_result", {timeout: 30000});
+  let left = await p.innerText("#restore_result");
+  check("what is missing is listed", left.includes("Side door (input 1): not available") && !left.includes("My"), left);
+  check("settings that do not exist are left out", components[0].open_sensor_mode == -1 && components[0].move_time == 25, components[0]);
+  await p.context().close();
+  more = {...other, gdo_avail: false};
+  components = [all()[0]];
+  p = await open(`${dev}/#system`, true);
+  await pick(file);
+  await p.waitForSelector("#restore");
+  check("other kind of device", await p.isDisabled("#rs_devices") && (await p.innerText("#restore")).includes("Not possible"));
+  await p.click("#restore_btn");
+  check("nothing is selected", (await p.innerText("#restore .err")).includes("Nothing"));
+  await p.click("#restore_cancel_btn");
+  check("cancelled", !await p.$("#restore"));
+  check("no errors", p.errors.length == 0, p.errors);
+  await p.context().close();
+  modes = {};
 
   // Older or simpler devices tell less.
   more = {wifi_ap_ssid: undefined, wifi_sta_ps_mode: undefined, name: "<img src=x onerror=alert(1)>"};
