@@ -28,6 +28,10 @@
 #include "mgos_core_dump.h"
 #include "mgos_event.h"
 #include "mgos_features.h"
+#ifdef MGOS_HAVE_FREERTOS
+#include "mgos_freertos.h"
+#include "mgos_mongoose_internal.h"
+#endif
 #include "mgos_sys_config.h"
 #include "mgos_system.h"
 #include "mgos_time.h"
@@ -43,6 +47,24 @@ static int8_t s_stderr_uart = MGOS_DEBUG_UART;
 static int8_t s_uart_suspended = 0;
 static int8_t s_in_debug = 0;
 
+/*
+ * Handlers of MGOS_EVENT_LOG use files and network connections, only the main
+ * task may do that. Messages of other tasks (WiFi, TCP/IP) are kept until it
+ * gets to them.
+ */
+#ifndef MGOS_DEBUG_DEFERRED_SIZE
+#define MGOS_DEBUG_DEFERRED_SIZE 1024
+#endif
+#ifdef MGOS_HAVE_FREERTOS
+struct deferred_msg {
+  uint16_t len;
+  int8_t fd;
+  int8_t level;
+};
+static char s_deferred[MGOS_DEBUG_DEFERRED_SIZE];
+static size_t s_deferred_len = 0;
+#endif
+
 /* This overrides default dummy implementations defined in cs_dbg.c */
 void cs_log_lock(void) {
   mgos_rlock(s_debug_lock);
@@ -55,6 +77,62 @@ void cs_log_unlock(void) {
 /* From cs_dbg.c */
 #if CS_ENABLE_STDIO
 extern enum cs_log_level cs_log_cur_msg_level;
+#endif
+
+static void mgos_debug_trigger_event(char *buf, int fd, int level,
+                                     const void *data, size_t len) {
+  struct mgos_debug_hook_arg arg = {
+    .buf = buf,
+    .fd = fd,
+#if CS_ENABLE_STDIO
+    .level = (enum cs_log_level) level,
+#endif
+    .data = data,
+    .len = len,
+  };
+  mgos_event_trigger(MGOS_EVENT_LOG, &arg);
+  (void) level;
+}
+
+#ifdef MGOS_HAVE_FREERTOS
+static void mgos_debug_defer(int fd, int level, const void *data, size_t len) {
+  struct deferred_msg m = {.len = len, .fd = fd, .level = level};
+  /* If there is no space, better lose it than wait. */
+  if (len == 0 || len > sizeof(s_deferred) ||
+      s_deferred_len + sizeof(m) + len > sizeof(s_deferred)) {
+    return;
+  }
+  memcpy(s_deferred + s_deferred_len, &m, sizeof(m));
+  memcpy(s_deferred + s_deferred_len + sizeof(m), data, len);
+  s_deferred_len += sizeof(m) + len;
+  mongoose_schedule_poll(false /* from_isr */);
+}
+
+/* Lock must be held and s_in_debug set. */
+static void mgos_debug_send_deferred(char *buf) {
+  struct deferred_msg m;
+  for (size_t i = 0; i < s_deferred_len; i += sizeof(m) + m.len) {
+    memcpy(&m, s_deferred + i, sizeof(m));
+    mgos_debug_trigger_event(buf, m.fd, m.level, s_deferred + i + sizeof(m),
+                             m.len);
+  }
+  s_deferred_len = 0;
+}
+
+void mgos_debug_run_deferred(void) {
+  char buf[MGOS_DEBUG_TMP_BUF_SIZE];
+  if (s_deferred_len == 0) return;
+  cs_log_lock();
+  if (!s_in_debug) {
+    enum cs_log_level old_level = cs_log_level;
+    s_in_debug = true;
+    cs_log_level = LL_NONE;
+    mgos_debug_send_deferred(buf);
+    cs_log_level = old_level;
+    s_in_debug = false;
+  }
+  cs_log_unlock();
+}
 #endif
 
 /* NB: Avoid *printf in this function, they use too much stack. */
@@ -125,16 +203,19 @@ void mgos_debug_write(int fd, const void *data, size_t len) {
   if (cs_log_cur_msg_level <= mgos_sys_config_get_debug_event_level())
 #endif
   {
-    struct mgos_debug_hook_arg arg = {
-      .buf = buf,
-      .fd = fd,
 #if CS_ENABLE_STDIO
-      .level = cs_log_cur_msg_level,
+    const int level = cs_log_cur_msg_level;
+#else
+    const int level = 0;
 #endif
-      .data = data,
-      .len = len,
-    };
-    mgos_event_trigger(MGOS_EVENT_LOG, &arg);
+#ifdef MGOS_HAVE_FREERTOS
+    if (!mgos_freertos_in_main_task()) {
+      mgos_debug_defer(fd, level, data, len);
+      goto out_unlock;
+    }
+    mgos_debug_send_deferred(buf);
+#endif
+    mgos_debug_trigger_event(buf, fd, level, data, len);
   }
 
 out_unlock:

@@ -3,7 +3,7 @@
 
 Usage: test_http.py http://address[:port]
 """
-import asyncio, json, requests, sys, time, websockets, hashlib
+import asyncio, json, os, requests, sys, time, websockets, hashlib
 from requests.auth import HTTPDigestAuth
 B=sys.argv[1].rstrip('/')
 def rpc(m, a=None, auth=None, **k):
@@ -97,6 +97,14 @@ source('allowed site from UI',200,'POST','/rpc/Shelly.GetInfoExt',Origin='http:/
 s,r=rpc('Shelly.SetConfig',{'config':{'allowed_hosts':'http://a/"x'}}); ck('invalid allowed hosts',s!=200,(s,r))
 s,r=rpc('Shelly.SetConfig',{'config':{'debug_en':False}}); s,r=rpc('Shelly.GetInfoExt'); ck('allowed hosts not changed',r['allowed_hosts']=='a.example,*.b.example',r)
 s,r=rpc('Shelly.SetConfig',{'config':{'allowed_hosts':''}}); ck('remove allowed hosts',s==200,(s,r)); source('not allowed anymore 2',403,'POST','/rpc/Shelly.GetInfoExt',Origin='http://a.example')
+# Time server.
+s,r=rpc('Shelly.GetInfoExt'); ck('time server is automatic',r['ntp_server']=='',r)
+s,r=rpc('Shelly.SetConfig',{'config':{'ntp_server':'a b'}}); ck('invalid time server',s!=200,(s,r))
+s,r=rpc('Shelly.SetConfig',{'config':{'ntp_server':'ntp.example.com'}}); ck('set time server',s==200,(s,r))
+s,r=rpc('Shelly.GetInfoExt'); ck('time server in info',r['ntp_server']=='ntp.example.com',r)
+s,r=rpc('Shelly.SetConfig',{'config':{'ntp_server':''}}); s,r=rpc('Shelly.GetInfoExt'); ck('time server is automatic again',r['ntp_server']=='',r)
+ck('reason of the start',r['resets']['reason'] and not r['resets']['report'],r)
+r=requests.get(f'{B}/debug/crash'); ck('no crash report',r.status_code==404,r.status_code)
 # Passwords and keys.
 rpc('Config.Set',{'config':{'hap':{'salt':'SECRET1','verifier':'SECRET2'}}})
 s,r=rpc('Config.Get'); ck('Config.Get',s==200 and 'http' in r and 'setup_id' in r['hap'],(s,r)); ck('no secrets in Config.Get',not any(x in json.dumps(r) for x in ('SECRET','"pass"')),r)
@@ -115,10 +123,39 @@ s,r=rpc('Shelly.GetInfoExt'); ck('unauth rejected',s==401,(s,r))
 r=requests.get(f'{B}/'); print('index w/ auth on:',r.status_code)
 s,r=rpc('Shelly.GetInfoExt',auth=HTTPDigestAuth('admin','pw')); ck('auth ok',s==200,(s,r))
 s,r=rpc('Shelly.GetInfoExt',auth=HTTPDigestAuth('admin','bad')); ck('auth bad',s==401,(s,r))
+# Guessing of passwords: 3 s after every wrong one, 5 minutes after 5 of them.
+good=HTTPDigestAuth('admin','pw')
+def rpc_auth(pw):
+    """Credentials in the body, as the web interface does it."""
+    f={'id':1,'method':'Shelly.GetInfoExt'}
+    e=requests.post(f'{B}/rpc',json=f,timeout=20)
+    n=str(int(e.headers['WWW-Authenticate'].split('nonce="')[1].split('"')[0],16)) if e.status_code==401 else str(json.loads(e.json()['error']['message'])['nonce'])
+    H=lambda x: hashlib.sha256(x.encode()).hexdigest()
+    f['auth']={'realm':realm,'username':'admin','nonce':int(n),'cnonce':'c','algorithm':'SHA-256','response':H(f"{H(f'admin:{realm}:{pw}')}:{n}:1:c:auth:{H('dummy_method:dummy_uri')}")}
+    r=requests.post(f'{B}/rpc',json=f,timeout=20)
+    try: j=r.json()
+    except Exception: return r.status_code,r.text
+    return (j['error']['code'],j['error']['message']) if 'error' in j else (200,j['result'])
+r=requests.post(f'{B}/rpc/Shelly.GetInfoExt',auth=good,timeout=20); ck('wait after a wrong password',r.status_code==429 and 0<int(r.headers['Retry-After'])<=3,(r.status_code,r.headers))
+s,r=rpc_auth('pw'); ck('wait after a wrong password, RPC',s==429 and 0<json.loads(r)['wait']<=3,(s,r))
+s,r=rpc('Shelly.GetInfoExt'); ck('no password is not an attempt',s==401,(s,r))
+time.sleep(3.2); s,r=rpc_auth('pw'); ck('accepted after waiting',s==200,(s,r))
+for i in range(5):
+    if i: time.sleep(3.2)
+    s,r=rpc_auth('bad') if i%2 else rpc('Shelly.GetInfoExt',auth=HTTPDigestAuth('admin','bad')); ck(f'wrong password {i+1}',s==401,(s,r))
+time.sleep(3.2)
+r=requests.post(f'{B}/rpc/Shelly.GetInfoExt',auth=good,timeout=20); ck('locked',r.status_code==429 and 280<int(r.headers['Retry-After'])<=300,(r.status_code,r.headers))
+s,r=rpc_auth('pw'); ck('locked, RPC',s==429 and 280<json.loads(r)['wait']<=300,(s,r))
+s,r=rpc('Shelly.GetInfo'); ck('works while locked',s==200,(s,r))
+# Others can still log in. The rest of the test uses this address.
+class Other(requests.adapters.HTTPAdapter):
+    def init_poolmanager(self,*a,**k): super().init_poolmanager(*a,source_address=(os.environ.get('OTHER_IP','127.0.0.2'),0),**k)
+other=requests.Session(); other.mount('http://',Other())
+r=other.post(f'{B}/rpc/Shelly.GetInfoExt',auth=good,timeout=20); ck('other address is not locked',r.status_code==200,(r.status_code,r.text))
 r=requests.post(f'{B}/update',files={'f':b'x'}); ck('update needs auth',r.status_code==401,r.status_code)
 source('any host name with a password',401,'POST','/rpc/Shelly.GetInfoExt',Host='shelly.example.com')
 source('other site with a password',403,'POST','/rpc/Shelly.GetInfoExt',Origin=EVIL)
-s,r=rpc('Shelly.SetAuth',{'user':'admin','realm':realm,'ha1':''},auth=HTTPDigestAuth('admin','pw')); print(s,r)
+r=other.post(f'{B}/rpc/Shelly.SetAuth',json={'user':'admin','realm':realm,'ha1':''},auth=good,timeout=20); print(r.status_code,r.text)
 s,r=rpc('Shelly.GetInfoExt'); ck('auth off',s==200,(s,r))
 r=requests.post(f'{B}/update',files={'f':('x.zip',b'not a zip'*300)}); print('bad update',r.status_code,r.text)
 s,i=rpc('Shelly.GetInfo'); ck('alive',s==200)

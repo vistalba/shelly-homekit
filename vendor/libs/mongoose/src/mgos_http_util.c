@@ -4,6 +4,19 @@
 
 #include "common/cs_dbg.h"
 
+#include "mgos_time.h"
+
+/* Wrong passwords: time to wait after each and after that many of them. */
+#define AUTH_WAIT_SECS 3
+#define AUTH_MAX_FAILURES 5
+#define AUTH_LOCK_SECS 300
+/* Number of addresses to remember. */
+#if CS_PLATFORM == CS_P_ESP8266
+#define AUTH_MAX_ADDRS 4
+#else
+#define AUTH_MAX_ADDRS 16
+#endif
+
 /* Lifetime of a nonce, seconds. */
 #define NONCE_LIFETIME 3600
 
@@ -22,6 +35,7 @@ const char *mgos_http_status_str(int code) {
     case 411: return "Length Required";
     case 413: return "Request Entity Too Large";
     case 418: return "I'm a teapot";
+    case 429: return "Too Many Requests";
     case 500: return "Internal Server Error";
     case 501: return "Not Implemented";
     case 503: return "Service Unavailable";
@@ -195,10 +209,73 @@ static struct mg_str get_param(const struct mg7_str *hdr, const char *name) {
   return mg_mk_str_n(NULL, 0);
 }
 
-bool mgos_http_is_authorized(const struct mg_http_message *hm,
+struct auth_failures {
+  uint32_t ip4; /* 0 - not used. */
+  int num;
+  int64_t wait_until; /* Uptime, microseconds. */
+};
+
+static struct auth_failures s_auth_failures[AUTH_MAX_ADDRS];
+/* Connection whose credentials were not checked because of too many attempts. */
+static unsigned long s_auth_refused_id;
+
+static struct auth_failures *find_auth_failures(uint32_t ip4) {
+  const int64_t now = mgos_uptime_micros();
+  struct auth_failures *res = NULL;
+  for (int i = 0; i < AUTH_MAX_ADDRS; i++) {
+    struct auth_failures *af = &s_auth_failures[i];
+    if (af->ip4 == 0) continue;
+    /* Forget the failures when the lock ends or if there were no new ones. */
+    const int64_t keep = (af->num >= AUTH_MAX_FAILURES ? 0 : AUTH_LOCK_SECS);
+    if (now >= af->wait_until + keep * 1000000) {
+      memset(af, 0, sizeof(*af));
+    } else if (af->ip4 == ip4) {
+      res = af;
+    }
+  }
+  return res;
+}
+
+int mgos_http_auth_wait(uint32_t ip4) {
+  if (ip4 == 0) return 0;
+  const struct auth_failures *af = find_auth_failures(ip4);
+  if (af == NULL) return 0;
+  const int64_t left = af->wait_until - mgos_uptime_micros();
+  return (left > 0 ? (int) ((left + 999999) / 1000000) : 0);
+}
+
+void mgos_http_auth_result(uint32_t ip4, bool ok) {
+  if (ip4 == 0) return;
+  struct auth_failures *af = find_auth_failures(ip4);
+  if (ok) {
+    if (af != NULL) memset(af, 0, sizeof(*af));
+    return;
+  }
+  if (af == NULL) {
+    /* Take a free one, or the one with the shortest time to wait. */
+    af = &s_auth_failures[0];
+    for (int i = 1; i < AUTH_MAX_ADDRS; i++) {
+      struct auth_failures *af2 = &s_auth_failures[i];
+      if (af2->wait_until < af->wait_until) af = af2;
+    }
+    memset(af, 0, sizeof(*af));
+    af->ip4 = ip4;
+  }
+  af->num++;
+  const int secs =
+      (af->num >= AUTH_MAX_FAILURES ? AUTH_LOCK_SECS : AUTH_WAIT_SECS);
+  af->wait_until = mgos_uptime_micros() + (int64_t) secs * 1000000;
+  const uint8_t *ip = (const uint8_t *) &ip4;
+  LOG(LL_WARN, ("Wrong password from %d.%d.%d.%d (%d), next in %d s", ip[0],
+                ip[1], ip[2], ip[3], af->num, secs));
+}
+
+bool mgos_http_is_authorized(struct mg_connection *c,
+                             const struct mg_http_message *hm,
                              const char *domain, const char *file,
                              enum mg_auth_algo algo, struct mg_str *user) {
   if (user != NULL) *user = mg_mk_str_n(NULL, 0);
+  s_auth_refused_id = 0;
   if (domain == NULL || file == NULL) return true;
   const struct mg7_str *hdr =
       mg_http_get_header((struct mg_http_message *) hm, "Authorization");
@@ -211,6 +288,11 @@ bool mgos_http_is_authorized(const struct mg_http_message *hm,
   const struct mg_str nonce = get_param(hdr, "nonce");
   if (username.len == 0 || cnonce.len == 0 || response.len == 0 ||
       qop.len == 0 || nc.len == 0 || !check_nonce(nonce)) {
+    return false;
+  }
+  const uint32_t ip4 = (c->rem.is_ip6 ? 0 : c->rem.addr.ip4);
+  if (mgos_http_auth_wait(ip4) > 0) {
+    s_auth_refused_id = c->id;
     return false;
   }
   /* What was hashed must be what was requested, including the query string. */
@@ -226,6 +308,7 @@ bool mgos_http_is_authorized(const struct mg_http_message *hm,
                              response, qop, nc, nonce, mg_mk_str(domain), algo,
                              fp);
   fclose(fp);
+  mgos_http_auth_result(ip4, ok);
   if (ok && user != NULL) *user = username;
   return ok;
 }
@@ -233,6 +316,20 @@ bool mgos_http_is_authorized(const struct mg_http_message *hm,
 void mgos_http_send_auth_request(struct mg_connection *c, const char *domain,
                                  enum mg_auth_algo algo,
                                  const char *extra_headers) {
+  if (s_auth_refused_id == c->id) {
+    char msg[60];
+    const int secs = mgos_http_auth_wait(c->rem.addr.ip4);
+    snprintf(msg, sizeof(msg), "Too many attempts, try again in %d s\n", secs);
+    s_auth_refused_id = 0;
+    mg_printf(c,
+              "HTTP/1.1 429 Too Many Requests\r\n%s"
+              "Content-Type: text/plain\r\nContent-Length: %d\r\n"
+              "Connection: close\r\nRetry-After: %d\r\n\r\n%s",
+              (extra_headers != NULL ? extra_headers : ""), (int) strlen(msg),
+              secs, msg);
+    mgos_http_response_done(c, true /* close */);
+    return;
+  }
   mg_printf(c,
             "HTTP/1.1 401 Unauthorized\r\n%s"
             "Content-Length: 0\r\nConnection: close\r\n"

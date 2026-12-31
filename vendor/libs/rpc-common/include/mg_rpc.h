@@ -302,13 +302,19 @@ bool mg_rpc_parse_frame(const struct mg_str f, struct mg_rpc_frame *frame);
  * call, the caller should check whether the authn was successful by checking
  * if `ri->authn_info.username.len` is not empty.
  *
- * If some error has happened, like failure to open `htdigest` file, sends
- * an error response and returns false (in this case, `ri` is not valid
- * anymore). Otherwise returns true.
+ * Returns false if authentication info is malformed, true otherwise. Does not
+ * send a response, `ri` remains valid.
  *
  * NOTE: returned true does not necessarily mean the successful authentication.
  */
 bool mg_rpc_check_digest_auth(struct mg_rpc_request_info *ri);
+
+/*
+ * If the request contains authentication info that cannot be checked yet
+ * because there were too many wrong ones, returns the number of seconds to
+ * wait. Otherwise returns 0.
+ */
+int mg_rpc_get_auth_wait(struct mg_rpc_request_info *ri);
 
 void mg_rpc_authn_info_free(struct mg_rpc_authn_info *authn);
 

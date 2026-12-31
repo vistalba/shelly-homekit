@@ -12,6 +12,9 @@ extern "C" {
  */
 double mgos_sntp_get_last_synced_uptime(void);
 
+/* Asks the server now, to be used after settings have been changed. */
+void mgos_sntp_sync(void);
+
 #ifdef __cplusplus
 }
 #endif

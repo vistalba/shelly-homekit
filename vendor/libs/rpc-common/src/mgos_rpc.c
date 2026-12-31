@@ -97,7 +97,7 @@ static void mgos_rpc_http_handler(struct mg_connection *nc, int ev,
     if (mgos_sys_config_get_rpc_ws_enable()) {
       struct mg_str user = MG_NULL_STR;
       if (!mgos_http_is_authorized(
-              hm, auth_domain, auth_file,
+              nc, hm, auth_domain, auth_file,
               (enum mg_auth_algo) mgos_sys_config_get_rpc_auth_algo(), &user)) {
         /* Not an error: requests can be authenticated individually. */
         user = mg_mk_str_n(NULL, 0);
@@ -555,6 +555,12 @@ static bool mgos_rpc_req_prehandler(struct mg_rpc_request_info *ri,
      * Note: this function returns false only if there is something wrong with
      * the format of the information provided, not authenotcation failure.
      */
+    const int wait = mg_rpc_get_auth_wait(ri);
+    if (wait > 0) {
+      mg_rpc_send_error_jsonf(ri, 429, "{wait: %d}", wait);
+      ri = NULL;
+      goto out;
+    }
     if (!mg_rpc_check_digest_auth(ri)) {
       mg_rpc_send_errorf(ri, 400, "bad request");
       ri = NULL;

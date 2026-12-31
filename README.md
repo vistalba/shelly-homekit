@@ -163,9 +163,8 @@ With a password add `--digest -u admin`. Scripts and home automation servers do 
 
 ## Documentation
 
-* This fork: [garage door](docs/garage-door.md), [roller shutter](docs/roller-shutter.md), [input modes](docs/input-modes.md)
-* Everything else: [wiki of the original project](https://github.com/mongoose-os-apps/shelly-homekit/wiki). Do not follow its
-  instructions for flashing, they install the original firmware.
+See [docs](docs/README.md): web interface, all settings, HomeKit, recovery and what to do if something does not work.
+"Help" in the web interface opens the matching page.
 
 ## Getting Support
 

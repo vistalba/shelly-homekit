@@ -1,6 +1,6 @@
 # Garage door opener
 
-Settings → Devices → Used as → Garage door. The output gives a short pulse, like a push button connected to the opener. Contacts tell whether the door is closed and, if there is a second one, whether it is open.
+"Settings" → "Devices" → "This device" → "Used as" → "Garage door". The output gives a short pulse, like a push button connected to the opener. Contacts tell whether the door is closed and, if there is a second one, whether it is open.
 
 | | Shelly 1 | Shelly Plus 1 | Shelly 2.5, Shelly Plus 2PM |
 |:--|:--|:--|:--|
@@ -9,6 +9,8 @@ Settings → Devices → Used as → Garage door. The output gives a short pulse
 | Output | one | one | one, or separate ones for opening and closing |
 
 Without the second contact the door is considered open when **Movement time** is over. With **Swap inputs** the contacts change places.
+
+![Settings of a garage door](images/garage-door.png)
 
 ## Pulse while the door is moving
 

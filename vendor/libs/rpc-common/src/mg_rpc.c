@@ -948,6 +948,32 @@ static bool mg_rpc_check_nonce(const struct mg_str nonce) {
   return (now >= val) && (now - val < 60 * 60);
 }
 
+#ifdef MGOS_HAVE_MONGOOSE
+/* Returns 0 if the request has not been received over the network. */
+static uint32_t mg_rpc_get_remote_ip4(struct mg_rpc_request_info *ri) {
+  struct mg_addr addr;
+  memset(&addr, 0, sizeof(addr));
+  char *info = ri->ch->get_info(ri->ch); /* "1.2.3.4:5678" */
+  if (info != NULL) {
+    char *p = strchr(info, ':');
+    if (p != NULL) *p = '\0';
+    if (!mg_aton(mg7_str(info), &addr) || addr.is_ip6) addr.addr.ip4 = 0;
+    free(info);
+  }
+  return addr.addr.ip4;
+}
+#endif
+
+int mg_rpc_get_auth_wait(struct mg_rpc_request_info *ri) {
+#ifdef MGOS_HAVE_MONGOOSE
+  if (ri->authn_info.username.len == 0 && ri->auth.len > 0) {
+    return mgos_http_auth_wait(mg_rpc_get_remote_ip4(ri));
+  }
+#endif
+  (void) ri;
+  return 0;
+}
+
 bool mg_rpc_check_digest_auth(struct mg_rpc_request_info *ri) {
   if (ri->authn_info.username.len > 0) {
     LOG(LL_DEBUG,
@@ -1017,9 +1043,8 @@ bool mg_rpc_check_digest_auth(struct mg_rpc_request_info *ri) {
 
   FILE *htdigest_fp = fopen(mgos_sys_config_get_rpc_auth_file(), "r");
   if (htdigest_fp == NULL) {
-    mg_rpc_send_errorf(ri, 500, "failed to open password file");
-    ri = NULL;
-    return false;
+    LOG(LL_ERROR, ("Failed to open %s", mgos_sys_config_get_rpc_auth_file()));
+    return true;
   }
 
   const bool authenticated = mgos_http_check_digest(
@@ -1028,6 +1053,7 @@ bool mg_rpc_check_digest_auth(struct mg_rpc_request_info *ri) {
       htdigest_fp);
 
   fclose(htdigest_fp);
+  mgos_http_auth_result(mg_rpc_get_remote_ip4(ri), authenticated);
 
   if (authenticated) {
     LOG(LL_DEBUG, ("Auth ok, user %.*s", (int) username.len, username.p));

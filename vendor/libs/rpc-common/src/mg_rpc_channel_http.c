@@ -131,7 +131,7 @@ static bool mg_rpc_channel_http_get_authn_info(
   }
 
   if (!mgos_http_is_authorized(
-          chd->hm, auth_domain, auth_file,
+          chd->nc, chd->hm, auth_domain, auth_file,
           (enum mg_auth_algo) mgos_sys_config_get_rpc_auth_algo(),
           &username)) {
     return false;

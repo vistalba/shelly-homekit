@@ -84,7 +84,8 @@ dialog p{margin:10px 0 20px}
 .set.log{grid-template-columns:220px minmax(0,1fr)}
 .logbar{display:flex;align-items:center;gap:12px;padding:6px 0 12px}
 .logbar button{margin-left:auto}
-#log{margin:0 0 12px;padding:12px;height:60vh;min-height:240px;overflow:auto;background:var(--field);border:1px solid var(--line);border-radius:12px;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+#log{height:60vh;min-height:240px}
+#log,#crash pre{margin:0 0 12px;padding:12px;overflow:auto;background:var(--field);border:1px solid var(--line);border-radius:12px;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:760px){.tile.big{grid-column:auto;grid-template-columns:minmax(0,1fr);gap:16px}
 .set,.set.log{grid-template-columns:minmax(0,1fr);gap:18px}
 .side{position:static;flex-direction:row;overflow-x:auto;margin:0 -16px;padding:0 16px 4px;gap:6px}

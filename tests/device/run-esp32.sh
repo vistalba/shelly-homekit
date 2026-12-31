@@ -42,6 +42,8 @@ fi
 ip tuntap add $IF mode tap
 ip addr add 10.77.0.1/24 dev $IF
 ip link set $IF up
+ip addr add 10.77.0.3/24 dev $IF # For OTHER_IP in test_http.py.
+export OTHER_IP=10.77.0.3
 # Our version of Shelly's update server, see test_esp32.py.
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/O=Test" -keyout "$TMP/ca.key" -out "$TMP/ca.pem" 2>/dev/null
 openssl req -newkey rsa:2048 -nodes -subj "/CN=updates.shelly.cloud" -keyout "$TMP/srv.key" 2>/dev/null |

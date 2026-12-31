@@ -52,7 +52,7 @@ jobs:
           - ShellyUNI
           - ShellyVintage
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Check version
         if: github.ref_type == 'tag'
         run: |
@@ -62,11 +62,22 @@ jobs:
       - name: Check RAM
         if: ${{ !contains(matrix.model, 'Plus') && !contains(matrix.model, 'Gen3') }}
         run: tools/check-ram.py build_${{ matrix.model }}/objs/*.elf 49500
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           # Not in another ZIP, devices would not accept that.
           archive: false
           path: releases/*/*.zip
+          if-no-files-found: error
+      # Names of functions, for tools/decode-crash.py.
+      - name: Save symbols
+        run: |
+          nm -nC build_${{ matrix.model }}/objs/*.elf | grep -E '^[0-9a-f]{8} [tTwW] ' | gzip -9n > \
+            shelly-homekit-${{ matrix.model }}.sym.gz
+          [ "$(zcat shelly-homekit-*.sym.gz | wc -l)" -gt 1000 ]
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          archive: false
+          path: shelly-homekit-*.sym.gz
           if-no-files-found: error
 
   test-linux:
@@ -78,7 +89,7 @@ jobs:
         # These are similar to Shelly 1, 2.5 and RGBW2.
         model: [ShellyU, ShellyU25, ShellyURGBW2]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: tools/build.sh ${{ matrix.model }}
       - run: pip install -r tests/device/requirements.txt
       - name: Test web server, HomeKit, inputs, garage door, roller shutter and lights
@@ -88,9 +99,11 @@ jobs:
     name: Test models, HomeKit server and web interface
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Test pins and components of all models
         run: tests/models/test_models.py
+      - name: Test documentation
+        run: tests/docs/test_docs.py
       - name: Test hotspot
         run: tests/wifi/run.sh
       - name: Test HomeKit server
@@ -118,7 +131,7 @@ jobs:
     name: Test ESP8266 parts
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: tools/build.sh Shelly1
       - name: Test update
         run: |
@@ -148,7 +161,7 @@ jobs:
         # ESP32 and, for Gen 3, ESP32-C3.
         model: [ShellyPlus1, ShellyPlus2PM, Shelly2PMGen3]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: tools/build.sh ${{ matrix.model }} RELEASE=0 BUILD_DIR=./build_QEMU MOS_BUILD_FLAGS=--build-var=QEMU=1
       - run: |
           tools/build.sh ${{ matrix.model }} RELEASE=0 BUILD_DIR=./build_QEMU_CRASH \
@@ -166,8 +179,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: in
           skip-decompress: true
@@ -178,7 +191,11 @@ jobs:
           mkdir out
           find in -type f -name '*.zip' -exec cp {} out/ \;
           [ "$(ls out | wc -l)" = 29 ]
-          (cd out && sha256sum *.zip > SHA256SUMS)
+          mkdir symbols
+          find in -type f -name '*.sym.gz' -exec cp {} symbols/ \;
+          [ "$(ls symbols | wc -l)" = 29 ]
+          tar cf out/symbols.tar -C symbols .
+          (cd out && sha256sum *.zip symbols.tar > SHA256SUMS)
           notes=docs/releases/$GITHUB_REF_NAME.md
           [ -f "$notes" ] || notes=/dev/null
           # It already exists if the tag has been made by creating a release on the web site.

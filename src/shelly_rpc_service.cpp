@@ -21,6 +21,7 @@
 #include "mgos_dns_sd.h"
 #include "mgos_http_server.h"
 #include "mgos_rpc.h"
+#include "mgos_sntp.h"
 
 #include "HAPAccessoryServer+Internal.h"
 
@@ -30,6 +31,7 @@
 #include "shelly_hap_switch.hpp"
 #include "shelly_main.hpp"
 #include "shelly_ota.hpp"
+#include "shelly_reset_info.hpp"
 #include "shelly_stock_fw.hpp"
 #include "shelly_wifi_config.hpp"
 
@@ -87,6 +89,27 @@ static void GetInfoHandler(struct mg_rpc_request_info *ri, void *cb_arg,
   (void) args;
 }
 
+// Server set by the user, empty if it is chosen automatically: from DHCP if
+// there is one, otherwise the default one.
+static const char *GetNTPServer() {
+  const char *server = mgos_sys_config_get_sntp_server();
+  if (server == nullptr ||
+      (mgos_sys_config_get_sntp_use_dhcp_ntp_server() &&
+       strcmp(server, mgos_sys_config_get_default_sntp_server()) == 0)) {
+    return "";
+  }
+  return server;
+}
+
+// Host name or IP address.
+static bool CheckNTPServer(const char *server) {
+  if (strlen(server) > 64) return false;
+  for (const char *p = server; *p != '\0'; p++) {
+    if (!std::isalnum(*p) && *p != '-' && *p != '.') return false;
+  }
+  return true;
+}
+
 static void AppendBasicInfoExt(std::string *res) {
   const char *device_id = mgos_sys_config_get_device_id();
   bool hap_paired = HAPAccessoryServerIsPaired(s_server);
@@ -102,6 +125,7 @@ static void AppendBasicInfoExt(std::string *res) {
   const char *allowed_hosts = mgos_sys_config_get_http_allowed_hosts();
   const char *fw_prev = mgos_sys_config_get_shelly_fw_prev();
   int flags = GetServiceFlags();
+  const ResetInfo &ri = GetResetInfo();
   mgos::JSONAppendStringf(
       res,
       "device_id: %Q, name: %Q, app: %Q, model: %Q, stock_fw_model: %Q, "
@@ -111,7 +135,9 @@ static void AppendBasicInfoExt(std::string *res) {
       "hap_ip_conns_pending: %u, hap_ip_conns_active: %u, "
       "hap_ip_conns_max: %u, sys_mode: %d, wc_avail: %B, gdo_avail: %B, "
       "debug_en: %B, allowed_hosts: %Q, hap_ip_conns_limit: %d, "
-      "fw_prev: %Q, ",
+      "fw_prev: %Q, time: %lu, ntp_server: %Q, "
+      "resets: {reason: %Q, crash: %d, watchdog: %d, brownout: %d, "
+      "report: %B}, ",
       device_id, mgos_sys_config_get_shelly_name(), MGOS_APP,
       CS_STRINGIFY_MACRO(PRODUCT_MODEL), CS_STRINGIFY_MACRO(STOCK_FW_MODEL),
       mgos_dns_sd_get_host_name(), mgos_sys_ro_vars_get_fw_version(),
@@ -132,7 +158,10 @@ static void AppendBasicInfoExt(std::string *res) {
       false,
 #endif
       debug_en, (allowed_hosts != nullptr ? allowed_hosts : ""),
-      MAX_NUM_HAP_SESSIONS, (fw_prev != nullptr ? fw_prev : ""));
+      MAX_NUM_HAP_SESSIONS, (fw_prev != nullptr ? fw_prev : ""),
+      (mgos_sntp_get_last_synced_uptime() > 0 ? (unsigned long) mg_time() : 0),
+      GetNTPServer(), ri.reason, ri.crashes, ri.watchdogs, ri.brownouts,
+      ri.have_report);
   auto sys_temp = GetSystemTemperature();
   if (sys_temp.ok()) {
     mgos::JSONAppendStringf(res, "sys_temp: %d, overheat_on: %B, ",
@@ -249,17 +278,23 @@ static void SetConfigHandler(struct mg_rpc_request_info *ri, void *cb_arg,
   bool restart_required = false;
   if (id == -1 && type == -1) {
     // System settings.
-    char *name_c = nullptr, *allowed_hosts_c = nullptr;
+    char *name_c = nullptr, *allowed_hosts_c = nullptr, *ntp_c = nullptr;
     int sys_mode = -1;
     int8_t debug_en = -1;
     int hap_max_sessions = -1;
     json_scanf(config_tok.ptr, config_tok.len,
                "{name: %Q, sys_mode: %d, debug_en: %B, allowed_hosts: %Q, "
-               "hap_max_sessions: %d}",
+               "hap_max_sessions: %d, ntp_server: %Q}",
                &name_c, &sys_mode, &debug_en, &allowed_hosts_c,
-               &hap_max_sessions);
+               &hap_max_sessions, &ntp_c);
     mgos::ScopedCPtr name_owner(name_c);
     mgos::ScopedCPtr allowed_hosts_owner(allowed_hosts_c);
+    mgos::ScopedCPtr ntp_owner(ntp_c);
+
+    if (ntp_c != nullptr && !CheckNTPServer(ntp_c)) {
+      mg_rpc_send_errorf(ri, 400, "invalid %s", "ntp_server");
+      return;
+    }
 
     if (allowed_hosts_c != nullptr && !CheckAllowedHosts(allowed_hosts_c)) {
       mg_rpc_send_errorf(ri, 400, "invalid %s", "allowed_hosts");
@@ -310,6 +345,13 @@ static void SetConfigHandler(struct mg_rpc_request_info *ri, void *cb_arg,
     }
     if (allowed_hosts_c != nullptr) {
       mgos_sys_config_set_http_allowed_hosts(allowed_hosts_c);
+    }
+    if (ntp_c != nullptr) {
+      const bool def = (ntp_c[0] == '\0');
+      mgos_sys_config_set_sntp_server(
+          def ? mgos_sys_config_get_default_sntp_server() : ntp_c);
+      mgos_sys_config_set_sntp_use_dhcp_ntp_server(def);
+      mgos_sntp_sync();
     }
     if (debug_en != -1) {
       SetDebugEnable(debug_en);

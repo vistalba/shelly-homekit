@@ -67,6 +67,9 @@ extern "C" {
 
 void mgos_freertos_run_mgos_task(bool start_scheduler);
 
+/* Returns true if called from the main task (or before it has been started). */
+bool mgos_freertos_in_main_task(void);
+
 extern enum mgos_init_result mgos_freertos_pre_init(void);
 
 void mgos_freertos_core_dump(void);

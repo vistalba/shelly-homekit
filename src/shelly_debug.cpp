@@ -37,6 +37,7 @@
 #include "HAPPlatformTCPStreamManager+Init.h"
 
 #include "shelly_main.hpp"
+#include "shelly_reset_info.hpp"
 
 namespace shelly {
 
@@ -152,6 +153,25 @@ static void DebugInfoHandler(struct mg_connection *nc, int ev, void *ev_data,
                       "Connection: close\r\n",
                       out.length());
   mg_send(nc, out.data(), out.length());
+  mgos_http_response_done(nc, true /* close */);
+  (void) ev_data;
+  (void) user_data;
+}
+
+static void DebugCrashHandler(struct mg_connection *nc, int ev, void *ev_data,
+                              void *user_data) {
+  if (ev != MG_EV_HTTP_MSG) return;
+  const std::string report = GetCrashReport();
+  if (report.empty()) {
+    mgos_http_send_error(nc, 404, "No crash report");
+    return;
+  }
+  mgos_http_send_head(nc, 200,
+                      "Content-Type: text/plain\r\n"
+                      "Pragma: no-store\r\n"
+                      "Connection: close\r\n",
+                      report.length());
+  mg_send(nc, report.data(), report.length());
   mgos_http_response_done(nc, true /* close */);
   (void) ev_data;
   (void) user_data;
@@ -397,6 +417,7 @@ bool DebugInit(HAPAccessoryServerRef *svr, HAPPlatformKeyValueStoreRef kvs,
   s_tcpm = tcpm;
   mgos_register_http_endpoint("/debug/info", DebugInfoHandler, NULL);
   mgos_register_http_endpoint("/debug/log", DebugLogHandler, nullptr);
+  mgos_register_http_endpoint("/debug/crash", DebugCrashHandler, nullptr);
 #if CS_PLATFORM == CS_P_ESP8266
   mgos_register_http_endpoint("/debug/core", DebugCoreHandler, nullptr);
 #endif

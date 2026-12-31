@@ -17,6 +17,9 @@ extern "C" {
 enum mgos_init_result mgos_debug_init(void);
 enum mgos_init_result mgos_debug_uart_init(void);
 
+/* Passes messages of other tasks to handlers of MGOS_EVENT_LOG. */
+void mgos_debug_run_deferred(void);
+
 #ifdef __cplusplus
 }
 #endif /* __cplusplus */

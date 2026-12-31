@@ -1,14 +1,15 @@
 // Tests of the web UI in a browser with a simulated device.
 // Usage: node test_web.js <index.html.gz> [directory for screenshots]
+//        node test_web.js <index.html.gz> --docs docs/images: makes the pictures of the documentation
 const fs = require("fs"), http = require("http");
 const {chromium} = require("playwright");
 
-const page = fs.readFileSync(process.argv[2]), shots = process.argv[3];
+const page = fs.readFileSync(process.argv[2]), docs = (process.argv[3] == "--docs" ? process.argv[4] : ""), shots = (docs ? "" : process.argv[3]);
 const realm = "shelly1-A1B2C3";
 const sha256 = (s) => require("crypto").createHash("sha256").update(s).digest("hex");
 const ha1 = sha256(`admin:${realm}:secret`);
 
-let password = false, polls = [], uploads = [], failsafe = false, sent = [];
+let lock = 0, password = false, polls = [], uploads = [], failsafe = false, sent = [];
 let components = [], more = {}, calls = [], fail = null, missing = 0, online = true;
 
 function info() {
@@ -23,6 +24,7 @@ function info() {
 
 function rpc(ws, msg) {
   let req = JSON.parse(msg), a = req.auth;
+  if (password && a && lock) return ws.send(JSON.stringify({id: req.id, error: {code: 429, message: JSON.stringify({wait: lock})}}));
   let ok = !password || (a && a.response == sha256(`${ha1}:${a.nonce}:00000001:${a.cnonce}:auth:${sha256("dummy_method:dummy_uri")}`));
   if (!ok) {
     let auth = {auth_type: "digest", nonce: "77", nc: "00000001", realm: realm, algorithm: "SHA-256"};
@@ -113,10 +115,18 @@ const device = http.createServer((q, r) => {
         return r.end();
       }
       r.setHeader("Content-Type", "text/plain");
-      r.write("App: Shelly1\r\n\r\n");
+      r.write(logStart);
       logs.push(r);
       r.on("close", () => logs.splice(logs.indexOf(r), 1));
       return;
+    }
+    if (q.url == "/debug/crash") {
+      if (password && !(q.headers.authorization || "").includes(`realm="${realm}"`)) {
+        r.statusCode = 401;
+        r.setHeader("WWW-Authenticate", `Digest qop="auth", realm="${realm}", nonce="80", algorithm=SHA-256`);
+        return r.end();
+      }
+      return r.end("App: Shelly1\nReason: crash\nUptime: 86400 s\nPC: 0x40212345\nBacktrace: 0x40212345 0x40210a3c\n");
     }
     if (!/^\/(ota)?(\?|$)/.test(q.url)) {
       r.statusCode = 404;
@@ -138,6 +148,7 @@ const site = http.createServer((q, r) => {
 });
 let dev, web;
 
+let logStart = "App: Shelly1\r\n\r\n";
 let logs = [];  // Connections that receive the log.
 let updates = [], releases = [];
 
@@ -155,6 +166,94 @@ function check(what, ok, details) {
 async function until(f) {
   for (let i = 0; i < 80 && !f(); i++) await wait(100);
   return f();
+}
+
+// Pictures of sections as they are after opening "Advanced".
+async function makeDocs(open) {
+  const system = {
+    name: "kitchen", host: "kitchen.local", version: "2.20.0", fw_build: "20270101-120000/2.20.0", uptime: 270000, auth_en: false,
+    wc_avail: true, gdo_avail: true, model: "ShellyPlus2PM", stock_fw_model: "SNSW-102P16EU", hap_running: true, hap_paired: true,
+    hap_ip_conns_active: 2, hap_ip_conns_max: 5, hap_ip_conns_limit: 12, hap_ip_conns_pending: 0, sys_temp: 47, wifi_en: true,
+    wifi_ssid: "Home", wifi_conn_ssid: "Home", wifi_pass: "***", wifi1_ssid: "", wifi_conn_rssi: -58, wifi_conn_ip: "192.168.1.20",
+    wifi_status: "got ip", wifi_ap_en: false, wifi_ap_ssid: "shelly-plus2pm-A1B2C3", wifi_ap_pass: "***", mac_address: "A1B2C3D4E5F6",
+    allowed_hosts: "", ntp_server: "", time: 1798790400, device_id: "shelly-plus2pm-A1B2C3", fw_prev: "2.19.1",
+    resets: {reason: "crash", crash: 1, watchdog: 0, brownout: 0, report: true}, hap_max_sessions: 5,
+  };
+  const c = Object.fromEntries(all().map((c) => [c.type, c]).reverse());
+  const lamp = {...c[0], name: "Lamp", state: true, auto_off: true, auto_off_delay: 300};
+  const button = {...c[3], name: "Wall button"};
+  const tiles = [lamp, {...c[4], name: "Blind"}, {...c[5], name: "Garage"}, {...c[12], name: "Kitchen"}, button];
+  releases = [{tag_name: "2.20.0", draft: false, prerelease: false, assets: []}, {tag_name: "2.19.1", draft: false, prerelease: false,
+    assets: [{name: "shelly-homekit-ShellyPlus2PM.zip", browser_download_url: `${web}/fw.zip`}]}];
+  // Name, page, components, selector (section number or whole page), changes.
+  const list = [
+    ["control", "control", tiles, ""],
+    ["settings", "devices", [lamp, button], ""],
+    ["switch", "devices", [lamp], 1],
+    ["light", "devices", [{...c[11], name: "Ceiling"}], 1],
+    ["roller-shutter", "devices", [{...c[4], name: "Blind"}], 1, {sys_mode: 1}],
+    ["garage-door", "devices", [{...c[5], name: "Garage"}], 1, {sys_mode: 2}],
+    ["button", "devices", [button], 1],
+    ["motion-sensor", "devices", [{...c[7], name: "Hallway", in_mode: 1}], 1],
+    ["temperature-sensor", "devices", [{...c[12], name: "Kitchen"}], 1],
+    ["homekit", "homekit", [], 0],
+    ["wifi", "network", [], 0],
+    ["hotspot", "network", [], 1],
+    ["time", "network", [], 2],
+    ["password", "security", [], 0],
+    ["allowed-hosts", "security", [], 1],
+    ["firmware", "system", [], 0],
+    ["device", "system", [], -1],
+    ["log", "log", [], 0],
+    ["crash-report", "log", [], 1],
+  ];
+  logStart = `App: ShellyPlus2PM 2.20.0 20270101-120000/2.20.0
+Uptime: 270000.12
+RAM: 141300 free, 118204 min free
+HAP server port: 9000
+HAP connection stats: 0/2/5
+
+270001120342 shelly_main.cpp:515     Up 270001.12, HAP 0/2/5 ns 2, RAM: 141300/118204; st 47; 0.1: st:1 in_st:0
+270004518811 shelly_output.cpp:86    Output 1: on -> off (HAP)
+270009120388 shelly_main.cpp:515     Up 270009.12, HAP 0/2/5 ns 2, RAM: 141180/118204; st 47; 0.1: st:0 in_st:0
+`;
+  const opts = {viewport: {width: 640, height: 800}, colorScheme: "light", deviceScaleFactor: 2, timezoneId: "UTC", locale: "en-GB"};
+  for (let [name, route, comps, what, changes] of list) {
+    more = {...system, ...changes};
+    components = comps;
+    let p = await open(`${dev}/#${route}`, true, opts);
+    await p.waitForSelector("#device_name:has-text('kitchen')");
+    await wait(900);
+    if (what !== "") {
+      for (let s of await p.$$("summary")) await s.click();
+    }
+    if (what === "") {
+      await p.screenshot({path: `${docs}/${name}.png`});
+    } else {
+      let s = await p.$$("main section");
+      await s.at(what).screenshot({path: `${docs}/${name}.png`});
+    }
+    await p.context().close();
+  }
+  logStart = "App: Shelly1\r\n\r\n";
+  // New device: hotspot, setup.
+  more = {...system, wifi_ssid: "", wifi_conn_rssi: 0, wifi_conn_ssid: "", wifi_conn_ip: "", hap_paired: false, sys_mode: 0};
+  components = [lamp];
+  let p = await open(`${dev}/`, true, opts);
+  await p.waitForSelector("#setup_btn");
+  await p.screenshot({path: `${docs}/setup.png`, fullPage: true});
+  await p.context().close();
+  // Log in after too many attempts.
+  more = {...system, auth_en: true};
+  password = true;
+  lock = 292;
+  p = await open(`${dev}/`, true, opts);
+  await p.waitForSelector("#auth_pass");
+  await p.fill("#auth_pass", "wrong password");
+  await p.click("#auth_log_in_btn");
+  await p.waitForSelector("#locked");
+  await (await p.$("#auth_container")).screenshot({path: `${docs}/locked.png`});
+  await p.context().close();
 }
 
 (async () => {
@@ -196,6 +295,11 @@ async function until(f) {
     });
     await p.goto(url).catch(() => {});
     return p;
+  }
+  if (docs) {
+    await makeDocs(open);
+    await browser.close();
+    process.exit(0);
   }
   const ota = `${dev}/ota?url=${web}/fw.zip`;
 
@@ -535,7 +639,17 @@ async function until(f) {
   check("passwords have to be the same", await p.isVisible(".err") && calls.length == 0);
   await p.fill("[data-k='g.pass_new2']", "secret88");
   await call("password", () => p.click("#save_btn"), [["Shelly.SetAuth", {user: "admin", realm, ha1: sha256(`admin:${realm}:secret88`)}]]);
+  more.ntp_server = "";
+  more.time = 1700000000;
+  await p.goto(`${dev}/#network`);
+  await p.fill("[data-k='g.ntp_server']", "bad server");
+  await p.click("#save_btn");
+  check("invalid time server", await p.isVisible(".err"));
+  await p.fill("[data-k='g.ntp_server']", "ntp.example.com");
+  await call("time server", () => p.click("#save_btn"), [["Shelly.SetConfig", {config: {ntp_server: "ntp.example.com"}}]]);
+  check("time", (await p.textContent("#time")).includes("2023"));
   more.auth_en = true;
+  await p.goto(`${dev}/#security`);
   await p.waitForSelector("[data-k='g.pass_old']", {timeout: 10000});
   await p.fill("[data-k='g.pass_new']", "secret99");
   await p.fill("[data-k='g.pass_new2']", "secret99");
@@ -792,10 +906,32 @@ async function until(f) {
   await p.goto(`${dev}/#log`);
   await p.waitForSelector("#log:has-text('App: Shelly1')");
   check("log with a password", logs.length == 1);
+  more = {resets: {reason: "crash", crash: 2, watchdog: 1, brownout: 0, report: true}};
+  await p.waitForSelector("#crash pre:has-text('PC: 0x40212345')");
+  check("crash report with a password", true);
+  await p.goto(`${dev}/#system`);
+  check("restarts", (await p.textContent("#reset_reason")).includes("Crash") && (await p.textContent("#reset_num")).includes("3"));
   await p.goto(`${dev}/#security`);
   more = {auth_en: true};
   await p.click("#f-logout");
   await p.waitForSelector("#auth_pass");
+  // Too many attempts: short waits are not visible, long ones are.
+  lock = 1;
+  await p.fill("#auth_pass", "secret");
+  await p.click("#auth_log_in_btn");
+  await wait(1500);
+  check("waits before the next attempt", !!await p.$("#auth_pass") && !await p.$("#locked"));
+  lock = 0;
+  await p.waitForSelector("#tab_control");
+  check("logged in after waiting", true);
+  lock = 6;
+  await p.reload();
+  await p.waitForSelector("#locked:has-text('Try again in 0:0')");
+  check("locked", await p.isDisabled("#auth_log_in_btn"));
+  if (shots) await shot(p, "locked");
+  lock = 0;
+  await p.waitForSelector("#tab_control");
+  check("logged in after the lock", true);
   check("no errors", p.errors.length == 0, p.errors);
   await p.context().close();
   password = false;

@@ -8,7 +8,10 @@ const updateInfoURL =
 const releasesURL = "https://github.com/vistalba/shelly-homekit/releases";
 const releasesAPI =
     "https://api.github.com/repos/vistalba/shelly-homekit/releases";
-const wikiURL = "https://github.com/mongoose-os-apps/shelly-homekit/wiki/";
+// Checked by tests/docs/test_docs.py.
+const docURL = (page) =>
+    "https://github.com/vistalba/shelly-homekit/blob/master/docs/" +
+    page.replace(/#|$/, ".md$&");
 // Every second while something is going on, see isRefreshNeeded().
 const uiRefreshInterval = 1;
 const uiIdleRefreshInterval = 5;
@@ -36,6 +39,7 @@ let setupDone = null;
 let loginNeeded = false;
 let loginFailed = false;
 let loginBusy = false;
+let lockedUntil = 0;
 let loginPass = "";  // Only until it has been used.
 let disconnected = false;
 let saving = false;
@@ -50,6 +54,8 @@ let logStatus = "Connecting";
 let logFollow = true;  // Scroll to the end.
 let logRunning = false;
 let logCtl = null;
+let crashReport = "";
+let crashOf = "";     // Restarts the report belongs to.
 let previous = null;  // Version to go back to, see findPrevious().
 let lastFwBuild = "";
 let lastComponents = [];
@@ -303,7 +309,7 @@ function groupHTML(key, title, main, advanced, help) {
   // Those that are not visible are collected too.
   let adv = (advanced || []).filter((f) => f).map(fieldHTML).join("");
   return `<section><div class="head"><h3>${esc(title)}</h3>${
-      help ? `<a href="${wikiURL}${help}" target="_blank">Help</a>` :
+      help ? `<a href="${docURL(help)}" target="_blank">Help</a>` :
              ""}</div>${main.map(fieldHTML).join("")}${
       adv ? `<details data-d="${key}" ${opened[key] ? "open" : ""}>
         <summary>Advanced</summary>${adv}</details>` :
@@ -360,7 +366,7 @@ const initialField = (k, cd) => select(`${k}.initial`, "After a power cut", [
   cd.in_mode >= 0 ? [3, "Position of the switch"] : null,
 ]);
 
-// Returns title, settings, advanced settings and page of the wiki.
+// Returns title, settings, advanced settings and page of the documentation.
 function compSettings(cd) {
   let k = compKey(cd), v = (n) => val(`${k}.${n}`);
   let title = cd.name || compTitle(cd);
@@ -422,7 +428,7 @@ function compSettings(cd) {
               toggle(`${k}.state_led_en`, "LED shows state") :
               null,
         ],
-        "Switch-Settings",
+        "switches",
       ];
     }
     case kLightBulb:
@@ -447,7 +453,7 @@ function compSettings(cd) {
               toggle(`${k}.svc_hidden`, "Hide in the Home app") :
               null,
         ],
-        "RGB-Settings",
+        "lights",
       ];
     case kWindowCovering: {
       let slats = v("slat_en");
@@ -528,7 +534,7 @@ function compSettings(cd) {
                   ] :
                   []),
         ],
-        "Roller-Shutter-Settings",
+        "roller-shutter",
       ];
     }
     case kGarageDoorOpener:
@@ -576,7 +582,7 @@ function compSettings(cd) {
               `${k}.pulse_time_ms`, "Pulse length", "ms", 20, 10000,
               {int: true}),
         ],
-        "Garage-Door-Opener-Settings",
+        "garage-door",
       ];
     case kTemperatureSensor:
       return [
@@ -595,14 +601,14 @@ function compSettings(cd) {
                              `${k}.update_interval`, "Measure every", "seconds",
                              1, 1000, {int: true}),
         ],
-        "Sensor-Settings",
+        "sensors",
       ];
     case kDisabledInput:
       return [
         title,
         [select(`${k}.type`, "Used as", inputTypes)],
         [],
-        "Input-Switch-Settings",
+        "inputs",
       ];
     case kStatelessSwitch:
     case kDoorbell:
@@ -622,7 +628,7 @@ function compSettings(cd) {
         [toggle(
             `${k}.inverted`, "Invert input",
             "For a contact that is normally closed.")],
-        "Input-Switch-Settings",
+        "inputs",
       ];
     default:
       if (!sensorNames[cd.type]) return null;
@@ -645,7 +651,7 @@ function compSettings(cd) {
         [toggle(
             `${k}.inverted`, "Invert input",
             "For a contact that is normally closed.")],
-        "Input-Switch-Settings",
+        "inputs",
       ];
   }
 }
@@ -763,7 +769,7 @@ function apPassCheck(v) {
 const pages = {
   devices: () => groupHTML(
                      "g", "This device", [deviceNameField(), modeField()], [],
-                     "General-Settings") +
+                     "web-interface#this-device") +
       lastInfo.components
           .map((cd) => {
             let s = compSettings(cd);
@@ -816,7 +822,7 @@ const pages = {
                         max,
                         "Each hub and each phone or computer at home uses one. Fewer need less memory. The device restarts.") :
                     null],
-               "HomeKit-settings") +
+               "homekit") +
         (code ? `<section>${code}</section>` : "");
   },
 
@@ -867,7 +873,7 @@ const pages = {
                      "Can delay the reaction of the device."),
                  info("MAC address", i.mac_address || "-", "mac_address"),
                ],
-               "WiFi-Settings") +
+               "network") +
         groupHTML(
                "ap", "Hotspot",
                [
@@ -886,7 +892,27 @@ const pages = {
                ],
                [ssidField("wifi_ap", "Name", {
                  required: "Please enter a name.",
-               })]);
+               })]) +
+        (i.ntp_server === undefined ?
+             "" :
+             groupHTML(
+                 "time", "Time",
+                 [
+                   info(
+                       "Time",
+                       i.time ? new Date(i.time * 1000).toLocaleString() :
+                                "Not known yet",
+                       "time"),
+                   text("g.ntp_server", "Time server", {
+                     placeholder: "Automatic",
+                     check: (v) => /^[A-Za-z0-9.-]{0,64}$/.test(v) ?
+                         "" :
+                         "Please enter a name or an IP address.",
+                     hint:
+                         "Leave empty to use the one of your router, or time.google.com if it does not have any.",
+                   }),
+                 ],
+                 [], "network#time"));
   },
 
   security: () =>
@@ -920,7 +946,7 @@ const pages = {
             }) :
                                null,
           ],
-          "Security-Settings") +
+          "security") +
       (lastInfo.allowed_hosts === undefined ?
            "" :
            groupHTML(
@@ -948,6 +974,7 @@ const pages = {
       i.uptime !== undefined ?
           info("Running for", durationStr(i.uptime), "uptime") :
           null,
+      ...restartInfo(),
       button("Restart", "Restart", "reboot"),
       button("Factory settings", "Reset", "reset", {
         cls: "bad",
@@ -955,9 +982,8 @@ const pages = {
       }),
     ];
     return firmwareHTML(online) +
-        (updateInProgress ?
-             "" :
-             groupHTML("sys", "Device", device, [], "System-Settings"));
+        (updateInProgress ? "" :
+                            groupHTML("sys", "Device", device, [], "device"));
   },
 
   log: () => `<section><div class="head"><h3>Log</h3>
@@ -968,8 +994,51 @@ const pages = {
       <button id="log_copy_btn" data-a="copyLog" ${
       logText ? "" : "disabled"}>Copy all</button></div>
       <pre id="log" data-keep tabindex="0" aria-label="Log"></pre>
-      <p class="pad"><small>Continues while you use the other pages. Can contain names of networks and addresses. Status requests of web interfaces are not shown.</small></p></section>`,
+      <p class="pad"><small>Continues while you use the other pages. Can contain names of networks and addresses. Status requests of web interfaces are not shown.</small></p></section>${
+      crashHTML()}`,
 };
+
+function restartInfo() {
+  let r = lastInfo.resets;
+  if (!r) return [];
+  let num = r.crash + r.watchdog + r.brownout, res = [];
+  let why = {
+    power: "Power on",
+    external: "Reset signal",
+    restart: "Restart",
+    crash: "Crash",
+    watchdog: "Did not react any more",
+    brownout: "Supply voltage too low",
+  };
+  res.push(info(
+      "Reason of the last start", why[r.reason] || "Unknown", "reset_reason"));
+  if (num) {
+    res.push(info(
+        "Unexpected restarts", num, "reset_num",
+        `Crash: ${r.crash}, did not react: ${r.watchdog}, voltage too low: ${
+            r.brownout}.${r.report ? " Report: see “Log”." : ""}`));
+  }
+  return res;
+}
+
+function crashHTML() {
+  if (!lastInfo.resets || !lastInfo.resets.report) return "";
+  let of = JSON.stringify(lastInfo.resets);
+  if (crashOf != of) {
+    crashOf = of;
+    crashReport = "Loading";
+    fetchDevice("/debug/crash")
+        .then((resp) => resp.text())
+        .then((text) => crashReport = text)
+        .catch((err) => crashReport = `Not available: ${errText(err)}`)
+        .then(() => draw());
+  }
+  return `<section id="crash"><div class="head"><h3>Last crash</h3>
+      <a href="${docURL("log#crash-report")}" target="_blank">Help</a></div>
+      <pre>${esc(crashReport)}</pre>
+      <p class="pad"><button data-a="copyCrash">Copy report</button></p>
+      </section>`;
+}
 
 function firmwareHTML(online) {
   let i = lastInfo, found = getVar("update_info");
@@ -1032,7 +1101,7 @@ function firmwareHTML(online) {
                        esc(found.notes)}" target="_blank">What is new in ${
                        esc(found.version)}</a></p>` :
                    "");
-  return groupHTML("fw", "Firmware", main, adv, "Firmware") +
+  return groupHTML("fw", "Firmware", main, adv, "firmware") +
       (notes || update.text || update.html ?
            `<section class="padtop">${notes}${status}</section>` :
            "");
@@ -1357,6 +1426,7 @@ function setupHTML() {
 }
 
 function loginHTML() {
+  let left = Math.ceil((lockedUntil - Date.now()) / 1000);
   return `<section class="login" id="auth_container"><h3>Log in</h3>
     <div class="f wide"><label for="auth_pass">Password</label>
     <input type="password" id="auth_pass" autocomplete="current-password" value="">
@@ -1364,10 +1434,15 @@ function loginHTML() {
       loginFailed ?
           `<span class="err" role="alert">Wrong password.</span>
         <a id="forgot_password" target="_blank" href="${
-              wikiURL}Security-Settings#password-recovery">Forgot password?</a>` :
+              docURL("security#forgotten-password")}">Forgot password?</a>` :
+          ""}${
+      left > 0 ?
+          `<span class="err" id="locked">Too many attempts from this address.
+        Try again in ${Math.floor(left / 60)}:${
+              String(left % 60).padStart(2, "0")}.</span>` :
           ""}</div>
     <p class="pad"><button class="pri" id="auth_log_in_btn" data-a="login" ${
-      loginBusy ? "disabled" : ""}>Log in</button></p></section>`;
+      loginBusy || left > 0 ? "disabled" : ""}>Log in</button></p></section>`;
 }
 
 function draw() {
@@ -1741,6 +1816,7 @@ async function save() {
   if ("g.allowed_hosts" in edits) {
     cfg.allowed_hosts = parseAllowedHosts(val("g.allowed_hosts"));
   }
+  if ("g.ntp_server" in edits) cfg.ntp_server = val("g.ntp_server").trim();
   draw();
   try {
     for (let c of comps) {
@@ -1751,7 +1827,8 @@ async function save() {
       await setConfig({config: cfg});
       dropEdits(
           (key) =>
-              /^g\.(name|sys_mode|hap_max_sessions|allowed_hosts)$/.test(key));
+              /^g\.(name|sys_mode|hap_max_sessions|allowed_hosts|ntp_server)$/
+                  .test(key));
     }
     let pass = val("g.pass_new");
     if (pass) await setAuth(pass);
@@ -1825,6 +1902,9 @@ const actions = {
     logFollow = el("log_follow").checked;
     showLog();
   },
+  copyCrash: () => toast(
+      copyText(crashReport) ? "Report copied" :
+                              "Not possible, please mark the text"),
   copyLog: () => toast(
       copyText(logText) ? "Log copied" : "Not possible, please mark the text"),
   check: () => {
@@ -2140,6 +2220,18 @@ function connectWebSocket() {
           el("auth_pass").focus();
           ri.reject(new Error("Please log in"));
         }
+      } else if (resp.error && resp.error.code == 429) {
+        // The device does not check any password now.
+        let wait = JSON.parse(resp.error.message).wait;
+        if (wait <= 5) {
+          sleep(wait * 1000)
+              .then(() => callDeviceAuth(ri.method, ri.params, ri.ar))
+              .then((resp) => ri.resolve(resp))
+              .catch((err) => ri.reject(err));
+          return;
+        }
+        if (lastInfo === null) locked(wait);
+        ri.reject(new Error("Too many wrong passwords, try again later"));
       } else {
         if (ri.ar) {
           if (loginNeeded) pauseAutoRefresh = loginNeeded = false;
@@ -2254,9 +2346,27 @@ function callDevice(method, params) {
   return callDeviceAuth(method, params, null);
 }
 
+// Shows for how long it is not possible to log in.
+function locked(wait) {
+  pauseAutoRefresh = loginNeeded = true;
+  loginBusy = false;
+  let running = (lockedUntil > Date.now());
+  lockedUntil = Date.now() + wait * 1000;
+  let tick = () => {
+    draw();
+    if (Date.now() < lockedUntil) {
+      setTimeout(tick, 1000);
+    } else if (getVar(authInfoKey)) {
+      // This is what it wanted to use before.
+      getInfo().then(onInfo).catch(() => draw());
+    }
+  };
+  running ? draw() : tick();
+}
+
 function doLogin() {
   loginPass = el("auth_pass").value;
-  if (!loginPass || loginBusy) return;
+  if (!loginPass || loginBusy || Date.now() < lockedUntil) return;
   loginBusy = true;
   draw();
   getInfo().then(onInfo).catch(() => {
@@ -2288,7 +2398,22 @@ async function runLog() {
   }
 }
 
-async function readLog(ar) {
+// Browsers do not support SHA-256 digest authentication, so do it here.
+async function fetchDevice(uri, signal, ar) {
+  let resp = await fetch(`http://${host}${uri}`, {
+    headers: ar ? {"Authorization": ar.httpAuth} : {},
+    signal,
+  });
+  let authHdr = resp.headers.get("www-authenticate");
+  if (resp.status == 401 && !ar && authHdr) {
+    ar = getAuthResp(authHeaderToReq("GET", uri, authHdr, "00000001"));
+    if (ar) return fetchDevice(uri, signal, ar);
+  }
+  if (!resp.ok) throw new Error(`${resp.status} ${resp.statusText}`);
+  return resp;
+}
+
+async function readLog() {
   const uri = "/debug/log?follow=1";
   let ctl = logCtl = new AbortController(), timer;
   // There is a line every 8 seconds, connection is dead if not.
@@ -2298,17 +2423,7 @@ async function readLog(ar) {
   };
   alive();
   try {
-    // Browsers do not support SHA-256 digest authentication, so do it here.
-    let resp = await fetch(`http://${host}${uri}`, {
-      headers: ar ? {"Authorization": ar.httpAuth} : {},
-      signal: ctl.signal,
-    });
-    let authHdr = resp.headers.get("www-authenticate");
-    if (resp.status == 401 && !ar && authHdr) {
-      ar = getAuthResp(authHeaderToReq("GET", uri, authHdr, "00000001"));
-      if (ar) return await readLog(ar);
-    }
-    if (!resp.ok) throw new Error(`${resp.status} ${resp.statusText}`);
+    let resp = await fetchDevice(uri, ctl.signal);
     setLogStatus("Live");
     let reader = resp.body.getReader(), dec = new TextDecoder(), rest = "";
     if (logText) addLog("\n--- Connected again ---\n");

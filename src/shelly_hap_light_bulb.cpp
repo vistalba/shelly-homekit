@@ -231,7 +231,12 @@ void LightBulb::SetColorTemperature(int color_temperature,
                 cfg_->color_temperature, color_temperature));
 
   cfg_->color_temperature = color_temperature;
-  dirty_ = true;
+  // Adaptive lighting changes it every minute, do not write that to flash.
+  // It is saved together with the next change by the user.
+  if (source != kChangeReasonAuto &&
+      source != kChangeReasonAutoWithNotification) {
+    dirty_ = true;
+  }
   if (color_temperature_characteristic != nullptr &&
       source != kChangeReasonAuto) {
     color_temperature_characteristic->RaiseEvent();

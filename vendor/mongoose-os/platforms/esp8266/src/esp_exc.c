@@ -41,6 +41,7 @@
 #include "esp_coredump.h"
 #include "esp_hw.h"
 #include "esp_hw_wdt.h"
+#include "esp_reset_info.h"
 #include "esp_uart.h"
 
 extern void esp_system_restart_low_level(void);
@@ -73,23 +74,27 @@ void esp_exc_printf(const char *fmt, ...) {
 
 extern uint32_t ets_task_top_of_stack;
 
+bool esp_is_return_addr(uint32_t v) {
+  /* Does it look like an IRAM or flash pointer? */
+  if (!((v >= 0x40100003 && v < 0x40108000) ||
+        (v >= 0x40200003 && v < 0x40300000))) {
+    return false;
+  }
+  /* Check instruction immediately before the one that the pointer points to,
+   * it should be a call instruction. Only aligned words can be read. */
+  const uint32_t a = v - 3, sh = (a & 3) * 8;
+  const uint32_t *p = (const uint32_t *) (a & ~3);
+  uint32_t vp = p[0] >> sh;
+  if (sh > 8) vp |= p[1] << (32 - sh);
+  return ((vp & 0x3f) == 5 /* call0 */ || (vp & 0xffffff) == 0xc0 /* callx0 */);
+}
+
 void esp_exc_extract_backtrace(void *sp, char *buf, int buf_len) {
   // Try to find some code pointers in the overflowed and top parts of stack.
   for (const uint32_t *p = sp; p < (uint32_t *) 0x40000000; p++) {
     if (((uintptr_t) p & 0xf) != 0xc) continue;
     uint32_t v = *p;
-    /* Does it look like an IRAM or flash pointer? */
-    if (!((v >= 0x40100000 && v < 0x40108000) ||
-          (v >= 0x40200000 && v < 0x40300000))) {
-      continue;
-    }
-    /* Does it look like a return pointer?
-     * Check instruction immediately before the one that the pointer points to,
-     * it should be a call instruction. */
-    uint32_t vp = *((uint32_t *) (v - 3));
-    bool is_call =
-        ((vp & 0x3f) == 5 /* call0 */ || (vp & 0xffffff) == 0xc0 /* callx0 */);
-    if (!is_call) continue;
+    if (!esp_is_return_addr(v)) continue;
     int l = snprintf(buf, buf_len - 1, "%s %d:%#08lx", buf,
                      (((intptr_t) &ets_task_top_of_stack) - (intptr_t) p), v);
     if (l >= buf_len - 10) break;
@@ -138,6 +143,7 @@ NOINSTR __attribute__((noreturn)) void esp_exc_common(uint32_t cause,
     /* We are rebooting anyway, don't raise any noise. */
     esp_system_restart_low_level();
   }
+  esp_save_crash_info(cause, regs);
   esp_print_exc_info(cause, regs);
   esp_dump_core(cause, regs);
 #ifdef MGOS_STOP_ON_EXCEPTION

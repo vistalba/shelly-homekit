@@ -11,3 +11,6 @@ foreach(bin_lib ${app_bin_libs})
   add_prebuilt_library(${target_name} ${bin_lib})
   target_link_libraries(${CMAKE_PROJECT_NAME}.elf PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,${target_name}>")
 endforeach()
+
+# To store information about crashes, see esp32xx_reset_info.c.
+target_link_options(${CMAKE_PROJECT_NAME}.elf PRIVATE "-Wl,--wrap=esp_panic_handler")

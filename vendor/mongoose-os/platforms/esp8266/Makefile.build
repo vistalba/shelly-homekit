@@ -103,6 +103,7 @@ MGOS_SRCS += cs_base64.c cs_dbg.c cs_time.c mbuf.c mg_str.c str_util.c cs_file.c
 
 MGOS_SRCS += esp_config.c \
              esp_coredump.c \
+             esp_reset_info.c \
              esp_debug.c \
              esp_exc.c \
              esp_flash_writer.c \

@@ -20,7 +20,7 @@ attempt to update them to the latest firmware version available.
 This script will not flash any firmware to a device that is not already on a
 version of this firmware, if you are looking to flash your device from stock
 or any other firmware please follow instructions here:
-https://github.com/mongoose-os-apps/shelly-homekit/wiki
+https://github.com/vistalba/shelly-homekit/tree/master/docs
 
 usage: flash-shelly.py [-h] [--app-version] [-f] [-l] [-m {homekit,keep,revert}] [-i {1,2,3}] [-ft {homekit,stock,all}] [-mt MODEL_TYPE_FILTER] [-dn DEVICE_NAME_FILTER] [-a] [-q] [-e [EXCLUDE ...]] [-n]
                        [-y] [-V VERSION] [--force] [--variant VARIANT] [--local-file LOCAL_FILE] [-c HAP_SETUP_CODE] [--ip-type {dhcp,static}] [--ip IPV4_IP] [--gw IPV4_GW] [--mask IPV4_MASK]
@@ -567,7 +567,7 @@ class Device(Detection):
       logger.error("")
       logger.error(f"{RED}Failed to lookup online firmware information{NC}")
       logger.error("For more information please point your web browser to:")
-      logger.error("https://github.com/mongoose-os-apps/shelly-homekit/wiki/Flashing#script-fails-to-run")
+      logger.error("https://github.com/vistalba/shelly-homekit#installation")
     return release_info
 
   def parse_homekit_release_info(self):

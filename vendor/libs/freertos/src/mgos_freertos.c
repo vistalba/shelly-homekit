@@ -47,6 +47,7 @@ extern const char *mg_build_version, *mg_build_id;
 
 static QueueHandle_t s_main_queue;
 static SemaphoreHandle_t s_mgos_mux;
+static TaskHandle_t s_mgos_task;
 #if MGOS_BG_TASK_PRIORITY > 0
 static QueueHandle_t s_bg_queue;
 #else
@@ -117,8 +118,13 @@ static enum mgos_init_result mgos_init2(void) {
   return r;
 }
 
+bool mgos_freertos_in_main_task(void) {
+  return (s_mgos_task == NULL || xTaskGetCurrentTaskHandle() == s_mgos_task);
+}
+
 void mgos_task(void *arg UNUSED_ARG) {
   struct mgos_event e;
+  s_mgos_task = xTaskGetCurrentTaskHandle();
 
   mgos_wdt_enable();
   mgos_wdt_set_timeout(MGOS_EARLY_WDT_TIMEOUT);
@@ -180,6 +186,7 @@ IRAM bool mgos_invoke_cb(mgos_cb_t cb, void *arg, uint32_t flags) {
 }
 
 static void mgos_mg_do_poll(void) {
+  mgos_debug_run_deferred();
   if (mongoose_poll(0) == 0) {
     /* Nothing is happening now, see when next timer is due. */
     const int timeout_ms =

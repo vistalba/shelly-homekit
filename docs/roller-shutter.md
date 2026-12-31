@@ -1,6 +1,8 @@
 # Roller shutter mode
 
-Available on Shelly 2.5, Plus 2PM and 2PM Gen3: Settings → Devices → Used as → Roller shutter.
+Available on Shelly 2.5, Plus 2PM and 2PM Gen3: "Settings" → "Devices" → "This device" → "Used as" → "Roller shutter".
+
+![Settings of a roller shutter](images/roller-shutter.png)
 
 ## Calibration
 

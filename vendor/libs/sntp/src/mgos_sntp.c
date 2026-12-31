@@ -179,6 +179,17 @@ static void mgos_sntp_net_ev(int ev, void *evd, void *arg) {
   (void) arg;
 }
 
+void mgos_sntp_sync(void) {
+  if (!mgos_sys_config_get_sntp_enable()) return;
+  mgos_clear_timer(s_state.retry_timer_id);
+  s_state.retry_timer_id = MGOS_INVALID_TIMER_ID;
+  mgos_sntp_update_server();
+  s_state.sync_ok = false;
+  s_state.retry_timeout_ms = 0;
+  s_state.idx = 1; /* Will be 0 at the next query: start with local server. */
+  mgos_sntp_retry();
+}
+
 double mgos_sntp_get_last_synced_uptime(void) {
   return s_state.last_synced_uptime;
 }

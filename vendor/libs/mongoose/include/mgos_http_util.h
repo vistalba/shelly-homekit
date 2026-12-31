@@ -52,16 +52,35 @@ bool mgos_http_check_digest(struct mg_str method, struct mg_str uri,
                             FILE *fp);
 
 /*
+ * Protection from guessing of passwords. After a wrong password nothing is
+ * accepted from the same address for a few seconds, after a number of them for
+ * some minutes. Other addresses are not affected, otherwise anybody could lock
+ * out the owner. Address is IPv4 in network byte order, 0 is not limited.
+ *
+ * Returns the number of seconds until the next attempt will be accepted, 0 if
+ * there is no need to wait. Nothing must be checked (or reported) until then.
+ */
+int mgos_http_auth_wait(uint32_t ip4);
+
+/* Reports the result of checking a password. */
+void mgos_http_auth_result(uint32_t ip4, bool ok);
+
+/*
  * Checks the Authorization header of the request. If domain or file is not
  * set, everybody is authorized. If the file cannot be read, nobody is.
  * If `user` is not NULL, stores name of the user from the header: set only
  * if credentials were checked and are valid, points into the request.
  */
-bool mgos_http_is_authorized(const struct mg_http_message *hm,
+bool mgos_http_is_authorized(struct mg_connection *c,
+                             const struct mg_http_message *hm,
                              const char *domain, const char *file,
                              enum mg_auth_algo algo, struct mg_str *user);
 
-/* Sends a 401 response with a digest challenge, then closes the connection. */
+/*
+ * Sends a 401 response with a digest challenge, then closes the connection.
+ * If credentials were refused by mgos_http_is_authorized() because of too many
+ * attempts, sends 429 and the time to wait instead.
+ */
 void mgos_http_send_auth_request(struct mg_connection *c, const char *domain,
                                  enum mg_auth_algo algo,
                                  const char *extra_headers);

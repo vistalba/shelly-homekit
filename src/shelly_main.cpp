@@ -25,6 +25,10 @@
 #include "mgos_http_server.h"
 #include "mgos_ota.h"
 #include "mgos_rpc.h"
+#if CS_PLATFORM == CS_P_ESP32 || CS_PLATFORM == CS_P_ESP8266
+#include "mgos_reset_info.h"
+#endif
+#include "mgos_sntp.h"
 
 #include "mongoose.h"
 
@@ -55,6 +59,7 @@
 #include "shelly_input.hpp"
 #include "shelly_ota.hpp"
 #include "shelly_output.hpp"
+#include "shelly_reset_info.hpp"
 #include "shelly_rpc_service.hpp"
 #include "shelly_switch.hpp"
 #include "shelly_sys_led_btn.hpp"
@@ -463,6 +468,11 @@ bool AllComponentsIdle() {
 
 static void StatusTimerCB(void *arg) {
   static uint8_t s_cnt = 0;
+#if CS_PLATFORM == CS_P_ESP32 || CS_PLATFORM == CS_P_ESP8266
+  if (mgos_sntp_get_last_synced_uptime() > 0) {
+    mgos_reset_info_set_time((uint32_t) mg_time());
+  }
+#endif
   auto sys_temp = GetSystemTemperature();
   if (mgos_sys_config_get_shelly_legacy_hap_layout() &&
       !HAPAccessoryServerIsPaired(&s_server)) {
@@ -765,6 +775,8 @@ void SetIdentifyCB(mgos::hap::Accessory::IdentifyCB cb) {
 }
 
 void InitApp() {
+  ResetInfoInit();
+
   struct mgos_http_endpoint_opts opts = {};
   mgos_register_http_endpoint_opt("/", HTTPHandler, opts);
   // Support /ota?url=... updates a-la stock.

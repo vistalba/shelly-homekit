@@ -10,12 +10,14 @@ broken.zip is a build that crashes at start (QEMU_CRASH=1).
 """
 import asyncio
 import base64
+import glob
 import hashlib
 import http.server
 import json
 import os
 import re
 import ssl
+import subprocess
 import sys
 import threading
 import time
@@ -244,10 +246,42 @@ async def main():
         n0 = len(boots())
         check(f"update {i + 1} is permanent", boots()[-1] == slot, boots())
 
+    with zipfile.ZipFile(FW) as z:
+        is_c3 = b'"esp32c3"' in z.read(next(n for n in z.namelist() if n.endswith("manifest.json")))
+    # Emulator of ESP32-C3 is started again for every reboot, its RTC memory is lost.
+    if not is_c3:
+        rpc("Shelly.SetConfig", {"config": {"debug_en": True}})
+        try:
+            requests.post(f"{URL}/rpc/Shelly.Abort", json={}, timeout=5)
+        except requests.exceptions.RequestException:
+            pass
+        info = await wait_up(n0 + 1)
+        n0 = len(boots())
+        r = info["resets"]
+        check("crash is counted", r["reason"] == "crash" and r["crash"] == 1 and r["report"], r)
+        report = requests.get(f"{URL}/debug/crash", timeout=20).text
+        with open(LOG + ".crash", "w") as f:
+            f.write(report)
+        elf = glob.glob("build_QEMU/objs/*.elf")[0]
+        out = subprocess.run([sys.executable, "tools/decode-crash.py", f.name, elf], capture_output=True, text=True)
+        print(out.stdout, out.stderr)
+        check("function that crashed is in the report", "AbortHandler" in out.stdout and "Task: mgos" in report)
+        check("report has version", info["fw_build"] in report, report)
+        # Messages of the other tasks have to get into the log too.
+        text = requests.get(f"{URL}/debug/log", timeout=20).text
+        check("messages of ESP-IDF are in the log", "ip: 10.77.0.10" in text, text)
+        rpc("Shelly.SetConfig", {"config": {"debug_en": False}})
+        rpc("Sys.Reboot")
+        info = await wait_up(n0 + 1)
+        n0 = len(boots())
+        r = info["resets"]
+        check("normal restart is not counted", r["reason"] == "restart" and r["crash"] == 1 and r["report"], r)
+
     check("broken update accepted", update(BROKEN))
     info = await wait_up(n0 + 2, 90)
     check("reverted automatically", boots()[-1] == slot and boots()[-2] != slot, boots())
     check("still paired after revert", info["hap_paired"])
+    check("reason of the revert is known", is_c3 or info["resets"]["crash"] == 2, info["resets"])
 
     if STOCK:
         pos = len(log())

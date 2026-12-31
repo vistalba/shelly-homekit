@@ -87,8 +87,8 @@ static struct endpoint *find_endpoint(struct mg_str uri) {
 
 static bool check_auth(struct mg_connection *c, struct mg_http_message *hm,
                        const struct endpoint *ep) {
-  if (mgos_http_is_authorized(hm, ep->opts.auth_domain, ep->opts.auth_file,
-                              ep->opts.auth_algo, NULL)) {
+  if (mgos_http_is_authorized(c, hm, ep->opts.auth_domain,
+                              ep->opts.auth_file, ep->opts.auth_algo, NULL)) {
     return true;
   }
   mgos_http_send_auth_request(c, ep->opts.auth_domain, ep->opts.auth_algo,
