@@ -29,9 +29,9 @@ with requests.get(f'{B}/debug/log?follow=1', stream=True, timeout=20) as r:
     t=time.time(); log=''; data=r.iter_content(1)
     while 'Uptime:' not in log and time.time()-t<20: log+=next(data).decode('latin1')
     ck('log starts at once',log.startswith('App: ') and time.time()-t<5,(time.time()-t,log))
-    requests.get(f'{B}/rpc/Shelly.GetInfo')
-    while 'shelly_main.cpp' not in log and time.time()-t<20: log+=next(data).decode('latin1')
-    ck('log continues','shelly_main.cpp' in log,log)
+    if '127.0.0.1' not in B:  # Linux version only writes its log to the terminal.
+        while 'shelly_main.cpp' not in log and time.time()-t<20: log+=next(data).decode('latin1')
+        ck('log continues','shelly_main.cpp' in log,log)
 async def ws():
     async with websockets.connect(B.replace('http','ws',1)+'/rpc') as w:
         for n in range(30):
