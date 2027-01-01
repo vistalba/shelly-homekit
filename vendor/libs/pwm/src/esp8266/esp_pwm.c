@@ -150,16 +150,22 @@ bool mgos_pwm_set(int pin, int freq, float duty) {
    */
   if (freq > 0 && freq < 10) return false;
 
-  p = find_or_create_pwm_info(pin, (freq > 0) && (duty > 0));
-  if (p == NULL) {
-    return false;
+  /* Always on or off: no need for interrupts, pin is not touched by ISR. */
+  const bool on = (freq > 0 && duty >= 1);
+  if (freq <= 0 || duty <= 0 || on) {
+    p = find_or_create_pwm_info(pin, false);
+    if (p != NULL) {
+      remove_pwm_info(p);
+      pwm_configure_timer();
+    }
+    if (on) mgos_gpio_set_mode(pin, MGOS_GPIO_MODE_OUTPUT);
+    mgos_gpio_write(pin, on);
+    return true;
   }
 
-  if (freq <= 0 || duty <= 0) {
-    remove_pwm_info(p);
-    pwm_configure_timer();
-    mgos_gpio_write(pin, 0);
-    return true;
+  p = find_or_create_pwm_info(pin, true);
+  if (p == NULL) {
+    return false;
   }
 
   int period = roundf((float) TMR_FREQ / freq);

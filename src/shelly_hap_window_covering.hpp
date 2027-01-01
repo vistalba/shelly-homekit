@@ -189,6 +189,8 @@ class WindowCovering : public Component, public mgos::hap::Service {
   int64_t last_hap_set_tgt_pos_ = 0;
   Direction moving_dir_ = Direction::kNone;
   Direction last_move_dir_ = Direction::kNone;
+  // Current target was set to an intermediate position by HomeKit or web UI.
+  bool tgt_pos_explicit_ = false;
 
   int64_t move_begin_ = 0;  // Time when output was turned on.
   float move_start_slat_ = 0;

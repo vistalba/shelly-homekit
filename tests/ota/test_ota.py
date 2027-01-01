@@ -57,19 +57,21 @@ for pkg in PKGS:
     fwd, fsd = z.read(names[fw["src"]]), z.read(names[fs["src"]])
     slots = [((fw["addr"], fw["size"]), (fs["addr"], fs["size"])),
              ((fw["addr1"], fw["size"]), (fs["addr1"], fs["size"]))]
+    # Shelly Plug has 4 MB.
+    flash_kb = 2048 if max(fw["addr1"], fs["addr1"]) < 0x200000 else 4096
     for cur in (0, 1):
         nfw, nfs = slots[1 - cur]
         for chunk in (1024, 1, 1460, 777, 5000)[: (5 if cur == 0 else 1)]:
             if chunk == 1:
                 chunk = 13
-            r, fl = run(data, 2048, cur, *slots[cur], chunk=chunk)
+            r, fl = run(data, flash_kb, cur, *slots[cur], chunk=chunk)
             ok = (r.get("result") == 1 and r["restarts"] == 1 and r["violations"] == 0 and r["rom"] == 1 - cur
                   and (r["fw"], r["fw_size"], r["fs"], r["fs_size"]) == (*nfw, *nfs) and r["first"] == 1
                   and fl[nfw[0]:nfw[0] + len(fwd)] == fwd and fl[nfs[0]:nfs[0] + len(fsd)] == fsd)
             check(f"update from slot {cur}, chunks of {chunk}", ok, r)
 
-    def rejected(name, d, cur=0, flash=2048, slot=None):
-        r, _ = run(d, flash, cur, *(slot or slots[cur]))
+    def rejected(name, d, cur=0, slot=None):
+        r, _ = run(d, flash_kb, cur, *(slot or slots[cur]))
         check(f"rejected: {name} ({r.get('msg')})",
               r.get("done") == 1 and r["result"] <= 0 and r["restarts"] == 0 and r["violations"] == 0 and r["fw"] in (0, 0x8000)
               and r["first"] == 0, r)
@@ -91,8 +93,8 @@ for pkg in PKGS:
     rejected("overwrites running firmware", addr("fw", "addr1", 0x10000))
     rejected("overwrites running fs", addr("fw", "addr1", fs["addr"]))
     rejected("overwrites boot loader", addr("fs", "addr1", 0x1000))
-    rejected("overwrites system params", addr("fs", "addr1", 0x1fc000 - 0x3f000))
-    rejected("beyond the end of flash", addr("fw", "addr1", 0x1f0000))
+    rejected("overwrites system params", addr("fs", "addr1", flash_kb * 1024 - 0x4000 - 0x3f000))
+    rejected("beyond the end of flash", addr("fw", "addr1", flash_kb * 1024 - 0x10000))
     rejected("overflow", addr("fw", "addr1", 0xfffff000))
     # 4 MB flash and slot layout that is not ours, like in some stock versions.
     r, fl = run(data, 4096, 0, (0x8000, 0x90000), (0xbb000, 0x40000))

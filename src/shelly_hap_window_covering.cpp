@@ -452,6 +452,7 @@ Status WindowCovering::SetState(const std::string &state_json) {
   if (tgt_pos >= 0) {
     if (tgt_pos == 0 && tgt_slat < 0) CloseSlats("RPC");
     SetTgtPos(tgt_pos, "RPC");
+    tgt_pos_explicit_ = (tgt_pos != kFullyClosed && tgt_pos != kFullyOpen);
   } else if (tgt_pos == -1) {
     Stop("RPC");
   }
@@ -680,6 +681,7 @@ void WindowCovering::SetTgtPos(float new_tgt_pos, const char *src) {
   LOG(LL_INFO,
       ("WC %d: Tgt pos %.2f -> %.2f (%s)", id(), tgt_pos_, new_tgt_pos, src));
   tgt_pos_ = new_tgt_pos;
+  tgt_pos_explicit_ = false;
 #ifdef SUPPORTS_GDO
   if (service_type_ == ServiceType::GARAGE_DOOR) {
     tgt_state_char_->RaiseEvent();
@@ -738,11 +740,20 @@ void WindowCovering::HAPSetTgtPos(float value) {
   // slats.
   if (value == kFullyClosed && !slat_pending_ && CloseSlats("HAP")) return;
 
+  const bool intermediate = (value != kFullyClosed && value != kFullyOpen);
+  // A tap on the tile only opens the cover if it is closed or closing.
+  const bool open_slider = (value == kFullyOpen && tgt_pos_ != kFullyClosed);
+  // Position was chosen with the slider and not by stopping the cover halfway:
+  // no need to guess, a tap closes it.
+  const bool close_slider =
+      (value == kFullyClosed && moving_dir_ == Direction::kNone &&
+       tgt_pos_explicit_);
+
   // If the specified position is intermediate or we have no basis for guessing,
   // just do what we are told.
-  if ((value != kFullyClosed && value != kFullyOpen) ||
-      lmd == Direction::kNone) {
+  if (intermediate || open_slider || close_slider || lmd == Direction::kNone) {
     SetTgtPos(value, "HAP");
+    tgt_pos_explicit_ = intermediate;
   } else if ((value == kFullyClosed &&
               (cur_pos_ == kFullyClosed || tgt_pos_ == kFullyClosed)) ||
              (value == kFullyOpen &&
@@ -1053,7 +1064,9 @@ void WindowCovering::RunOnce() {
         // We stoped moving. Reconcile target position with current,
         // pretend we wanted to be exactly where we ended up.
         if (std::abs(tgt_pos_ - cur_pos_) < 1) {
+          const bool was_explicit = tgt_pos_explicit_;
           SetTgtPos(cur_pos_, "fixup");
+          tgt_pos_explicit_ = was_explicit;
         }
       }
       Move(Direction::kNone);  // Stop moving immediately to minimize error.

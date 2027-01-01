@@ -307,6 +307,43 @@ async def test_homekit():
     await put((HOLD, True))
     c = await asyncio.to_thread(settle)
     check("hold", 5 < c["cur_pos"] < 40 and abs(c["cur_pos"] - motor.pos) < 4, (c, motor.pos))
+
+    # Commands right after each other: slider does what it says, taps on the tile (always 0 if the
+    # cover is not closed or closing) cycle through open - stop - close - stop.
+    await asyncio.to_thread(config, slat_en=False)
+    # Server uses another port after this change until it is restarted.
+    rpc("Sys.Reboot")
+    await asyncio.sleep(5)
+
+    async def go(name, pos, want):
+        await put((TGT_POS, pos))
+        c = await asyncio.to_thread(settle)
+        check(name, abs(c["cur_pos"] - want) < 3 and abs(motor.pos - want) < 4, (c, motor.pos))
+
+    async def stop(name, first, second):
+        await put((TGT_POS, first))
+        await asyncio.sleep(3)
+        await put((TGT_POS, second))
+        c = await asyncio.to_thread(settle)
+        check(name, 15 < c["cur_pos"] < 85 and abs(c["cur_pos"] - motor.pos) < 6, (c, motor.pos))
+
+    await go("slider: open", 100, 100)
+    await go("slider: half closed", 50, 50)
+    await go("slider: open after half closed", 100, 100)
+    await go("slider: half closed again", 50, 50)
+    await go("slider: closed after half closed", 0, 0)
+    await go("slider: half open", 50, 50)
+    await go("slider: closed after half open", 0, 0)
+    await go("slider: half open again", 50, 50)
+    await go("slider: open after half open", 100, 100)
+    await go("closed", 0, 0)
+    await stop("tap while opening: stop", 100, 0)
+    await go("next tap: close", 0, 0)
+    await go("open", 100, 100)
+    await stop("tap while closing: stop", 0, 100)
+    await go("next tap: open", 0, 100)
+    await stop("stopped again", 0, 100)
+    await go("slider: open after a stop", 100, 100)
     await pairing.close()
     await controller.async_stop()
     await browser.async_cancel()

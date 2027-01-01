@@ -108,7 +108,7 @@ conds:
     apply:
       libs:
         - location: https://github.com/mongoose-os-libs/vfs-dev-part
-        - location: https://github.com/markirb/vfs-fs-lfs
+        # No LFS here: it is not used, root FS is SPIFFS, and there is no space.
         - location: https://github.com/mongoose-os-libs/vfs-fs-spiffs
       config_schema:
         - ["device.id", "esp8266_??????"]
