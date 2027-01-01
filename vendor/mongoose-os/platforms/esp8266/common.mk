@@ -58,3 +58,7 @@ CXXFLAGS = -std=gnu++11 -fno-exceptions -fno-rtti $(C_CXX_FLAGS)
 # linker flags used to generate the main object file
 LDFLAGS = -nostdlib -Wl,--no-check-sections -u call_user_start \
           -Wl,-static -Wl,--gc-sections
+# newlib has sprintf and sscanf twice, with and without floating point. We need
+# the former, it can do everything. Saves 6 KB.
+LDFLAGS += -Wl,--defsym=_svfiprintf_r=_svfprintf_r \
+           -Wl,--defsym=__ssvfiscanf_r=__ssvfscanf_r

@@ -41,6 +41,10 @@
 #define MBEDTLS_SHA1_C
 #define MBEDTLS_SHA256_C
 #define MBEDTLS_SHA224_C
+#ifdef __xtensa__
+/* ESP8266 has it in ROM, see sha1_alt.h. */
+#define MBEDTLS_SHA1_ALT
+#endif
 
 /*
  * Exponents used by SRP are 256 to 512 bits long. The table takes 2^N numbers

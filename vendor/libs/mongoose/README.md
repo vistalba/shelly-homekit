@@ -7,6 +7,7 @@
 | `src/mongoose7.c`, `include/mongoose7/` | Library itself, not modified |
 | `include/mongoose_config.h` | Its configuration |
 | `src/mg_net_lwip.c` | Network layer on top of the LwIP raw API, for ESP8266 and ESP32 |
+| `src/esp8266/mg_hash_esp8266.c` | Uses hash functions of ROM and mbedTLS on ESP8266 to save space |
 | `src/mgos_mongoose_net_posix.c` | The same for Linux |
 | `src/mgos_http_util.c`, `src/mgos_dns.c` | Helpers |
 

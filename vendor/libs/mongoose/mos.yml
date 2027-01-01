@@ -3,7 +3,7 @@ description: Mongoose 7 networking library and its integration into Mongoose OS
 type: lib
 version: 7.24
 
-sources:  [ src ]
+sources:  [ src, "src/${platform}" ]
 includes: [ include ]
 
 tags:

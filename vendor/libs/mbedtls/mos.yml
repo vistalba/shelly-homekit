@@ -19,6 +19,7 @@ conds:
   - when: mos.platform == "esp8266"
     apply:
       sources:
+        - src/esp8266
         # Only what we need, see include/mbedtls/mbedtls_config.h
         - mbedtls/library/aes.c
         - mbedtls/library/bignum.c
