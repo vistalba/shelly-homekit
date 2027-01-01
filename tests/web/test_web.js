@@ -86,7 +86,7 @@ const all = () => JSON.parse(JSON.stringify([
   },
   {
     id: 1, type: 5, name: "Garage", cur_state: 1, cur_state_str: "closed", move_time: 15, pulse_time_ms: 500,
-    close_sensor_mode: 0, open_sensor_mode: 2, out_mode: 0, sensor_swap: false, open_stop: true, close_stop: false,
+    close_sensor_mode: 0, open_sensor_mode: 2, out_mode: 0, sensor_swap: false, sensor_delay_ms: 300, settle_time_ms: 1000, open_stop: true, close_stop: false,
     in_close: 1, in_open: 0,
   },
   {id: 9, type: 6, inverted: false},
@@ -478,7 +478,8 @@ HAP connection stats: 0/2/5
     ["Shelly.SetConfig", {id: 9, type: 6, config: {type: 10}}],
     ["Shelly.SetConfig", {config: {name: "new-name", sys_mode: 2}}],
   ]), calls);
-  for (let [key, value] of [["4-1.slat_open_time_ms", "31"], ["0-1.auto_off_delay", ""], ["5-1.move_time", "9"]]) {
+  for (let [key, value] of [["4-1.slat_open_time_ms", "31"], ["0-1.auto_off_delay", ""], ["5-1.move_time", "9"],
+    ["5-1.sensor_delay_ms", "5.1"], ["5-1.settle_time_ms", "11"]]) {
     let e = await p.$(`[data-k='${key}']`);
     if (!e) {
       components = all();
@@ -870,7 +871,7 @@ HAP connection stats: 0/2/5
   await p.context().close();
 
   // Backup: garage door of one device to another one that is a switch.
-  const garage = {...all()[5], name: "My <b>door", move_time: 25, close_sensor_mode: 1, open_sensor_mode: 1, close_stop: true};
+  const garage = {...all()[5], name: "My <b>door", move_time: 25, close_sensor_mode: 1, open_sensor_mode: 1, close_stop: true, settle_time_ms: 2500};
   const net = {
     wifi_ssid: "garden", wifi_en: true, wifi_pass: "***", wifi1_ssid: "", wifi_ap_en: true, wifi_ap_ssid: "garage", wifi_ap_pass: "***",
     wifi_ip: "192.168.1.7", wifi_netmask: "255.255.255.0", wifi_gw: "192.168.1.1", wifi_sta_ps_mode: 1, gdo_avail: true,
@@ -886,7 +887,7 @@ HAP connection stats: 0/2/5
   dl = await dl;
   let file = fs.readFileSync(await dl.path(), "utf8"), backup = JSON.parse(file);
   check("name of the backup", /^garage-\d{4}-\d\d-\d\d\.json$/.test(dl.suggestedFilename()), dl.suggestedFilename());
-  check("backup has the settings", backup.devices.components[0].config.move_time == 25 && backup.network.wifi.sta.ip == "192.168.1.7", backup);
+  check("backup has the settings", backup.devices.components[0].config.move_time == 25 && backup.devices.components[0].config.settle_time_ms == 2500 && backup.network.wifi.sta.ip == "192.168.1.7", backup);
   check("backup has no passwords", !/\*\*\*|"pass"/.test(file), file);
   const pick = async (s) => {
     let c = p.waitForEvent("filechooser");

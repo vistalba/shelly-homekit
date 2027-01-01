@@ -571,6 +571,16 @@ function compSettings(cd) {
           toggle(
               `${k}.sensor_swap`, "Swap inputs",
               "If the sensors for open and closed are mixed up."),
+          number(`${k}.sensor_delay_ms`, "Sensor delay", "seconds", 0, 5, {
+            scale: 1000,
+            hint:
+                "A change of a sensor only counts after this time. Contacts often bounce for a moment. Default: 0.3.",
+          }),
+          number(`${k}.settle_time_ms`, "Settling time", "seconds", 0, 10, {
+            scale: 1000,
+            hint:
+                "A door can spring back a bit when it arrives. This is not shown as movement if it takes no longer than this. Default: 1.",
+          }),
           cd.out_mode >= 0 ? select(
                                  `${k}.out_mode`, "Outputs",
                                  [
@@ -2067,7 +2077,8 @@ function compConfig(cd) {
     case kGarageDoorOpener:
       names = [
         "name", "move_time", "pulse_time_ms", "close_sensor_mode",
-        "open_sensor_mode", "sensor_swap", "out_mode", "open_stop", "close_stop"
+        "open_sensor_mode", "sensor_swap", "sensor_delay_ms", "settle_time_ms",
+        "out_mode", "open_stop", "close_stop"
       ];
       break;
     case kTemperatureSensor:

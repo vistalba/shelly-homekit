@@ -28,6 +28,17 @@ You do not need to know the type, and depending on the wiring the other one can 
 
 If each position is detected by the sensor of the other one, turn on **Swap inputs**.
 
+## Movement that did not take place
+
+Contacts often bounce for a moment, and a door can spring back a bit at the end. Without protection this would be shown as "closing" or "opening". Both times are under "Advanced", 0 turns them off:
+
+| Setting | Default | What it does |
+|:--|:--|:--|
+| **Sensor delay** | 0.3 seconds | A change of a sensor only counts after this time |
+| **Settling time** | 1 second | After the door has arrived, a sensor that is lost and returns within this time is ignored |
+
+If a door is still shown as moving right after it has arrived, increase the settling time. Commands are always shown at once. Only a movement by remote control or button is shown later, by the delay, or up to the settling time if the door has just arrived. "Door is closed now" and "Door is open now" are not delayed.
+
 ## Pulse length
 
 How long the output stays on for each command, like pressing the button of the opener. 300 to 1000 ms is usual, the default is 300 ms.

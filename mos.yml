@@ -1,6 +1,6 @@
 author: Shelly-HomeKit contributors
 description: A HomeKit firmware for Shelly switches
-version: 2.22.0
+version: 2.22.1
 
 libs_version: latest
 modules_version: latest
@@ -108,6 +108,8 @@ config_schema:
   - ["gdo.out_mode", "i", 0, {title: "Output mode: 0 - single (open=close=1), 1 - dual (1=open, 2=close), 2 - single inverted (open=close=1)"}]
   - ["gdo.move_time_ms", "i", 30000, {title: "Movement time, ms"}]
   - ["gdo.begin_move_time_ms", "i", 7000, {title: "Time allowed for movement to begin, ms"}]
+  - ["gdo.sensor_delay_ms", "i", 300, {title: "How long the state of a sensor has to be different until it counts, ms"}]
+  - ["gdo.settle_time_ms", "i", 1000, {title: "Time after arrival during which a sensor that is lost and returns is ignored, ms"}]
   - ["gdo.pulse_time_ms", "i", 300, {title: "Output active time, ms"}]
   - ["gdo.open_stop", "b", true, {title: "What a pulse does while the door is opening: false - close again, true - stop"}]
   - ["gdo.close_stop", "b", false, {title: "What a pulse does while the door is closing: false - open again, true - stop. Not used if output mode is dual"}]

@@ -56,7 +56,7 @@ async def main():
     # open
     await p.put_characteristics([(*tgt,0)]); await asyncio.sleep(.1)
     ck('relay pulse on',gpio(34)['out']); await asyncio.sleep(.6); ck('relay pulse off',not gpio(34)['out'])
-    gpio(12,False); await asyncio.sleep(.5); v=await rd(); ck('opening',v[cur]['value']==2 and v[tgt]['value']==0,v)
+    gpio(12,False); await asyncio.sleep(.8); v=await rd(); ck('opening',v[cur]['value']==2 and v[tgt]['value']==0,v)
     gpio(3,OPEN_ACT); await asyncio.sleep(1.5); v=await rd(); ck('open via contact',v[cur]['value']==0,v)
     # close
     await p.put_characteristics([(*tgt,1)]); await asyncio.sleep(.5); gpio(3,OPEN_IN); await asyncio.sleep(.5); v=await rd(); ck('closing',v[cur]['value']==3,v)
@@ -74,7 +74,7 @@ async def main():
         rpc('Shelly.SetState',{'id':g['id'],'type':g['type'],'state':{'toggle':True}}); await asyncio.sleep(.5)
         v=await rd(); ck(name,st()==exp and v[ob]['value'] in (0,False),(st(),v))
     async def contacts(closed,opened,exp=None):
-        gpio(12,closed); gpio(3,OPEN_ACT if opened else OPEN_IN); await asyncio.sleep(.5)
+        gpio(12,closed); gpio(3,OPEN_ACT if opened else OPEN_IN); await asyncio.sleep(.8)
         if exp: ck('contacts: '+exp,st()==exp,gdo())
     async def conf(on,op=True):
         rpc('Shelly.SetConfig',{'id':g['id'],'type':g['type'],'config':{'move_time':10,'close_stop':on,'open_stop':op}}); await asyncio.sleep(.5)
@@ -94,6 +94,47 @@ async def main():
     await tog('closing','open_stop off: closes again'); await tog('opening','close_stop off: opens again')
     await tog('closing','and closes'); await contacts(True,False,'closed')
     await conf(True)
+    # contacts that bounce, and a door that springs back at the end
+    async def watch(sec,states):
+        end=time.time()+sec
+        while time.time()<end: states.append(st()); await asyncio.sleep(.05)
+        return sorted(set(states))
+    async def lose(pin,lost,back,sec):  # contact is lost for a moment, returns the states seen
+        gpio(pin,lost); s=[]; await watch(sec,s); gpio(pin,back); return await watch(1,s)
+    async def arrive(closed):  # the other contact first, the door arrives now
+        await tog('closing' if closed else 'opening','move'); await contacts(False,False)
+        gpio(12 if closed else 3,True if closed else OPEN_ACT)
+        end=time.time()+2
+        while st()!=('closed' if closed else 'open') and time.time()<end: await asyncio.sleep(.02)
+    moved=lambda n: [e for e in ev[n:] if e[1].get(cur) in (2,3)]  # HomeKit has been told about a movement
+    ck('default times',(gdo()['sensor_delay_ms'],gdo()['settle_time_ms'])==(300,1000),gdo())
+    for name,closed,pin,act,lost,moving in (('open',False,3,OPEN_ACT,OPEN_IN,'closing'),('closed',True,12,True,False,'opening')):
+        await arrive(closed); ck(name+': arrived',st()==name,gdo())
+        n=len(ev); s=await lose(pin,lost,act,.7); ck(name+': springs back, ignored',s==[name] and not moved(n),(s,ev[n:]))
+        await asyncio.sleep(.5)
+        n=len(ev); s=await lose(pin,lost,act,.1); ck(name+': short loss, ignored',s==[name] and not moved(n),(s,ev[n:]))
+        t=time.time(); gpio(pin,lost)
+        while st()==name and time.time()-t<3: await asyncio.sleep(.02)
+        t=time.time()-t; ck(name+': moved by hand, shown soon',st()==moving and .2<t<.8,(st(),t))
+        t=time.time(); gpio(pin,act)
+        while st()!=name and time.time()-t<9: await asyncio.sleep(.02)
+        t=time.time()-t; ck(name+': came back, shown soon',st()==name and t<.8,(st(),t))
+        await asyncio.sleep(1.2)
+        # a command does not wait, and the door has time to leave the contact
+        await tog(moving,name+': command is shown at once'); await asyncio.sleep(1); ck(name+': still '+moving,st()==moving,st())
+        # back to where it was, for the next one
+        gpio(pin,lost); await asyncio.sleep(.8); gpio(pin,act); await asyncio.sleep(7); ck(name+': again',st()==name,st())
+    # times can be set
+    async def times(d,t): rpc('Shelly.SetConfig',{'id':g['id'],'type':g['type'],'config':{'sensor_delay_ms':d,'settle_time_ms':t}}); await asyncio.sleep(.3)
+    await times(100,3000); await arrive(False)
+    s=await lose(3,OPEN_IN,OPEN_ACT,2); ck('longer settling time',s==['open'],s); await asyncio.sleep(1)
+    await times(2000,0); s=await lose(3,OPEN_IN,OPEN_ACT,1.5); ck('longer delay',s==['open'],s)
+    await times(0,0); t=time.time(); gpio(3,OPEN_IN)
+    while st()=='open' and time.time()-t<3: await asyncio.sleep(.02)
+    ck('no delay',st()=='closing' and time.time()-t<.3,(st(),time.time()-t))
+    for bad in ({'sensor_delay_ms':5001},{'settle_time_ms':10001}):
+        r=requests.post(f'{B}/rpc/Shelly.SetConfig',json={'id':g['id'],'type':g['type'],'config':bad}); ck('limit',not r.ok and gdo()['sensor_delay_ms']==0,(r.text,gdo()))
+    await times(300,1000); await contacts(True,False,'closed'); await asyncio.sleep(1)
     # the same with HomeKit
     await p.put_characteristics([(*tgt,0)]); await asyncio.sleep(.3); await contacts(False,True,'open')
     await p.put_characteristics([(*tgt,1)]); await asyncio.sleep(.3); await contacts(False,False,'closing')

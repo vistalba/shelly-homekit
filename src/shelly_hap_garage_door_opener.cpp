@@ -98,7 +98,11 @@ Status GarageDoorOpener::Init() {
       true /* supports_notification */, nullptr /* write_handler */,
       kHAPCharacteristicDebugDescription_ObstructionDetected);
   AddChar(obst_char_);
-  cur_state_ = (in_close_->GetState() ? State::kClosed : State::kOpen);
+  in_close_.Init();
+  in_open_.Init();
+  int is_closed, is_open;
+  GetInputsState(&is_closed, &is_open);
+  cur_state_ = (is_closed ? State::kClosed : State::kOpen);
   tgt_state_ = cur_state_;
   LOG(LL_INFO, ("GDO %d: cur_state %d", id(), (int) cur_state_));
   state_timer_.Reset(100, MGOS_TIMER_REPEAT);
@@ -114,8 +118,8 @@ StatusOr<std::string> GarageDoorOpener::GetInfo() const {
 
 StatusOr<std::string> GarageDoorOpener::GetInfoJSON() const {
   // What the inputs say, for choosing the types of the sensors.
-  int in_close = in_close_->GetState();
-  int in_open = (in_open_ != nullptr ? in_open_->GetState() : -1);
+  int in_close = in_close_.in->GetState();
+  int in_open = (in_open_.in != nullptr ? in_open_.in->GetState() : -1);
   return mgos::JSONPrintStringf(
       "{id: %d, type: %d, name: %Q, "
       "cur_state: %d, cur_state_str: %Q, "
@@ -123,11 +127,13 @@ StatusOr<std::string> GarageDoorOpener::GetInfoJSON() const {
       "close_sensor_mode: %d, open_sensor_mode: %d, "
       "out_mode: %d, "
       "sensor_swap: %B, open_stop: %B, close_stop: %B, "
+      "sensor_delay_ms: %d, settle_time_ms: %d, "
       "in_close: %d, in_open: %d}",
       id(), type(), cfg_->name, (int) cur_state_, StateStr(cur_state_),
       cfg_->move_time_ms / 1000, cfg_->pulse_time_ms, cfg_->close_sensor_mode,
       cfg_->open_sensor_mode, (out_open_ != out_close_ ? cfg_->out_mode : -1),
-      cfg_->sensor_swap, cfg_->open_stop, cfg_->close_stop, in_close, in_open);
+      cfg_->sensor_swap, cfg_->open_stop, cfg_->close_stop,
+      cfg_->sensor_delay_ms, cfg_->settle_time_ms, in_close, in_open);
 }
 
 Status GarageDoorOpener::SetConfig(const std::string &config_json,
@@ -136,14 +142,16 @@ Status GarageDoorOpener::SetConfig(const std::string &config_json,
   cfg.name = nullptr;
   int move_time = -1, pulse_time_ms = -1, out_mode = -1;
   int close_sensor_mode = -1, open_sensor_mode = -1;
+  int sensor_delay_ms = -1, settle_time_ms = -1;
   int8_t sensor_swap = -1, open_stop = -1, close_stop = -1;
   json_scanf(config_json.c_str(), config_json.size(),
              "{name: %Q, move_time: %d, pulse_time_ms: %d, "
              "close_sensor_mode: %d, open_sensor_mode: %d, out_mode: %d, "
-             "sensor_swap: %B, open_stop: %B, close_stop: %B}",
+             "sensor_swap: %B, open_stop: %B, close_stop: %B, "
+             "sensor_delay_ms: %d, settle_time_ms: %d}",
              &cfg.name, &move_time, &pulse_time_ms, &close_sensor_mode,
              &open_sensor_mode, &out_mode, &sensor_swap, &open_stop,
-             &close_stop);
+             &close_stop, &sensor_delay_ms, &settle_time_ms);
   mgos::ScopedCPtr name_owner((void *) cfg.name);
   // Validate.
   if (cfg.name != nullptr && strlen(cfg.name) > 64) {
@@ -161,6 +169,14 @@ Status GarageDoorOpener::SetConfig(const std::string &config_json,
   if (out_mode > 2) {
     return mgos::Errorf(STATUS_INVALID_ARGUMENT, "invalid %s", "out_mode");
   }
+  if (sensor_delay_ms > 5000) {
+    return mgos::Errorf(STATUS_INVALID_ARGUMENT, "invalid %s",
+                        "sensor_delay_ms");
+  }
+  if (settle_time_ms > 10000) {
+    return mgos::Errorf(STATUS_INVALID_ARGUMENT, "invalid %s",
+                        "settle_time_ms");
+  }
   if (sensor_swap != -1 && sensor_swap != cfg_->sensor_swap) {
     cfg_->sensor_swap = sensor_swap;
     *restart_required = true;
@@ -176,6 +192,12 @@ Status GarageDoorOpener::SetConfig(const std::string &config_json,
   }
   if (pulse_time_ms > 0) {
     cfg_->pulse_time_ms = pulse_time_ms;
+  }
+  if (sensor_delay_ms >= 0) {
+    cfg_->sensor_delay_ms = sensor_delay_ms;
+  }
+  if (settle_time_ms >= 0) {
+    cfg_->settle_time_ms = settle_time_ms;
   }
   if (close_sensor_mode >= 0) {
     cfg_->close_sensor_mode = close_sensor_mode;
@@ -227,13 +249,42 @@ const char *GarageDoorOpener::StateStr(State state) {
   return "???";
 }
 
+void GarageDoorOpener::Contact::Init() {
+  if (in == nullptr) return;
+  state = in->GetState();
+  changed = 0;
+}
+
+void GarageDoorOpener::Contact::Update(int delay_ms) {
+  if (in == nullptr) return;
+  if (in->GetState() == state) {
+    changed = 0;
+    return;
+  }
+  const int64_t now = mgos_uptime_micros();
+  if (changed == 0) changed = now;
+  if (now - changed >= delay_ms * 1000LL) {
+    state = !state;
+    changed = 0;
+  }
+}
+
+bool GarageDoorOpener::HasLeft(const Contact &contact) const {
+  // If it is about to change, the door is back already.
+  return ElapsedMs() >= cfg_->settle_time_ms && contact.changed == 0;
+}
+
+int64_t GarageDoorOpener::ElapsedMs() const {
+  return (mgos_uptime_micros() - begin_) / 1000;
+}
+
 void GarageDoorOpener::GetInputsState(int *is_closed, int *is_open) const {
   bool in_close_act_state = (cfg_->close_sensor_mode == 0);
-  *is_closed = (in_close_->GetState() == in_close_act_state);
-  if (in_open_ != nullptr &&
+  *is_closed = (in_close_.state == in_close_act_state);
+  if (in_open_.in != nullptr &&
       (cfg_->open_sensor_mode == 0 || cfg_->open_sensor_mode == 1)) {
     bool in_open_act_state = (cfg_->open_sensor_mode == 0);
-    *is_open = (in_open_->GetState() == in_open_act_state);
+    *is_open = (in_open_.state == in_open_act_state);
   } else {
     *is_open = -1;
   }
@@ -264,6 +315,7 @@ void GarageDoorOpener::SetCurState(State new_state) {
 }
 
 void GarageDoorOpener::ToggleState(const char *source) {
+  moved_externally_ = false;
   // Every target state change generates a pulse.
   State new_state =
       (tgt_state_ == State::kClosed ? State::kOpen : State::kClosed);
@@ -341,6 +393,8 @@ void GarageDoorOpener::SetTgtState(State new_state, const char *src) {
 }
 
 void GarageDoorOpener::RunOnce() {
+  in_close_.Update(cfg_->sensor_delay_ms);
+  in_open_.Update(cfg_->sensor_delay_ms);
   int is_closed, is_open;
   GetInputsState(&is_closed, &is_open);
   LOG(LL_DEBUG,
@@ -357,21 +411,23 @@ void GarageDoorOpener::RunOnce() {
         SetCurState(State::kClosed);
         break;
       }
-      if (!is_open) {
+      if (!is_open && HasLeft(in_open_)) {
+        moved_externally_ = true;
         SetTgtState(State::kClosed, "ext");
         SetCurState(State::kClosing);
       }
       break;
     }
     case State::kClosed: {
-      if (!is_closed) {
+      if (!is_closed && HasLeft(in_close_)) {
+        moved_externally_ = true;
         SetTgtState(State::kOpen, "ext");
         SetCurState(State::kOpening);
       }
       break;
     }
     case State::kOpening: {
-      int64_t elapsed_ms = (mgos_uptime_micros() - begin_) / 1000;
+      const int64_t elapsed_ms = ElapsedMs();
       if (is_open != -1) {
         if (is_open) {
           SetCurState(State::kOpen);
@@ -388,7 +444,9 @@ void GarageDoorOpener::RunOnce() {
           break;
         }
       }
-      if (is_closed && elapsed_ms > cfg_->begin_move_time_ms) {
+      // After a command it takes some time until the door leaves the contact.
+      if (is_closed &&
+          (moved_externally_ || elapsed_ms > cfg_->begin_move_time_ms)) {
         SetTgtState(State::kClosed, "ext");
         SetCurState(State::kClosed);
       }
@@ -399,13 +457,14 @@ void GarageDoorOpener::RunOnce() {
         SetCurState(State::kClosed);
         break;
       }
-      int64_t elapsed_ms = (mgos_uptime_micros() - begin_) / 1000;
+      const int64_t elapsed_ms = ElapsedMs();
       if (elapsed_ms > cfg_->move_time_ms) {
         obstruction_detected_ = true;
         SetCurState(State::kStopped);
         break;
       }
-      if (is_open == 1 && elapsed_ms > cfg_->begin_move_time_ms) {
+      if (is_open == 1 &&
+          (moved_externally_ || elapsed_ms > cfg_->begin_move_time_ms)) {
         SetTgtState(State::kOpen, "ext");
         SetCurState(State::kOpen);
       }

@@ -61,9 +61,25 @@ class GarageDoorOpener : public Component, public mgos::hap::Service {
     kStopped = 4,
   };
 
+  // State of a contact, ignores short changes.
+  struct Contact {
+    Input *in;
+    bool state = false;
+    int64_t changed = 0;  // When it became different from state, 0 - it is not.
+
+    explicit Contact(Input *input) : in(input) {
+    }
+    void Init();
+    void Update(int delay_ms);
+  };
+
   static const char *StateStr(State state);
 
   void GetInputsState(int *is_closed, int *is_open) const;
+  // Whether the door has left the contact. It can spring back a bit when it
+  // gets to the end.
+  bool HasLeft(const Contact &contact) const;
+  int64_t ElapsedMs() const;  // Since the last change of the state.
   void SetCurState(State new_state);
   void SetTgtState(State new_state, const char *source);
   void ToggleState(const char *source);
@@ -73,7 +89,7 @@ class GarageDoorOpener : public Component, public mgos::hap::Service {
 
   void RunOnce();
 
-  Input *in_close_, *in_open_;
+  Contact in_close_, in_open_;
   Output *out_close_, *out_open_;
   struct mgos_config_gdo *cfg_;
 
@@ -88,6 +104,8 @@ class GarageDoorOpener : public Component, public mgos::hap::Service {
   State pre_stopped_state_;
   int64_t begin_ = 0;
   bool obstruction_detected_ = false;
+  // Movement was detected by a contact, there was no command.
+  bool moved_externally_ = false;
 };
 
 void CreateHAPGDO(int id, Input *in_close, Input *in_open, Output *out_close,
